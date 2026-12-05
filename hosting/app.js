@@ -231,6 +231,9 @@
   let activeSearchSeq = 0;
   let activeSearchAbort = null;
   let turboIsPaused = false;
+  let turboPlacesKeyConfigured = false;
+  let feedbackSortActive = false;
+  let lastCachedRatingsLookupSig = '';
   let searchMapInstance = null;
   let searchMapMarkers = [];
   let h3MapInstance = null;
@@ -272,6 +275,7 @@
   function resetResultsView(bannerMsg = '') {
     activeRecords = [];
     turboPageData = null;
+    lastCachedRatingsLookupSig = '';
     $('resultsSection').hidden = true;
     if ($('searchMapWrap')) $('searchMapWrap').hidden = true;
     if ($('toggleSearchMapBtn')) $('toggleSearchMapBtn').textContent = '🗺️ Haritada Göster';
@@ -716,9 +720,10 @@
     const sector = $('sectorInput').value.trim();
     const naceCode = ($('naceInput') ? $('naceInput').value.trim() : '');
     const contactMode = $('contactModeSelect').value;
+    const feedbackFilter = ($('feedbackFilterSelect') ? $('feedbackFilterSelect').value : 'all') || 'all';
     const quick = fold($('quickSearchInput').value);
     const region = `${isEmptyCustom ? '__all__' : city}, ${country}`;
-    return { country, city, cityDisplay, district, sector, naceCode, contactMode, quick, region, isEmptyCustom };
+    return { country, city, cityDisplay, district, sector, naceCode, contactMode, feedbackFilter, quick, region, isEmptyCustom };
   }
 
   // Apple Motion Architecture (Scroll-Driven Staggered 80ms Reveal across Launchpad & Workspaces)
@@ -870,6 +875,7 @@
         if (data && data.token) {
           turboConnected = true;
           turboToken = data.token;
+          turboPlacesKeyConfigured = Boolean(data.places_key_configured);
           const badge = $('engineBadge');
           if (badge) badge.className = 'engine-badge turbo';
           $('engineText').textContent = 'Hızlı Tarama Aktif';
@@ -938,6 +944,7 @@
     }
     turboConnected = false;
     turboToken = '';
+    turboPlacesKeyConfigured = false;
     // Probe optional same-origin Serverless Cloud Intelligence API only when advertised by manifest or window flag
     cloudApiConnected = false;
     if ((manifest && manifest.cloud_api === true) || window.HARITALAR_CLOUD_API === true) {
@@ -1784,16 +1791,511 @@
     renderDistrictCounts(top, records.length, selectedDistrict);
   }
 
+  const RATINGS_CACHE_KEY = 'haritalar_ratings_cache_v1';
+  const PLACES_KEY_STORAGE = 'haritalar_places_api_key';
+  const RATINGS_TTL_MS = 30 * 86400 * 1000;
+  let memoryRatingsCache = null;
+
+  function ratingCacheKey(r) {
+    if (!r) return '';
+    const nFold = fold(r.name || '');
+    const cFold = fold(r.city || '');
+    let latI = 0;
+    let lonI = 0;
+    const la = Number(r.lat);
+    const lo = Number(r.lon);
+    if (r.lat !== undefined && r.lat !== null && r.lat !== '' &&
+        r.lon !== undefined && r.lon !== null && r.lon !== '' &&
+        Number.isFinite(la) && Number.isFinite(lo) &&
+        la >= -90 && la <= 90 && lo >= -180 && lo <= 180 && (la !== 0 || lo !== 0)) {
+      latI = Math.round(la * 1000);
+      lonI = Math.round(lo * 1000);
+    }
+    return `${nFold}|${cFold}|${latI}|${lonI}`;
+  }
+
+  function loadRatingCache() {
+    if (memoryRatingsCache) return memoryRatingsCache;
+    const nowMs = Date.now();
+    const out = {};
+    try {
+      const raw = localStorage.getItem(RATINGS_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          for (const [k, v] of Object.entries(parsed)) {
+            if (v && typeof v === 'object' && Number(v.ts || 0) + RATINGS_TTL_MS > nowMs) {
+              out[k] = v;
+            }
+          }
+        }
+      }
+    } catch {}
+    memoryRatingsCache = out;
+    return out;
+  }
+
+  function saveRatingsToCache(entries) {
+    if (!entries || !entries.length) return;
+    const cache = loadRatingCache();
+    const nowMs = Date.now();
+    for (const item of entries) {
+      const key = item.place_key || item.key || ratingCacheKey(item);
+      if (!key || key === '||0|0') continue;
+      cache[key] = {
+        rating: typeof item.rating === 'number' ? item.rating : null,
+        review_count: Math.max(0, Number(item.review_count || 0)),
+        source: item.rating_source || item.source || '',
+        google_maps_url: item.google_maps_url || '',
+        ts: item.fetched_at ? Number(item.fetched_at) * 1000 : nowMs
+      };
+    }
+    const keys = Object.keys(cache);
+    if (keys.length > 3000) {
+      keys.sort((a, b) => (cache[a].ts || 0) - (cache[b].ts || 0));
+      for (const oldK of keys.slice(0, keys.length - 2500)) delete cache[oldK];
+    }
+    try {
+      localStorage.setItem(RATINGS_CACHE_KEY, JSON.stringify(cache));
+    } catch {}
+  }
+
+  function applyCachedRatingsToRows(rows) {
+    if (!Array.isArray(rows) || !rows.length) return;
+    const cache = loadRatingCache();
+    for (const r of rows) {
+      if (!r || typeof r.rating === 'number') continue;
+      const rk = ratingCacheKey(r);
+      const hit = cache[rk];
+      if (hit) {
+        if (typeof hit.rating === 'number') r.rating = hit.rating;
+        r.review_count = Math.max(0, Number(hit.review_count || 0));
+        if (hit.source) r.rating_source = hit.source;
+        if (hit.google_maps_url && !r.google_maps_url) r.google_maps_url = hit.google_maps_url;
+      }
+    }
+  }
+
+  function computeB2bProfileScore(r) {
+    const rawConf = r && r.conf != null ? Number(r.conf) : (r && r.confidence != null ? Number(r.confidence) : 75);
+    const pctConf = Number.isFinite(rawConf) ? (rawConf <= 1 && rawConf > 0 ? rawConf * 100 : rawConf) : 75;
+    const clampedConf = Math.max(0, Math.min(100, pctConf));
+    let score = Math.round(clampedConf * 0.35);
+    if (r && r.website) score += 20;
+    if (r && r.emails && r.emails.length) score += 18;
+    if (r && r.phones && r.phones.length) score += 15;
+    if (r && (r.hasWhatsapp || r.whatsapp || r.whatsappUrl)) score += 7;
+    if (r && (r.isEfatura || r.efatura)) score += 5;
+    return Math.max(0, Math.min(100, score));
+  }
+
+  function evaluateFirmFeedback(r) {
+    const profileScore = computeB2bProfileScore(r);
+    const hasStarRating = Boolean(r && typeof r.rating === 'number' && Number.isFinite(r.rating) && r.rating >= 1 && r.rating <= 5);
+    if (hasStarRating) {
+      const rating = Math.round(r.rating * 10) / 10;
+      const reviewCount = Math.max(0, Number(r.review_count || 0));
+      const source = r.rating_source || 'Google Places';
+      if (reviewCount < 5) {
+        return {
+          hasStarRating: true,
+          rating,
+          reviewCount,
+          source,
+          tier: 'low',
+          badgeText: '⚪ Az Yorum · Belirsiz',
+          verdictText: 'Belirsiz',
+          reason: '5’ten az yorum bulunduğu için iyi/kötü kararı kesin değildir.',
+          profileScore,
+          exportLabel: `Az Yorum (${rating.toFixed(1)}★ · ${reviewCount} yorum)`
+        };
+      }
+      if (rating >= 4.3 && reviewCount >= 25) {
+        return {
+          hasStarRating: true,
+          rating,
+          reviewCount,
+          source,
+          tier: 'good',
+          badgeText: '🟢 Çok İyi · Güvenilir',
+          verdictText: 'Çok İyi',
+          reason: 'Yüksek yıldız (≥ 4.3) ve güçlü yorum hacmi (≥ 25).',
+          profileScore,
+          exportLabel: `Çok İyi (${rating.toFixed(1)}★ · ${reviewCount} yorum)`
+        };
+      }
+      if (rating >= 4.0 && reviewCount >= 10) {
+        return {
+          hasStarRating: true,
+          rating,
+          reviewCount,
+          source,
+          tier: 'good',
+          badgeText: '🟢 İyi · Olumlu',
+          verdictText: 'İyi',
+          reason: 'Olumlu yıldız (≥ 4.0) ve yeterli yorum hacmi (≥ 10).',
+          profileScore,
+          exportLabel: `İyi (${rating.toFixed(1)}★ · ${reviewCount} yorum)`
+        };
+      }
+      if (rating >= 3.5) {
+        return {
+          hasStarRating: true,
+          rating,
+          reviewCount,
+          source,
+          tier: 'warn',
+          badgeText: '🟡 Orta · İncele',
+          verdictText: 'Orta',
+          reason: 'Orta puan (3.5–4.2) veya sınırlı yorum hacmi; görüşmeden önce yorumları inceleyin.',
+          profileScore,
+          exportLabel: `Orta (${rating.toFixed(1)}★ · ${reviewCount} yorum)`
+        };
+      }
+      return {
+        hasStarRating: true,
+        rating,
+        reviewCount,
+        source,
+        tier: 'bad',
+        badgeText: '🔴 Kötü · Riskli',
+        verdictText: 'Kötü',
+        reason: 'Düşük yıldız puanı (< 3.5); müşteri şikayeti riski yüksek.',
+        profileScore,
+        exportLabel: `Kötü (${rating.toFixed(1)}★ · ${reviewCount} yorum)`
+      };
+    }
+
+    if (profileScore >= 70) {
+      return {
+        hasStarRating: false,
+        rating: null,
+        reviewCount: 0,
+        source: r && r.rating_source ? r.rating_source : '',
+        tier: 'good',
+        badgeText: `🟢 Güçlü Profil (%${profileScore})`,
+        verdictText: 'Güçlü Profil',
+        reason: 'Web sitesi, doğrulanabilir iletişim kanalları ve varlık güven skoru yüksek.',
+        profileScore,
+        exportLabel: `Güçlü Profil (%${profileScore})`
+      };
+    }
+    if (profileScore >= 45) {
+      return {
+        hasStarRating: false,
+        rating: null,
+        reviewCount: 0,
+        source: r && r.rating_source ? r.rating_source : '',
+        tier: 'warn',
+        badgeText: `🟡 Orta Profil (%${profileScore})`,
+        verdictText: 'Orta Profil',
+        reason: 'Kısmi iletişim bilgisi mevcut; yıldız verisi için "Yıldız Getir" kullanabilirsiniz.',
+        profileScore,
+        exportLabel: `Orta Profil (%${profileScore})`
+      };
+    }
+    return {
+      hasStarRating: false,
+      rating: null,
+      reviewCount: 0,
+      source: r && r.rating_source ? r.rating_source : '',
+      tier: 'bad',
+      badgeText: `🔴 Zayıf Profil (%${profileScore})`,
+      verdictText: 'Zayıf Profil',
+      reason: 'Web sitesi veya kurumsal iletişim bilgisi eksik; doğrulanması önerilir.',
+      profileScore,
+      exportLabel: `Zayıf Profil (%${profileScore})`
+    };
+  }
+
+  function matchesFeedbackFilter(r, filterVal) {
+    if (!filterVal || filterVal === 'all') return true;
+    const fb = evaluateFirmFeedback(r);
+    if (filterVal === 'has_rating') return fb.hasStarRating;
+    return fb.tier === filterVal;
+  }
+
+  function compareRowsByFeedback(a, b) {
+    const fa = evaluateFirmFeedback(a);
+    const fb = evaluateFirmFeedback(b);
+    if (fa.hasStarRating !== fb.hasStarRating) return fb.hasStarRating ? 1 : -1;
+    if (fa.hasStarRating && fb.hasStarRating) {
+      const scoreA = fa.rating * Math.log10(fa.reviewCount + 10);
+      const scoreB = fb.rating * Math.log10(fb.reviewCount + 10);
+      if (Math.abs(scoreB - scoreA) > 0.01) return scoreB - scoreA;
+    }
+    return fb.profileScore - fa.profileScore;
+  }
+
+  function getStoredPlacesKey() {
+    try {
+      return (localStorage.getItem(PLACES_KEY_STORAGE) || '').trim();
+    } catch {
+      return '';
+    }
+  }
+
+  function openPlacesKeyDialog() {
+    const dlg = $('placesKeyDialog');
+    if (!dlg) return;
+    const inp = $('placesApiKeyInput');
+    const note = $('placesKeyStatusNote');
+    const saved = getStoredPlacesKey();
+    if (inp) inp.value = saved;
+    if (note) {
+      if (turboPlacesKeyConfigured) {
+        note.textContent = '✓ Yerel sunucuda GOOGLE_PLACES_API_KEY tanımlı';
+        note.className = 'badge mx-ok';
+      } else if (saved) {
+        note.textContent = '✓ Tarayıcıda kayıtlı Google Places API anahtarı aktif';
+        note.className = 'badge mx-ok';
+      } else {
+        note.textContent = 'ℹ Henüz Google Places API anahtarı tanımlanmadı (Ücretsiz profil feedback aktif)';
+        note.className = 'badge nace';
+      }
+    }
+    dlg.showModal();
+  }
+
+  async function fetchGooglePlaceBrowserDirect(row, apiKey) {
+    const query = [row.name, row.district, row.city].filter(Boolean).join(' ').trim().slice(0, 180);
+    if (!query) return null;
+    const body = { textQuery: query, maxResultCount: 1, languageCode: 'tr' };
+    const la = Number(row.lat);
+    const lo = Number(row.lon);
+    if (Number.isFinite(la) && Number.isFinite(lo) && la >= -90 && la <= 90 && lo >= -180 && lo <= 180 && (la !== 0 || lo !== 0)) {
+      body.locationBias = { circle: { center: { latitude: la, longitude: lo }, radius: 3000.0 } };
+    }
+    const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': apiKey,
+        'X-Goog-FieldMask': 'places.id,places.displayName,places.rating,places.userRatingCount,places.googleMapsUri'
+      },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => '');
+      throw new Error(`Google Places HTTP ${res.status}: ${errTxt.slice(0, 160)}`);
+    }
+    const data = await res.json();
+    const top = (data && Array.isArray(data.places) && data.places[0]) || null;
+    const rk = ratingCacheKey(row);
+    if (!top) {
+      return { place_key: rk, name: row.name, city: row.city, rating: null, review_count: 0, source: 'Google Places (Eşleşme Yok)', google_maps_url: '' };
+    }
+    const ratingVal = typeof top.rating === 'number' && top.rating >= 1 && top.rating <= 5 ? Math.round(top.rating * 100) / 100 : null;
+    const revCnt = Math.max(0, Number(top.userRatingCount || 0));
+    return {
+      place_key: rk,
+      place_id: row.id || '',
+      name: row.name,
+      city: row.city,
+      rating: ratingVal,
+      review_count: revCnt,
+      source: ratingVal !== null ? 'Google Places' : 'Google Places (Yorum Yok)',
+      google_maps_url: top.googleMapsUri || ''
+    };
+  }
+
+  async function hydrateCachedRatingsFromTurbo(rows) {
+    if (!turboConnected || !Array.isArray(rows) || !rows.length) return;
+    const unrated = rows.filter(r => typeof r.rating !== 'number').slice(0, 100);
+    if (!unrated.length) return;
+    const sig = unrated.slice(0, 8).map(r => ratingCacheKey(r)).join(';');
+    if (sig === lastCachedRatingsLookupSig) return;
+    lastCachedRatingsLookupSig = sig;
+    try {
+      const res = await turboApi('places/ratings', {
+        items: unrated.map(r => ({
+          key: ratingCacheKey(r),
+          place_id: r.id || '',
+          name: r.name,
+          city: r.city,
+          lat: r.lat,
+          lon: r.lon
+        })),
+        fetch_live: false
+      }, 6000);
+      const mapObj = (res && res.ratings) || {};
+      const keys = Object.keys(mapObj);
+      if (!keys.length) return;
+      const cacheEntries = [];
+      let changed = false;
+      for (const r of rows) {
+        const rk = ratingCacheKey(r);
+        const hit = mapObj[rk];
+        if (hit) {
+          cacheEntries.push(hit);
+          if (typeof hit.rating === 'number' && r.rating !== hit.rating) {
+            r.rating = hit.rating;
+            r.review_count = Number(hit.review_count || 0);
+            r.rating_source = hit.source || 'Google Places';
+            if (hit.google_maps_url) r.google_maps_url = hit.google_maps_url;
+            changed = true;
+          }
+        }
+      }
+      if (cacheEntries.length) saveRatingsToCache(cacheEntries);
+      if (changed) {
+        if (activeMode === 'turbo-db' && turboPageData) {
+          renderTableRows(turboPageData.rows, turboPageData.total || turboPageData.rows.length, turboPageData);
+        } else {
+          renderTableRows(activeRecords.slice(currentOffset, currentOffset + PAGE_SIZE), activeRecords.length, computeRowsStats(activeRecords));
+        }
+      }
+    } catch {}
+  }
+
+  async function fetchRatingsForRows(targetRows, openPromptIfMissing = true) {
+    const rows = Array.isArray(targetRows) ? targetRows.filter(Boolean) : [];
+    if (!rows.length) {
+      setStatus('Yıldız puanı getirilecek firma bulunamadı.', 'Bilgi', false, null);
+      return;
+    }
+    const storedKey = getStoredPlacesKey();
+    const hasKey = Boolean(storedKey || (turboConnected && turboPlacesKeyConfigured));
+    if (!hasKey) {
+      if (openPromptIfMissing) openPlacesKeyDialog();
+      setStatus('Yıldız & yorum verisi için Google Places API anahtarı gerekiyor; ücretsiz B2B profil feedback aktif.', 'API Anahtarı Gerekli', false, null);
+      return;
+    }
+
+    const batch = rows.filter(r => typeof r.rating !== 'number').slice(0, 20);
+    if (!batch.length) {
+      setStatus('Bu sayfadaki firmaların yıldız ve yorum verileri zaten önbellekten yüklü.', 'Hazır', false, null);
+      return;
+    }
+
+    const btn = $('fetchRatingsBtn');
+    if (btn) btn.disabled = true;
+    setStatus(`${batch.length} firma için Google Maps yıldız ve yorum sayısı getiriliyor…`, 'Puanlar Alınıyor', false, 40);
+    try {
+      const updatedEntries = [];
+      let apiErrorMsg = '';
+      let usedTurboRatings = false;
+      if (turboConnected) {
+        try {
+          const res = await turboApi('places/ratings', {
+            items: batch.map(r => ({
+              key: ratingCacheKey(r),
+              place_id: r.id || '',
+              name: r.name,
+              city: r.city,
+              district: r.district,
+              lat: r.lat,
+              lon: r.lon
+            })),
+            fetch_live: true,
+            api_key: storedKey
+          }, 35000);
+          if (res && res.api_error) apiErrorMsg = res.api_error;
+          const mapObj = (res && res.ratings) || {};
+          for (const r of batch) {
+            const hit = mapObj[ratingCacheKey(r)];
+            if (hit) {
+              if (typeof hit.rating === 'number') r.rating = hit.rating;
+              r.review_count = Number(hit.review_count || 0);
+              r.rating_source = hit.source || 'Google Places';
+              if (hit.google_maps_url) r.google_maps_url = hit.google_maps_url;
+              updatedEntries.push(hit);
+            }
+          }
+          usedTurboRatings = true;
+        } catch (turboErr) {
+          if (!storedKey) apiErrorMsg = turboErr && turboErr.message ? turboErr.message : String(turboErr);
+        }
+      }
+      if (!usedTurboRatings && storedKey) {
+        let done = 0;
+        const concurrency = 4;
+        let cursor = 0;
+        async function worker() {
+          while (cursor < batch.length) {
+            const row = batch[cursor++];
+            try {
+              const hit = await fetchGooglePlaceBrowserDirect(row, storedKey);
+              if (hit) {
+                if (typeof hit.rating === 'number') row.rating = hit.rating;
+                row.review_count = Number(hit.review_count || 0);
+                row.rating_source = hit.source || 'Google Places';
+                if (hit.google_maps_url) row.google_maps_url = hit.google_maps_url;
+                updatedEntries.push(hit);
+              }
+            } catch (err) {
+              if (!apiErrorMsg) apiErrorMsg = err && err.message ? err.message : String(err);
+            }
+            done++;
+            setStatus(
+              `Google Yıldız & Yorum Tarama: ${done} / ${batch.length} firma kontrol edildi…`,
+              'Puanlar Alınıyor',
+              false,
+              Math.round((100 * done) / batch.length)
+            );
+          }
+        }
+        await Promise.all(Array.from({ length: Math.min(concurrency, batch.length) }, () => worker()));
+      }
+
+      if (updatedEntries.length) saveRatingsToCache(updatedEntries);
+
+      if (activeMode === 'turbo-db' && turboPageData) {
+        renderTableRows(turboPageData.rows, turboPageData.total || turboPageData.rows.length, turboPageData);
+      } else {
+        renderTableRows(activeRecords.slice(currentOffset, currentOffset + PAGE_SIZE), activeRecords.length, computeRowsStats(activeRecords));
+      }
+
+      const ratedCount = updatedEntries.filter(x => typeof x.rating === 'number').length;
+      if (apiErrorMsg && !ratedCount) {
+        setStatus(`Google Places API uyarısı: ${apiErrorMsg}`, 'API Hatası', true, null);
+      } else {
+        setStatus(
+          `${ratedCount} firma için yıldız & yorum sayısı güncellendi ve 30 gün önbelleğe alındı.`,
+          'Puanlar Hazır',
+          false,
+          null
+        );
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
   // Render Table & Summary Strip
   function renderTableRows(rows, totalCount, stats) {
     $('emptyPrompt').hidden = true;
     $('resultsSection').hidden = false;
     $('enrichBtn').disabled = false;
+    if ($('fetchRatingsBtn')) $('fetchRatingsBtn').disabled = false;
     $('exportXlsxBtn').disabled = false;
     $('exportCsvBtn').disabled = false;
     if ($('toggleSearchMapBtn')) $('toggleSearchMapBtn').disabled = false;
     if ($('splinkDedupBtn')) $('splinkDedupBtn').disabled = false;
     if ($('rapidFuzzBtn')) $('rapidFuzzBtn').disabled = false;
+
+    const f = currentFilters();
+    const rawRows = Array.isArray(rows) ? rows : [];
+    applyCachedRatingsToRows(rawRows);
+
+    let displayRows = rawRows;
+    let effectiveTotal = totalCount;
+    if (activeMode === 'turbo-db') {
+      if (f.feedbackFilter && f.feedbackFilter !== 'all') {
+        displayRows = rawRows.filter(r => matchesFeedbackFilter(r, f.feedbackFilter));
+        effectiveTotal = displayRows.length;
+      }
+      if (feedbackSortActive) {
+        displayRows = [...displayRows].sort(compareRowsByFeedback);
+      }
+    }
+
+    const kpiPool = activeMode === 'turbo-db' ? rawRows : activeRecords;
+    let goodCount = 0;
+    for (const item of kpiPool) {
+      if (evaluateFirmFeedback(item).tier === 'good') goodCount++;
+    }
+    if ($('kpiGoodFeedback')) $('kpiGoodFeedback').textContent = fmt(goodCount);
 
     $('kpiTotal').textContent = fmt(stats.total);
     if ($('kpiWhatsapp')) $('kpiWhatsapp').textContent = fmt(stats.with_whatsapp || 0);
@@ -1803,7 +2305,6 @@
     $('kpiPhones').textContent = fmt(stats.with_phone);
     if ($('kpiBoth')) $('kpiBoth').textContent = fmt(stats.with_both || 0);
 
-    const f = currentFilters();
     document.querySelectorAll('.summary-metrics [data-contact-filter]').forEach(btn => {
       btn.classList.toggle('is-active', btn.getAttribute('data-contact-filter') === f.contactMode);
     });
@@ -1813,29 +2314,33 @@
       `${locLabel}${f.district ? ' / ' + f.district : ''} · ${f.sector || 'Tüm Sektörler'}`;
 
     if ($('searchMapWrap') && !$('searchMapWrap').hidden) {
-      renderSearchVectorMap(rows, f);
+      renderSearchVectorMap(displayRows, f);
     }
 
-    const start = totalCount ? currentOffset + 1 : 0;
-    const end = Math.min(currentOffset + PAGE_SIZE, totalCount);
-    $('pageInfoText').textContent = `${fmt(start)}–${fmt(end)} / ${fmt(totalCount)}`;
+    const start = effectiveTotal ? currentOffset + 1 : 0;
+    const end = Math.min(currentOffset + PAGE_SIZE, effectiveTotal);
+    $('pageInfoText').textContent = `${fmt(start)}–${fmt(end)} / ${fmt(effectiveTotal)}`;
     $('prevPageBtn').disabled = currentOffset <= 0;
-    $('nextPageBtn').disabled = currentOffset + PAGE_SIZE >= totalCount;
+    $('nextPageBtn').disabled = currentOffset + PAGE_SIZE >= effectiveTotal;
 
     const tbody = $('resultsBody');
     tbody.replaceChildren();
 
-    if (!rows.length) {
+    if (!displayRows.length) {
       const tr = el('tr');
-      const td = el('td', 'Bu filtreye uygun firma kaydı bulunamadı. İletişim filtresini "Tüm Firmalar" yapabilir veya farklı ilçe/sektör seçebilirsiniz.', 'empty-state');
-      td.colSpan = 7;
+      const td = el('td', 'Bu filtreye uygun firma kaydı bulunamadı. İletişim veya feedback filtresini sıfırlayabilir ya da farklı ilçe/sektör seçebilirsiniz.', 'empty-state');
+      td.colSpan = 8;
       tr.append(td);
       tbody.append(tr);
       return;
     }
 
-    for (const r of rows) {
+    hydrateCachedRatingsFromTurbo(displayRows);
+
+    for (const r of displayRows) {
       const tr = el('tr');
+      const fb = evaluateFirmFeedback(r);
+      r.feedback_label = fb.exportLabel;
 
       // 1. Firma & Adres
       const tdName = el('td');
@@ -1855,7 +2360,36 @@
       tdName.append(nameRow);
       if (r.address) tdName.append(el('span', r.address, 'firm-addr'));
 
-      // 2. Sektör & NACE
+      // 2. Yıldız & Feedback (İyi / Orta / Kötü Algısı)
+      const tdFeedback = el('td');
+      const fbWrap = el('div', null, 'feedback-cell');
+      if (fb.hasStarRating) {
+        const starLine = el('div', null, 'star-line');
+        starLine.append(
+          el('span', `★ ${fb.rating.toFixed(1)}`, 'star-score'),
+          el('span', `(${fmt(fb.reviewCount)} yorum)`, 'star-reviews')
+        );
+        const pill = el('span', fb.badgeText, `feedback-pill is-${fb.tier}`);
+        pill.title = fb.reason;
+        const sub = el('div', null, 'feedback-sub');
+        sub.append(el('span', fb.source || 'Google'));
+        fbWrap.append(starLine, pill, sub);
+      } else {
+        const pill = el('span', fb.badgeText, `feedback-pill is-${fb.tier}`);
+        pill.title = fb.reason;
+        const sub = el('div', null, 'feedback-sub');
+        const statusTxt = r.rating_source ? r.rating_source : 'Yıldız: Bekleniyor';
+        sub.append(el('span', statusTxt));
+        const rowFetchBtn = el('button', '★ Yıldız Getir', 'rating-fetch-btn');
+        rowFetchBtn.type = 'button';
+        rowFetchBtn.title = 'Bu firma için gerçek Google yıldız & yorum sayısını getir';
+        rowFetchBtn.addEventListener('click', () => fetchRatingsForRows([r], true));
+        sub.append(rowFetchBtn);
+        fbWrap.append(pill, sub);
+      }
+      tdFeedback.append(fbWrap);
+
+      // 3. Sektör & NACE
       const tdCat = el('td');
       tdCat.append(el('div', formatCategoryLabel(r.category, f.sector), 'cat-label'));
       const naceCode = r.nace_code || (r.nace && r.nace.code);
@@ -1953,7 +2487,7 @@
       erpBtn.addEventListener('click', () => openQuickPartyModal(r, f));
       tdErp.append(erpBtn);
 
-      tr.append(tdName, tdCat, tdLoc, tdEmail, tdPhone, tdLinks, tdErp);
+      tr.append(tdName, tdFeedback, tdCat, tdLoc, tdEmail, tdPhone, tdLinks, tdErp);
       tbody.append(tr);
     }
   }
@@ -2108,6 +2642,8 @@
 
         const obj = materializeTuple(dataset, r);
         if (!matchesContact(he, hp, f.contactMode, obj)) continue;
+        applyCachedRatingsToRows([obj]);
+        if (f.feedbackFilter && f.feedbackFilter !== 'all' && !matchesFeedbackFilter(obj, f.feedbackFilter)) continue;
 
         finalRows.push(obj);
         if (obj.website) websites++;
@@ -2151,6 +2687,8 @@
         const he = r.emails.length > 0;
         const hp = r.phones.length > 0;
         if (!matchesContact(he, hp, f.contactMode, r)) continue;
+        applyCachedRatingsToRows([r]);
+        if (f.feedbackFilter && f.feedbackFilter !== 'all' && !matchesFeedbackFilter(r, f.feedbackFilter)) continue;
         finalRows.push(r);
         if (r.website) websites++;
         if (he) with_email++;
@@ -2159,6 +2697,10 @@
         if (r.hasWhatsapp) with_whatsapp++;
         if (r.isEfatura) with_efatura++;
       }
+    }
+
+    if (feedbackSortActive) {
+      finalRows.sort(compareRowsByFeedback);
     }
 
     activeMode = 'cloud';
@@ -2514,6 +3056,22 @@
               if (cr && cr.domain_intel && cr.domain_intel.provider && cr.domain_intel.provider !== 'MX Yok') {
                 row.tech = cr.domain_intel.provider;
               }
+              if (cr && cr.aggregate_rating && typeof cr.aggregate_rating.rating === 'number' && typeof row.rating !== 'number') {
+                row.rating = cr.aggregate_rating.rating;
+                row.review_count = Number(cr.aggregate_rating.review_count || 0);
+                row.rating_source = cr.aggregate_rating.source || 'Site JSON-LD';
+                const ratingRec = {
+                  place_key: ratingCacheKey(row),
+                  place_id: row.id || '',
+                  name: row.name,
+                  city: row.city,
+                  rating: row.rating,
+                  review_count: row.review_count,
+                  source: row.rating_source
+                };
+                saveRatingsToCache([ratingRec]);
+                turboApi('places/ratings', { action: 'save', items: [ratingRec] }, 5000).catch(() => {});
+              }
             } catch {}
             doneLive++;
             setStatus(
@@ -2812,6 +3370,10 @@
       if (!activeRecords.length) {
         throw new Error('Seçilen kriterlere uygun dışa aktarılacak firma bulunamadı.');
       }
+      applyCachedRatingsToRows(activeRecords);
+      for (const r of activeRecords) {
+        r.feedback_label = evaluateFirmFeedback(r).exportLabel;
+      }
       setStatus(`${fmt(activeRecords.length)} firma tek sayfa Excel (.xlsx) olarak paketleniyor…`, 'Tarayıcı XLSX', false, 65);
       const blob = await window.XlsxEngine.generateFirmalarXlsx(activeRecords);
       triggerDownload(blob, fileSlug);
@@ -2891,10 +3453,15 @@
       'E-postalar',
       'Telefonlar',
       'Web sitesi',
-      'Adres'
+      'Adres',
+      'Yıldız Puanı',
+      'Yorum Sayısı',
+      'Kalite Feedback'
     ];
+    applyCachedRatingsToRows(rowsToExport);
     const lines = [headers.map(safeCsv).join(',')];
     for (const r of rowsToExport) {
+      const fb = evaluateFirmFeedback(r);
       lines.push([
         r.name,
         r.category,
@@ -2908,7 +3475,10 @@
         (r.emails || []).join('; '),
         (r.phones || []).join('; '),
         r.website,
-        r.address
+        r.address,
+        fb.hasStarRating ? String(fb.rating) : '',
+        fb.hasStarRating ? String(fb.reviewCount) : '',
+        fb.exportLabel
       ].map(safeCsv).join(','));
     }
     const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
@@ -3206,6 +3776,16 @@
         const phLine = el('div', `Telefonlar: ${phList.length ? phList.join(', ') : 'Sayfada Açık Telefon Yok'}`, 'contact-item');
         phLine.style.marginTop = '4px';
         box.append(head, grid, emLine, phLine);
+        if (res.aggregate_rating && typeof res.aggregate_rating.rating === 'number') {
+          const aggFb = evaluateFirmFeedback({
+            rating: res.aggregate_rating.rating,
+            review_count: res.aggregate_rating.review_count || 0,
+            rating_source: res.aggregate_rating.source || 'Site JSON-LD'
+          });
+          const rateLine = el('div', `Yıldız & Yorum: ★ ${aggFb.rating.toFixed(1)} (${fmt(aggFb.reviewCount)} yorum) — ${aggFb.badgeText}`, `feedback-pill is-${aggFb.tier}`);
+          rateLine.style.marginTop = '8px';
+          box.append(rateLine);
+        }
         const snippet = res.markdown_snippet || res.markdown_preview;
         if (snippet) {
           const prev = el('p', snippet.slice(0, 360) + (snippet.length > 360 ? '…' : ''), 'text-muted');
@@ -3353,9 +3933,11 @@
     for (const r of valid.slice(0, 150)) {
       bounds.extend([r.lon, r.lat]);
       const popRoot = el('div');
+      const fbPop = evaluateFirmFeedback(r);
       popRoot.append(
         el('strong', r.name || 'Firma'),
-        el('div', formatCategoryLabel(r.category, f.sector), 'text-muted')
+        el('div', formatCategoryLabel(r.category, f.sector), 'text-muted'),
+        el('div', fbPop.hasStarRating ? `★ ${fbPop.rating.toFixed(1)} (${fmt(fbPop.reviewCount)} yorum) · ${fbPop.verdictText}` : fbPop.badgeText, `feedback-pill is-${fbPop.tier}`)
       );
       if (r.phones && r.phones[0]) popRoot.append(el('div', `📞 ${r.phones[0]}`));
       if (r.emails && r.emails[0]) popRoot.append(el('div', `📧 ${r.emails[0]}`));
@@ -4529,6 +5111,62 @@
     });
 
     $('enrichBtn').addEventListener('click', handleEnrich);
+    const fetchRatingsBtn = $('fetchRatingsBtn');
+    if (fetchRatingsBtn) {
+      fetchRatingsBtn.addEventListener('click', async () => {
+        await ensureResultsLoaded();
+        const rows = activeMode === 'turbo-db'
+          ? ((turboPageData && turboPageData.rows) || [])
+          : activeRecords.slice(currentOffset, currentOffset + PAGE_SIZE);
+        await fetchRatingsForRows(rows, true);
+      });
+    }
+    const feedbackFilterSel = $('feedbackFilterSelect');
+    if (feedbackFilterSel) {
+      feedbackFilterSel.addEventListener('change', () => {
+        currentOffset = 0;
+        if (hasStartedSearch) executeSearch(false);
+      });
+    }
+    const sortFeedbackBtn = $('sortFeedbackBtn');
+    if (sortFeedbackBtn) {
+      sortFeedbackBtn.addEventListener('click', () => {
+        feedbackSortActive = !feedbackSortActive;
+        sortFeedbackBtn.classList.toggle('is-active', feedbackSortActive);
+        sortFeedbackBtn.textContent = feedbackSortActive ? '★ Puan Sıralı ✓' : '★ En İyileri Üste Al';
+        currentOffset = 0;
+        if (hasStartedSearch) executeSearch(false);
+      });
+    }
+    const placesSettingsBtn = $('placesSettingsBtn');
+    if (placesSettingsBtn) placesSettingsBtn.addEventListener('click', openPlacesKeyDialog);
+    const placesKeyCloseBtn = $('placesKeyCloseBtn');
+    if (placesKeyCloseBtn) placesKeyCloseBtn.addEventListener('click', () => $('placesKeyDialog').close());
+    const placesKeySaveBtn = $('placesKeySaveBtn');
+    if (placesKeySaveBtn) {
+      placesKeySaveBtn.addEventListener('click', async () => {
+        const val = ($('placesApiKeyInput') ? $('placesApiKeyInput').value : '').trim();
+        try {
+          if (val) localStorage.setItem(PLACES_KEY_STORAGE, val);
+          else localStorage.removeItem(PLACES_KEY_STORAGE);
+        } catch {}
+        if ($('placesKeyDialog')) $('placesKeyDialog').close();
+        if (val && hasStartedSearch) {
+          const rows = activeMode === 'turbo-db'
+            ? ((turboPageData && turboPageData.rows) || [])
+            : activeRecords.slice(currentOffset, currentOffset + PAGE_SIZE);
+          await fetchRatingsForRows(rows, false);
+        }
+      });
+    }
+    const placesKeyClearBtn = $('placesKeyClearBtn');
+    if (placesKeyClearBtn) {
+      placesKeyClearBtn.addEventListener('click', () => {
+        try { localStorage.removeItem(PLACES_KEY_STORAGE); } catch {}
+        if ($('placesApiKeyInput')) $('placesApiKeyInput').value = '';
+        openPlacesKeyDialog();
+      });
+    }
     $('exportXlsxBtn').addEventListener('click', handleExportXlsx);
     $('exportCsvBtn').addEventListener('click', handleExportCsv);
 

@@ -187,6 +187,51 @@ function extractCorporateHtml(html, siteUrl) {
     }
   }
 
+  let aggregateRating = null;
+  const ldScripts = String(html || '').matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi);
+  let ldChecked = 0;
+  for (const lm of ldScripts) {
+    if (ldChecked++ >= 12) break;
+    const rawJson = String(lm[1] || '').trim();
+    if (!rawJson) continue;
+    try {
+      const parsed = JSON.parse(rawJson);
+      const stack = Array.isArray(parsed) ? [...parsed] : [parsed];
+      while (stack.length) {
+        const cur = stack.pop();
+        if (Array.isArray(cur)) {
+          stack.push(...cur.slice(0, 30));
+          continue;
+        }
+        if (!cur || typeof cur !== 'object') continue;
+        if (Array.isArray(cur['@graph'])) stack.push(...cur['@graph'].slice(0, 40));
+        const typesRaw = Array.isArray(cur['@type']) ? cur['@type'] : [cur['@type']];
+        const isAggNode = typesRaw.some(t => String(t || '').toLowerCase() === 'aggregaterating');
+        const agg = (cur.aggregateRating && typeof cur.aggregateRating === 'object')
+          ? cur.aggregateRating
+          : (isAggNode ? cur : null);
+        if (agg) {
+          const rvRaw = Number(String(agg.ratingValue ?? '').replace(',', '.').match(/-?\d+(?:\.\d+)?/)?.[0]);
+          const brRaw = Number(String(agg.bestRating ?? '5').replace(',', '.').match(/-?\d+(?:\.\d+)?/)?.[0]) || 5;
+          if (Number.isFinite(rvRaw) && brRaw > 0) {
+            const scaled = brRaw !== 5 ? rvRaw * (5 / brRaw) : rvRaw;
+            if (scaled >= 1 && scaled <= 5) {
+              const cntDigits = String(agg.reviewCount ?? agg.ratingCount ?? '0').replace(/\D+/g, '');
+              const cnt = cntDigits ? Math.max(0, Number(cntDigits)) : 0;
+              if (!aggregateRating || cnt > aggregateRating.review_count) {
+                aggregateRating = {
+                  rating: Math.round(scaled * 100) / 100,
+                  review_count: cnt,
+                  source: 'Site JSON-LD'
+                };
+              }
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+
   return {
     title,
     emails: emails.slice(0, 12),
@@ -201,6 +246,7 @@ function extractCorporateHtml(html, siteUrl) {
       efatura_confirmed: Boolean(vkns.length || mersisList.length || keps.length)
     },
     decision_makers: executives,
+    aggregate_rating: aggregateRating,
     markdown_snippet: visible.replace(/\s+/g, ' ').trim().slice(0, 420)
   };
 }
@@ -428,6 +474,7 @@ async function handleCloudApiRequest(req, res, opts = {}) {
         phones: extracted.phones,
         corporate_identifiers: extracted.corporate_identifiers,
         decision_makers: extracted.decision_makers,
+        aggregate_rating: extracted.aggregate_rating || null,
         markdown_snippet: extracted.markdown_snippet,
         domain_intel: domIntel
       });

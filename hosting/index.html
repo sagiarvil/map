@@ -420,6 +420,7 @@
             <button id="searchBtn" type="button" class="primary">Firmaları Listele</button>
             <button id="toggleSearchMapBtn" type="button" class="btn btn-secondary" title="Bulunan firmaları interaktif açık tema vektör haritada incele">🗺️ Haritada Göster</button>
             <button id="enrichBtn" type="button">Web Sitelerinden E-posta Tara</button>
+            <button id="fetchRatingsBtn" type="button" class="btn btn-secondary" title="Görünür sayfadaki firmalar için yıldız ve yorum sayısını (önbellek / Google Places API) getir">★ Yıldız &amp; Yorum Getir</button>
             <button id="splinkDedupBtn" type="button" class="btn btn-secondary" title="DuckDB üzerinde Splink 5.0 Fellegi-Sunter ile şube ve yazım varyasyonlarını birleştir">🔗 AI Tekilleştir (Splink 5.0)</button>
             <button id="rapidFuzzBtn" type="button" class="btn btn-secondary" title="RapidFuzz C++ SIMD WRatio ile arama terimine en yakın firmaları en üste sırala">⚡ RapidFuzz Sırala</button>
           </div>
@@ -452,6 +453,7 @@
             <button type="button" class="metric-pill" data-contact-filter="has_email" title="Sadece e-postası olan firmaları listele">E-posta: <strong id="kpiEmails">0</strong></button>
             <button type="button" class="metric-pill" data-contact-filter="has_phone" title="Sadece telefonu olan firmaları listele">Telefon: <strong id="kpiPhones">0</strong></button>
             <button type="button" class="metric-pill subtle-hide" data-contact-filter="has_website" title="Sadece web sitesi olan firmaları listele">Web Sitesi: <strong id="kpiWebsites">0</strong></button>
+            <span class="metric-pill" id="kpiFeedbackPill" title="Yıldız puanı ve veri kalitesi açısından iyi/güçlü firmalar">🟢 İyi / Güçlü: <strong id="kpiGoodFeedback">0</strong></span>
           </div>
           <span id="activeFilterSummary" class="filter-tag"></span>
         </div>
@@ -459,7 +461,19 @@
         <div id="districtStrip" class="district-strip" aria-label="İlçe dağılımı"></div>
 
         <div class="table-toolbar">
-          <input id="quickSearchInput" class="search-inline" type="search" placeholder="Listede ara (firma adı, ilçe, e-posta, telefon)…">
+          <div class="toolbar-controls">
+            <input id="quickSearchInput" class="search-inline" type="search" placeholder="Listede ara (firma adı, ilçe, e-posta, telefon)…">
+            <select id="feedbackFilterSelect" class="feedback-filter-select" aria-label="Kalite ve puan feedback filtresi">
+              <option value="all" selected>Tüm Feedback Durumları</option>
+              <option value="good">🟢 İyi / Çok İyi (Güçlü)</option>
+              <option value="warn">🟡 Orta / İncele</option>
+              <option value="bad">🔴 Kötü / Zayıf Profil</option>
+              <option value="low">⚪ Az Yorum (&lt; 5 Yorum)</option>
+              <option value="has_rating">★ Sadece Yıldızlı Kayıtlar</option>
+            </select>
+            <button id="sortFeedbackBtn" type="button" class="sm" title="Listeyi yıldız puanı ve kalite feedback skoruna göre en iyiden sırala">★ En İyileri Üste Al</button>
+            <button id="placesSettingsBtn" type="button" class="sm" title="Google Places API (New) anahtarı ve yıldız eşiklerini ayarla">🔑 Puan API</button>
+          </div>
           <div class="pager">
             <button id="prevPageBtn" type="button" class="sm" disabled>← Önceki</button>
             <span id="pageInfoText">0–0 / 0</span>
@@ -472,6 +486,7 @@
             <thead>
               <tr>
                 <th>Firma Adı &amp; Adres</th>
+                <th>Yıldız &amp; Feedback</th>
                 <th>Sektör &amp; NACE</th>
                 <th>İl / İlçe</th>
                 <th>Kurumsal E-posta</th>
@@ -1078,6 +1093,34 @@
         <button id="partyCopyBtn" type="button" class="btn btn-secondary">Kopyala</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- MODAL: Google Places API & Yıldız Feedback Ayarı -->
+  <dialog id="placesKeyDialog" class="quick-dialog">
+    <div class="netsis-win-titlebar" style="margin:-24px -28px 18px; border-radius:12px 12px 0 0">
+      <div class="netsis-win-left">
+        <span class="netsis-logo-l">★</span>
+        <span class="netsis-win-title">Yıldız &amp; Yorum Kaynağı (On-Demand Google Places)</span>
+      </div>
+      <div class="netsis-win-controls">
+        <button id="placesKeyCloseBtn" type="button" class="netsis-win-ctrl-btn close" aria-label="Kapat" title="Kapat">✕</button>
+      </div>
+    </div>
+    <p class="text-muted" style="margin-top:0; font-size:13px; line-height:1.5">
+      Mevcut B2B <strong>İyi / Orta / Zayıf Profil</strong> feedback'i sıfır maliyetle anında çalışır ve web sitelerinde
+      <code>AggregateRating</code> şeması varsa otomatik okunur. Gerçek <strong>Google Maps yıldız &amp; yorum sayısını</strong>
+      çekmek için kendi Google Places API (New) anahtarınızı girebilirsiniz. Anahtar yalnızca tarayıcınızda saklanır ve sadece
+      siz tıkladığınızda görünür firmalar için 30 gün önbellekli sorgu atar.
+    </p>
+    <div id="placesKeyStatusNote" class="badge nace" style="margin-bottom:12px; display:inline-block"></div>
+    <div class="field">
+      <label for="placesApiKeyInput">Google Places API (New) Anahtarı (İsteğe Bağlı)</label>
+      <input id="placesApiKeyInput" type="password" placeholder="AIzaSy… (Yalnızca tarayıcıda saklanır)" autocomplete="off">
+    </div>
+    <div class="action-bar" style="margin-top:16px; display:flex; gap:10px; flex-wrap:wrap">
+      <button id="placesKeySaveBtn" type="button" class="btn btn-primary" style="flex:1">Kaydet ve Sayfadaki Puanları Getir</button>
+      <button id="placesKeyClearBtn" type="button" class="btn btn-secondary">Anahtarı Temizle</button>
+    </div>
   </dialog>
 
   <!-- Enterprise Classic Bottom Taskbar -->

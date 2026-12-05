@@ -687,6 +687,84 @@ def extract_decision_makers(html: str) -> List[Dict[str, str]]:
     return executives[:8]
 
 
+def _parse_rating_float(raw: Any) -> Optional[float]:
+    if raw is None or isinstance(raw, bool):
+        return None
+    s = str(raw).strip().replace(",", ".")
+    m = re.search(r"-?\d+(?:\.\d+)?", s)
+    if not m:
+        return None
+    val = float(m.group(0))
+    return val if math.isfinite(val) else None
+
+
+def _parse_review_int(raw: Any) -> int:
+    if raw is None or isinstance(raw, bool):
+        return 0
+    digits = re.sub(r"[^\d]+", "", str(raw))
+    if not digits:
+        return 0
+    return max(0, int(digits))
+
+
+def extract_aggregate_rating_from_html(html: str) -> Optional[Dict[str, Any]]:
+    """Extract verified Schema.org AggregateRating from JSON-LD scripts if published by the website."""
+    if not html:
+        return None
+    tree = LexborHTMLParser(html)
+    if not tree.root:
+        return None
+
+    best_org: Optional[Dict[str, Any]] = None
+    best_any: Optional[Dict[str, Any]] = None
+    org_types = {"localbusiness", "organization", "corporation", "store", "professionalservice", "homeandconstructionbusiness", "furniturestore", "restaurant", "hotel", "medicalclinic", "automotiverepair"}
+
+    for node in tree.root.css('script[type="application/ld+json"]')[:12]:
+        txt = node.text(strip=True)
+        if not txt:
+            continue
+        try:
+            data = json.loads(txt)
+        except Exception:
+            continue
+        stack = data if isinstance(data, list) else [data]
+        while stack:
+            cur = stack.pop()
+            if isinstance(cur, list):
+                stack.extend(cur[:30])
+                continue
+            if not isinstance(cur, dict):
+                continue
+            graph = cur.get("@graph")
+            if isinstance(graph, list):
+                stack.extend(graph[:40])
+
+            raw_type = cur.get("@type")
+            types_low = {str(t).lower() for t in (raw_type if isinstance(raw_type, list) else [raw_type]) if t}
+            agg = cur.get("aggregateRating") if isinstance(cur.get("aggregateRating"), dict) else (
+                cur if "aggregaterating" in types_low else None
+            )
+            if isinstance(agg, dict):
+                rv = _parse_rating_float(agg.get("ratingValue"))
+                br = _parse_rating_float(agg.get("bestRating")) or 5.0
+                if rv is not None and br > 0:
+                    scaled = rv * (5.0 / br) if br != 5.0 else rv
+                    if 1.0 <= scaled <= 5.0:
+                        cnt = _parse_review_int(agg.get("reviewCount") or agg.get("ratingCount"))
+                        cand = {
+                            "rating": round(scaled, 2),
+                            "review_count": cnt,
+                            "source": "Site JSON-LD",
+                        }
+                        if types_low & org_types:
+                            if best_org is None or cand["review_count"] > best_org["review_count"]:
+                                best_org = cand
+                        elif best_any is None or cand["review_count"] > best_any["review_count"]:
+                            best_any = cand
+
+    return best_org or best_any
+
+
 def normalize_and_classify_phone(raw_phone: Any, default_region: str = "TR") -> Optional[Dict[str, Any]]:
     """Validate, repair, and classify global phone numbers using Google libphonenumber."""
     if not raw_phone:
@@ -1878,6 +1956,7 @@ def extract_corporate_html_intelligence(html: str, url: str = "https://example.c
             clean_emails.append(kep)
 
     executives = extract_decision_makers(html)
+    aggregate_rating = extract_aggregate_rating_from_html(html)
     email_pattern = infer_email_pattern(clean_emails, domain)
 
     raw_vkns = identifiers.get("all_vkns", [])
@@ -1919,6 +1998,7 @@ def extract_corporate_html_intelligence(html: str, url: str = "https://example.c
         "v8_spa_escalation_needed": v8_spa_needed,
         "corporate_identifiers": identifiers,
         "decision_makers": executives,
+        "aggregate_rating": aggregate_rating,
         "email_pattern": email_pattern,
     }
 
@@ -2024,6 +2104,7 @@ async def tiered_crawl_intelligence(url: str, prefer_stealth: bool = False) -> D
         "whatsapp_links": extracted["whatsapp_links"],
         "corporate_identifiers": extracted["corporate_identifiers"],
         "decision_makers": extracted["decision_makers"],
+        "aggregate_rating": extracted.get("aggregate_rating"),
         "email_pattern": extracted["email_pattern"],
         "domain_intel": dom_intel,
         "success": True,

@@ -1846,5 +1846,138 @@ body.flow-home .netsis-menu-ribbon {
   gap: 5px;
 }
 
+/* Star Rating & Quality Feedback Column */
+.toolbar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 260px;
+}
+
+.feedback-filter-select {
+  height: 38px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: #FFFFFF;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  outline: none;
+}
+
+.feedback-filter-select:focus {
+  border-color: var(--brand-accent);
+}
+
+.feedback-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 158px;
+}
+
+.star-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.star-score {
+  font-weight: 700;
+  font-size: 12.5px;
+  color: #B45309;
+  background: #FFFBEB;
+  border: 1px solid #FDE68A;
+  border-radius: 5px;
+  padding: 1px 6px;
+}
+
+.star-reviews {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.feedback-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.feedback-pill.is-good {
+  background: #ECFDF5;
+  color: #065F46;
+  border: 1px solid #A7F3D0;
+}
+
+.feedback-pill.is-warn {
+  background: #FFFBEB;
+  color: #92400E;
+  border: 1px solid #FDE68A;
+}
+
+.feedback-pill.is-bad {
+  background: #FEF2F2;
+  color: #991B1B;
+  border: 1px solid #FECACA;
+}
+
+.feedback-pill.is-low {
+  background: #F1F5F9;
+  color: #475569;
+  border: 1px solid #CBD5E1;
+}
+
+.feedback-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--subtle);
+}
+
+.rating-fetch-btn {
+  border: 1px solid var(--line-strong);
+  background: #FFFFFF;
+  color: var(--brand-accent);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.rating-fetch-btn:hover {
+  background: var(--brand-soft);
+  border-color: var(--brand-border);
+}
+
+.rating-fetch-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+button.sm.is-active {
+  background: var(--brand-soft);
+  border-color: var(--brand-border);
+  color: var(--brand-accent-hover);
+  font-weight: 700;
+}
+
+
 
 
