@@ -7,16 +7,16 @@
   <meta name="description" content="B2B Haritalar mimarisiyle 81 ilde kurumsal firma arama, NACE Rev. 2, WhatsApp, e-Fatura istihbaratı ve ERP cari kartı oluşturma merkezi.">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%237C3532'/%3E%3Cpath d='M9 22V10h3.5v4.5h7V10H23v12h-3.5v-4.5h-7V22z' fill='%23fff'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="/style.css?v=7.5.5">
+  <link rel="stylesheet" href="/style.css?v=7.6.0">
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" defer></script>
   <script src="/xlsx-engine.js?v=7.5.5" defer></script>
-  <script src="/app.js?v=7.5.6" defer></script>
+  <script src="/app.js?v=7.6.0" defer></script>
 </head>
 <body class="flow-home">
   <!-- AppFlow Header Bar -->
   <header class="app-header no-print">
     <div class="am-heading">
-      <div class="netsis-brand-title" onclick="document.getElementById('flowHomeBtn').click()" style="cursor:pointer" title="B2B Haritalar">
+      <div class="netsis-brand-title" data-trigger-click="flowHomeBtn" style="cursor:pointer" title="B2B Haritalar">
         <span class="netsis-logo-badge">B2B</span>
         <strong class="netsis-title-main">HARİTALAR</strong>
       </div>
@@ -134,7 +134,7 @@
         <div class="netsis-win-controls">
           <button type="button" class="netsis-win-ctrl-btn" title="Simge Durumuna Küçült">_</button>
           <button type="button" class="netsis-win-ctrl-btn" title="Ekranı Kapla">□</button>
-          <button type="button" class="netsis-win-ctrl-btn close" title="Kapat" onclick="document.getElementById('flowHomeBtn').click()">✕</button>
+          <button type="button" class="netsis-win-ctrl-btn close" title="Kapat" data-trigger-click="flowHomeBtn">✕</button>
         </div>
       </div>
       <div class="netsis-win-ribbon">
@@ -146,10 +146,10 @@
         </div>
         <span class="netsis-ribbon-sep"></span>
         <div class="netsis-ribbon-group">
-          <button type="button" class="netsis-ribbon-btn" onclick="document.getElementById('searchBtn').click()" title="Firmaları Listele">💾 Listele</button>
-          <button type="button" class="netsis-ribbon-btn" onclick="document.getElementById('searchBtn').click()" title="Yenile">🔄 Yenile</button>
-          <button type="button" class="netsis-ribbon-btn" onclick="document.getElementById('exportResultsXlsxBtn').click()" title="Excel İndir">📊 Excel</button>
-          <button type="button" class="netsis-ribbon-btn" onclick="document.getElementById('toggleMapBtn').click()" title="Harita Görünümü">🗺️ Harita</button>
+          <button type="button" class="netsis-ribbon-btn" data-trigger-click="searchBtn" title="Firmaları Listele">💾 Listele</button>
+          <button type="button" class="netsis-ribbon-btn" data-trigger-click="searchBtn" title="Yenile">🔄 Yenile</button>
+          <button type="button" class="netsis-ribbon-btn" data-trigger-click="exportXlsxBtn" title="Excel İndir">📊 Excel</button>
+          <button type="button" class="netsis-ribbon-btn" data-trigger-click="toggleSearchMapBtn" title="Harita Görünümü">🗺️ Harita</button>
         </div>
         <span class="netsis-ribbon-sep"></span>
         <div class="netsis-ribbon-meta">
@@ -420,12 +420,15 @@
             <button id="searchBtn" type="button" class="primary">Firmaları Listele</button>
             <button id="toggleSearchMapBtn" type="button" class="btn btn-secondary" title="Bulunan firmaları interaktif açık tema vektör haritada incele">🗺️ Haritada Göster</button>
             <button id="enrichBtn" type="button">Web Sitelerinden E-posta Tara</button>
+            <button id="verifySmtpBatchBtn" type="button" class="btn btn-secondary" title="Listedeki kurumsal e-postaları canlı AfterShip Go SMTP/MX motoruyla doğrula">🛡️ SMTP Doğrula</button>
             <button id="splinkDedupBtn" type="button" class="btn btn-secondary" title="DuckDB üzerinde Splink 5.0 Fellegi-Sunter ile şube ve yazım varyasyonlarını birleştir">🔗 AI Tekilleştir (Splink 5.0)</button>
             <button id="rapidFuzzBtn" type="button" class="btn btn-secondary" title="RapidFuzz C++ SIMD WRatio ile arama terimine en yakın firmaları en üste sırala">⚡ RapidFuzz Sırala</button>
           </div>
           <div class="action-group">
             <button id="exportXlsxBtn" type="button" class="accent">Excel İndir (.xlsx)</button>
             <button id="exportCsvBtn" type="button">CSV İndir</button>
+            <button id="exportCrmHtmlBtn" type="button" class="btn btn-secondary" title="Seçili kriterlere göre taşınabilir Tek Dosya Satış Takip CRM (.html) indir">📇 CRM (.html)</button>
+            <button id="exportBundleBtn" type="button" class="btn btn-secondary" title="Seçili kriterlere göre 4'lü Veri Bankası Teslimat Paketi (.zip) indir">📦 Paket (.zip)</button>
           </div>
         </div>
       </div>
@@ -510,7 +513,7 @@
         <div class="netsis-win-controls">
           <button type="button" class="netsis-win-ctrl-btn" title="Simge Durumuna Küçült">_</button>
           <button type="button" class="netsis-win-ctrl-btn" title="Ekranı Kapla">□</button>
-          <button type="button" class="netsis-win-ctrl-btn close" title="Kapat" onclick="document.getElementById('flowHomeBtn').click()">✕</button>
+          <button type="button" class="netsis-win-ctrl-btn close" title="Kapat" data-trigger-click="flowHomeBtn">✕</button>
         </div>
       </div>
       <div class="netsis-win-ribbon">
@@ -522,9 +525,9 @@
         </div>
         <span class="netsis-ribbon-sep"></span>
         <div class="netsis-ribbon-group">
-          <button type="button" class="netsis-ribbon-btn" onclick="document.getElementById('exportWorkspaceXlsxBtn').click()" title="Excel İndir">📊 Excel (.xlsx)</button>
-          <button type="button" class="netsis-ribbon-btn" onclick="document.getElementById('exportWorkspaceCsvBtn').click()" title="CSV İndir">📄 CSV</button>
-          <button type="button" class="netsis-ribbon-btn" onclick="document.getElementById('jumpSearchFromExportBtn').click()" title="Firma Aramaya Git">🔍 Arama</button>
+          <button type="button" class="netsis-ribbon-btn" data-trigger-click="exportWorkspaceXlsxBtn" title="Excel İndir">📊 Excel (.xlsx)</button>
+          <button type="button" class="netsis-ribbon-btn" data-trigger-click="exportWorkspaceCsvBtn" title="CSV İndir">📄 CSV</button>
+          <button type="button" class="netsis-ribbon-btn" data-trigger-click="jumpSearchFromExportBtn" title="Firma Aramaya Git">🔍 Arama</button>
         </div>
         <span class="netsis-ribbon-sep"></span>
         <div class="netsis-ribbon-meta">
@@ -605,7 +608,7 @@
         <div class="netsis-win-controls">
           <button type="button" class="netsis-win-ctrl-btn" title="Simge Durumu">_</button>
           <button type="button" class="netsis-win-ctrl-btn" title="Ekranı Kapla">□</button>
-          <button type="button" class="netsis-win-ctrl-btn close" title="Kapat" onclick="document.getElementById('flowHomeBtn').click()">✕</button>
+          <button type="button" class="netsis-win-ctrl-btn close" title="Kapat" data-trigger-click="flowHomeBtn">✕</button>
         </div>
       </div>
       <div class="netsis-win-ribbon">
@@ -617,8 +620,8 @@
         </div>
         <span class="netsis-ribbon-sep"></span>
         <div class="netsis-ribbon-group">
-          <button type="button" class="netsis-ribbon-btn" onclick="document.getElementById('enrichStartBtn').click()" title="Taramayı Başlat">⚡ Taramayı Başlat</button>
-          <button type="button" class="netsis-ribbon-btn" onclick="document.getElementById('enrichPauseBtn').click()" title="Duraklat">⏸ Duraklat</button>
+          <button type="button" class="netsis-ribbon-btn" data-trigger-click="enrichStartBtn" title="Taramayı Başlat">⚡ Taramayı Başlat</button>
+          <button type="button" class="netsis-ribbon-btn" data-trigger-click="enrichPauseBtn" title="Duraklat">⏸ Duraklat</button>
         </div>
         <span class="netsis-ribbon-sep"></span>
         <div class="netsis-ribbon-meta">
@@ -661,6 +664,44 @@
         </div>
         <div id="singleCrawlResultBox" style="margin-top:16px; padding:14px 16px; background:var(--surface-alt); border:1px solid var(--line); border-radius:8px" hidden></div>
       </div>
+
+      <div class="card" style="margin-top:16px">
+        <h3>📄 Docling PDF Kurumsal Katalog &amp; Fiyat Listesi Okuyucu</h3>
+        <p class="text-muted">Kurumsal <code>.pdf</code> katalog/broşür dosyası yükleyin veya doğrudan PDF URL'si girin; IBM <code>Docling 2</code> ile sayfa düzenini analiz ederek e-posta, E.164 telefon, doğrulanmış VKN ve Markdown metni çıkarın.</p>
+        <div class="form-grid" style="margin-top:12px; grid-template-columns: 1fr 1.5fr auto">
+          <div class="field">
+            <label for="pdfExtractFileInput">Yerel PDF Seç (Maks. 10 MB)</label>
+            <input id="pdfExtractFileInput" type="file" accept=".pdf,application/pdf" style="padding:7px 10px">
+          </div>
+          <div class="field">
+            <label for="pdfExtractUrlInput">VEYA Kurumsal PDF URL'si</label>
+            <input id="pdfExtractUrlInput" type="url" placeholder="https://sirket.com.tr/katalog.pdf">
+          </div>
+          <div class="field" style="justify-content:flex-end">
+            <button id="pdfExtractBtn" type="button" class="btn btn-primary" style="height:42px">📄 PDF Analiz Et</button>
+          </div>
+        </div>
+        <div id="pdfExtractResultBox" style="margin-top:16px; padding:14px 16px; background:var(--surface-alt); border:1px solid var(--line); border-radius:8px" hidden></div>
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <h3>🧠 Semantik NACE &amp; Apple Silicon MLX Kurumsal Rol Sınıflandırıcı</h3>
+        <p class="text-muted"><code>FastEmbed ONNX</code> (<code>potion-multilingual-128M</code> + <code>USearch HNSW</code>) ile en yakın NACE Rev. 2 faaliyet kodunu, Apple Silicon <code>mlx-lm Qwen2.5-7B-4bit</code> ile B2B rol ve sertifika çıkarımını anında çalıştırın.</p>
+        <div class="form-grid" style="margin-top:12px; grid-template-columns: 1fr 1.6fr auto">
+          <div class="field">
+            <label for="naceClassifyNameInput">Firma Ünvanı</label>
+            <input id="naceClassifyNameInput" type="text" placeholder="Örn: Anadolu Lazer CNC San. Tic. A.Ş.">
+          </div>
+          <div class="field">
+            <label for="naceClassifySummaryInput">Faaliyet / Web Özeti</label>
+            <input id="naceClassifySummaryInput" type="text" placeholder="Örn: ISO 9001 belgeli CNC talaşlı imalat ve Almanya'ya ihracat">
+          </div>
+          <div class="field" style="justify-content:flex-end">
+            <button id="naceClassifyBtn" type="button" class="btn btn-primary" style="height:42px">🧠 Sınıflandır (MLX + NACE)</button>
+          </div>
+        </div>
+        <div id="naceClassifyResultBox" style="margin-top:16px; padding:14px 16px; background:var(--surface-alt); border:1px solid var(--line); border-radius:8px" hidden></div>
+      </div>
     </section>
 
     <!-- ============================================================= -->
@@ -676,7 +717,7 @@
         <div class="netsis-win-controls">
           <button type="button" class="netsis-win-ctrl-btn" title="Simge Durumu">_</button>
           <button type="button" class="netsis-win-ctrl-btn" title="Ekranı Kapla">□</button>
-          <button type="button" class="netsis-win-ctrl-btn close" title="Kapat" onclick="document.getElementById('flowHomeBtn').click()">✕</button>
+          <button type="button" class="netsis-win-ctrl-btn close" title="Kapat" data-trigger-click="flowHomeBtn">✕</button>
         </div>
       </div>
       <div class="netsis-win-ribbon">
@@ -688,7 +729,7 @@
         </div>
         <span class="netsis-ribbon-sep"></span>
         <div class="netsis-ribbon-group">
-          <button type="button" class="netsis-ribbon-btn" onclick="document.getElementById('ctSearchBtn').click()" title="Logları Sorgula">🔎 CT Log Ara</button>
+          <button type="button" class="netsis-ribbon-btn" data-trigger-click="ctSearchBtn" title="Logları Sorgula">🔎 CT Log Ara</button>
         </div>
         <span class="netsis-ribbon-sep"></span>
         <div class="netsis-ribbon-meta">
@@ -757,7 +798,7 @@
         <div class="netsis-win-controls">
           <button type="button" class="netsis-win-ctrl-btn" title="Simge Durumu">_</button>
           <button type="button" class="netsis-win-ctrl-btn" title="Ekranı Kapla">□</button>
-          <button type="button" class="netsis-win-ctrl-btn close" title="Kapat" onclick="document.getElementById('flowHomeBtn').click()">✕</button>
+          <button type="button" class="netsis-win-ctrl-btn close" title="Kapat" data-trigger-click="flowHomeBtn">✕</button>
         </div>
       </div>
       <div class="netsis-win-ribbon">
@@ -769,7 +810,7 @@
         </div>
         <span class="netsis-ribbon-sep"></span>
         <div class="netsis-ribbon-group">
-          <button type="button" class="netsis-ribbon-btn" onclick="document.getElementById('refreshDuckDbBtn').click()" title="Analitiği Yenile">⚡ DuckDB Analitik</button>
+          <button type="button" class="netsis-ribbon-btn" data-trigger-click="refreshDuckDbBtn" title="Analitiği Yenile">⚡ DuckDB Analitik</button>
         </div>
         <span class="netsis-ribbon-sep"></span>
         <div class="netsis-ribbon-meta">
@@ -883,7 +924,7 @@
         <div class="netsis-win-controls">
           <button type="button" class="netsis-win-ctrl-btn" title="Simge Durumu">_</button>
           <button type="button" class="netsis-win-ctrl-btn" title="Ekranı Kapla">□</button>
-          <button type="button" class="netsis-win-ctrl-btn close" title="Kapat" onclick="document.getElementById('flowHomeBtn').click()">✕</button>
+          <button type="button" class="netsis-win-ctrl-btn close" title="Kapat" data-trigger-click="flowHomeBtn">✕</button>
         </div>
       </div>
       <div class="netsis-win-ribbon">
@@ -896,7 +937,7 @@
         <span class="netsis-ribbon-sep"></span>
         <div class="netsis-ribbon-group">
           <a href="/downloads/lead-intelligence-pro.zip" class="netsis-ribbon-btn" download style="text-decoration:none">↓ ZIP İndir</a>
-          <button type="button" class="netsis-ribbon-btn" onclick="document.getElementById('retryLocalBridgeBtn').click()" title="Yerel Motoru Bağla">🔌 Yerel Bağlantı</button>
+          <button type="button" class="netsis-ribbon-btn" data-trigger-click="retryLocalBridgeBtn" title="Yerel Motoru Bağla">🔌 Yerel Bağlantı</button>
         </div>
         <span class="netsis-ribbon-sep"></span>
         <div class="netsis-ribbon-meta">
@@ -991,6 +1032,41 @@
             <small style="color:var(--muted)">Rust SIMD JSON + RFC 5322 IDNA Hijyen + Canlı DNS Altyapı</small>
             <div style="margin-top:6px"><span class="badge dist" data-engine-badge="orjson_dns" style="font-size:11px">⏳ Denetleniyor…</span></div>
           </div>
+          <div data-engine-card="aftership_go" style="padding:12px 14px; background:var(--surface-alt); border-radius:8px; border:1px solid var(--line)">
+            <strong style="color:var(--ink); display:block; font-size:13px">🛡️ AfterShip Go SMTP (:8089)</strong>
+            <small style="color:var(--muted)">Canlı MX / Catch-All / Mailbox SMTP Teslimat Doğrulayıcı</small>
+            <div style="margin-top:6px"><span class="badge dist" data-engine-badge="aftership_go" style="font-size:11px">⏳ Denetleniyor…</span></div>
+          </div>
+          <div data-engine-card="crawl4ai_scrapling" style="padding:12px 14px; background:var(--surface-alt); border-radius:8px; border:1px solid var(--line)">
+            <strong style="color:var(--ink); display:block; font-size:13px">🕷️ Crawl4AI + Scrapling Stealth</strong>
+            <small style="color:var(--muted)">Headless JS Render + Patchright Anti-Bot Cascade Tarayıcı</small>
+            <div style="margin-top:6px"><span class="badge dist" data-engine-badge="crawl4ai_scrapling" style="font-size:11px">⏳ Denetleniyor…</span></div>
+          </div>
+          <div data-engine-card="fastembed_model2vec" style="padding:12px 14px; background:var(--surface-alt); border-radius:8px; border:1px solid var(--line)">
+            <strong style="color:var(--ink); display:block; font-size:13px">🧠 FastEmbed + Model2Vec HNSW</strong>
+            <small style="color:var(--muted)">potion-multilingual-128M + USearch Semantik NACE Motoru</small>
+            <div style="margin-top:6px"><span class="badge dist" data-engine-badge="fastembed_model2vec" style="font-size:11px">⏳ Denetleniyor…</span></div>
+          </div>
+          <div data-engine-card="libpostal_c" style="padding:12px 14px; background:var(--surface-alt); border-radius:8px; border:1px solid var(--line)">
+            <strong style="color:var(--ink); display:block; font-size:13px">📍 OpenVenues libpostal C</strong>
+            <small style="color:var(--muted)">Türkiye OSB, Sanayi Bölgesi, İl/İlçe Doğal Dil Adres NLP</small>
+            <div style="margin-top:6px"><span class="badge dist" data-engine-badge="libpostal_c" style="font-size:11px">⏳ Denetleniyor…</span></div>
+          </div>
+          <div data-engine-card="docling_pdf" style="padding:12px 14px; background:var(--surface-alt); border-radius:8px; border:1px solid var(--line)">
+            <strong style="color:var(--ink); display:block; font-size:13px">📑 IBM Docling 2 PDF &amp; OCR</strong>
+            <small style="color:var(--muted)">Kurumsal PDF Kataloglardan E-posta, Telefon ve VKN Çıkarımı</small>
+            <div style="margin-top:6px"><span class="badge dist" data-engine-badge="docling_pdf" style="font-size:11px">⏳ Denetleniyor…</span></div>
+          </div>
+          <div data-engine-card="projectdiscovery" style="padding:12px 14px; background:var(--surface-alt); border-radius:8px; border:1px solid var(--line)">
+            <strong style="color:var(--ink); display:block; font-size:13px">🔎 ProjectDiscovery Go (dnsx/httpx/katana)</strong>
+            <small style="color:var(--muted)">WappalyzerGo Teknoloji Parmak İzi + Alt URL &amp; DNS Keşfi</small>
+            <div style="margin-top:6px"><span class="badge dist" data-engine-badge="projectdiscovery" style="font-size:11px">⏳ Denetleniyor…</span></div>
+          </div>
+          <div data-engine-card="mlx_apple_silicon" style="padding:12px 14px; background:var(--surface-alt); border-radius:8px; border:1px solid var(--line)">
+            <strong style="color:var(--ink); display:block; font-size:13px">⚡ Apple Silicon MLX Qwen2.5-7B</strong>
+            <small style="color:var(--muted)">Sıfır API Maliyetli Yerel Metal GPU Kurumsal Sınıflandırma</small>
+            <div style="margin-top:6px"><span class="badge dist" data-engine-badge="mlx_apple_silicon" style="font-size:11px">⏳ Denetleniyor…</span></div>
+          </div>
         </div>
       </div>
     </section>
@@ -1011,7 +1087,7 @@
       </div>
     </div>
 
-    <form id="partyForm" onsubmit="return false;">
+    <form id="partyForm">
       <div id="partySuccessNotice" class="badge mx-ok" style="display:none; padding:8px 12px; margin-bottom:12px; width:100%; border-radius:8px">
         ✓ Cari kart yerel ERP veritabanına başarıyla kaydedildi!
       </div>

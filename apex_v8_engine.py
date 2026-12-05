@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import csv
 import dataclasses
 import datetime as dt
@@ -545,11 +546,16 @@ LIMIT {safe_limit};
             "craft": True,
             "landuse": ["industrial"],
         }
-        gdf = quackosm.convert_pbf_to_geodataframe(
-            pbf_path,
-            tags_filter=tags_filter,
-            explode_compact_tags=True,
-        )
+        with tempfile.TemporaryDirectory(prefix="quackosm_") as tmp_dir:
+            gdf = quackosm.convert_pbf_to_geodataframe(
+                pbf_path,
+                tags_filter=tags_filter,
+                explode_tags=True,
+                keep_all_tags=True,
+                ignore_cache=True,
+                verbosity_mode="silent",
+                working_directory=tmp_dir,
+            )
         discovered: List[DiscoveredCorporateEntity] = []
         for _idx, row in gdf.iterrows():
             name = str(row.get("name") or "").strip()
@@ -944,8 +950,8 @@ class LiveDeliverabilityEngine:
                 try:
                     writer.close()
                     await writer.wait_closed()
-                except Exception:
-                    pass
+                except Exception as close_exc:
+                    logger.debug("SMTP stream cleanup ignored: %s", close_exc)
 
     def sidecar_healthy(self, timeout: float = 1.2) -> bool:
         """Return True if the AfterShip Go sidecar responds healthy on /healthz."""
@@ -1082,6 +1088,25 @@ class LiveDeliverabilityEngine:
             confidence_score=base_score,
             verification_engine="dns-mx-verified",
         )
+
+    async def verify_batch(self, emails: Sequence[str], concurrency: int = 12) -> List[EmailDeliverabilityResult]:
+        """Verify multiple corporate emails concurrently without duplicates while preserving order."""
+        sem = asyncio.Semaphore(max(1, min(24, concurrency)))
+        unique: List[str] = []
+        seen: Set[str] = set()
+        for em in emails:
+            clean = str(em or "").strip().lower()
+            if clean and clean not in seen:
+                seen.add(clean)
+                unique.append(clean)
+
+        async def _one(addr: str) -> EmailDeliverabilityResult:
+            async with sem:
+                return await self.verify_email(addr)
+
+        if not unique:
+            return []
+        return list(await asyncio.gather(*(_one(e) for e in unique)))
 
 
 def normalize_and_verify_phone(raw_phone: str, default_region: str = "TR") -> Optional[Dict[str, Any]]:
@@ -1555,6 +1580,48 @@ CORPORATE_PROFILE_JSON_SCHEMA: Dict[str, Any] = {
 }
 
 
+_MLX_MODEL_LOCK = threading.RLock()
+_MLX_INFER_LOCK = threading.Lock()
+_MLX_MODEL_CACHE: Dict[str, Tuple[Any, Any]] = {}
+_PREWARM_LOCK = threading.Lock()
+_PREWARM_STATE: Dict[str, Any] = {"started": False, "done": False, "elapsed_ms": 0.0, "steps": {}}
+
+
+def set_prewarm_state(update: Dict[str, Any]) -> None:
+    with _PREWARM_LOCK:
+        for k, v in update.items():
+            if k == "steps" and isinstance(v, dict):
+                _PREWARM_STATE.setdefault("steps", {}).update(v)
+            else:
+                _PREWARM_STATE[k] = v
+
+
+def get_prewarm_state() -> Dict[str, Any]:
+    with _PREWARM_LOCK:
+        return {
+            "started": bool(_PREWARM_STATE.get("started", False)),
+            "done": bool(_PREWARM_STATE.get("done", False)),
+            "elapsed_ms": float(_PREWARM_STATE.get("elapsed_ms", 0.0)),
+            "steps": dict(_PREWARM_STATE.get("steps", {})),
+        }
+
+
+def _get_mlx_model(model_path: str) -> Optional[Tuple[Any, Any]]:
+    if not HAS_MLX_LM or not model_path:
+        return None
+    with _MLX_MODEL_LOCK:
+        cached = _MLX_MODEL_CACHE.get(model_path)
+        if cached is not None:
+            return cached
+        from mlx_lm import load  # type: ignore
+
+        loaded = load(model_path)
+        if len(_MLX_MODEL_CACHE) >= 1:
+            _MLX_MODEL_CACHE.clear()
+        _MLX_MODEL_CACHE[model_path] = (loaded[0], loaded[1])
+        return _MLX_MODEL_CACHE[model_path]
+
+
 class LocalStructuredQualifier:
     """
     Zero-API-cost structured extraction using Apple Silicon `mlx-lm` when a local
@@ -1599,21 +1666,37 @@ class LocalStructuredQualifier:
         }
 
     def qualify_text_with_mlx(self, text: str, local_model_path: str = "") -> Dict[str, Any]:
-        """Execute Apple Silicon MLX inference if local weights exist, validating JSON strictly against schema."""
+        """Execute cached Apple Silicon MLX inference if local weights exist, validating JSON strictly against schema."""
         snap = local_model_path or _find_cached_hf_snapshot(self.mlx_model_id)
         if not HAS_MLX_LM or not snap:
             return self.qualify_text(text)
         try:
-            from mlx_lm import generate, load  # type: ignore
+            from mlx_lm import generate  # type: ignore
 
-            model, tokenizer = load(snap)
-            prompt = (
-                "Extract corporate B2B role as strict JSON matching keys business_role "
-                "(Üretici|İhracatçı|Toptancı|Bayi/Perakende|Hizmet/Yazılım|Belirsiz), certifications (list), "
-                f"export_active (bool), decision_maker_titles (list).\nText: {text[:1800]}\nJSON:"
+            loaded = _get_mlx_model(snap)
+            if loaded is None:
+                return self.qualify_text(text)
+            model, tokenizer = loaded
+            user_prompt = (
+                "Aşağıdaki kurumsal firma metninden sadece tek satır geçerli JSON üret "
+                "(anahtarlar: business_role [Üretici|İhracatçı|Toptancı|Bayi/Perakende|Hizmet/Yazılım|Belirsiz], "
+                "certifications [list], export_active [bool], decision_maker_titles [list]):\n"
+                f"{text[:1800]}"
             )
-            raw_out = generate(model, tokenizer, prompt=prompt, max_tokens=220, verbose=False)
-            m = re.search(r"\{[\s\S]*\}", raw_out)
+            if hasattr(tokenizer, "apply_chat_template"):
+                prompt = tokenizer.apply_chat_template(
+                    [{"role": "user", "content": user_prompt}],
+                    tokenize=False,
+                    add_generation_prompt=True,
+                )
+            else:
+                prompt = user_prompt + "\nJSON:"
+
+            with _MLX_INFER_LOCK:
+                raw_out = generate(model, tokenizer, prompt=prompt, max_tokens=180, verbose=False)
+
+            cleaned = re.sub(r"```(?:json)?|```", "", str(raw_out)).strip()
+            m = re.search(r"\{[\s\S]*\}", cleaned)
             if m:
                 parsed = json.loads(m.group(0))
                 valid_roles = set(CORPORATE_PROFILE_JSON_SCHEMA["properties"]["business_role"]["enum"])
@@ -1625,8 +1708,9 @@ class LocalStructuredQualifier:
                         "decision_maker_titles": [str(t) for t in parsed.get("decision_maker_titles", [])],
                         "engine_used": "mlx-lm-apple-silicon",
                     }
-        except Exception:
-            pass
+            logger.debug("MLX output failed schema check, using deterministic fallback: %r", str(raw_out)[:160])
+        except Exception as exc:
+            logger.warning("MLX qualification fallback triggered (%s): %s", type(exc).__name__, exc)
         return self.qualify_text(text)
 
 
@@ -1701,8 +1785,8 @@ def parse_corporate_pdf_with_docling(url_or_path: str, max_bytes: int = 15_000_0
         if tmp_pdf is not None and tmp_pdf.exists():
             try:
                 tmp_pdf.unlink()
-            except Exception:
-                pass
+            except OSError as unlink_exc:
+                logger.debug("Temp PDF unlink ignored (%s): %s", tmp_pdf, unlink_exc)
 
 
 def probe_domain_projectdiscovery(domain_or_url: str, deep_crawl: bool = False) -> Dict[str, Any]:
@@ -1776,8 +1860,8 @@ def probe_domain_projectdiscovery(domain_or_url: str, deep_crawl: bool = False) 
                     endpoints.append(u_line)
                     if len(endpoints) >= 40:
                         break
-        except Exception:
-            pass
+        except Exception as kat_exc:
+            logger.debug("Katana deep crawl skipped/failed for %s: %s", host, kat_exc)
 
     return {
         "domain": host,
@@ -2403,7 +2487,7 @@ class VeriBankasiFulfillmentPackager:
 
     def ensure_v8_schema(self) -> None:
         """Non-destructively ensures base + V8 verification tables exist in SQLite."""
-        with sqlite3.connect(self.db_path) as conn:
+        with contextlib.closing(sqlite3.connect(self.db_path)) as conn, conn:
             conn.execute("PRAGMA journal_mode=WAL;")
             existing_tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
             if "places" not in existing_tables:
@@ -2426,18 +2510,18 @@ class VeriBankasiFulfillmentPackager:
                 if "region" not in cols:
                     try:
                         conn.execute("ALTER TABLE places ADD COLUMN region TEXT DEFAULT ''")
-                    except Exception:
-                        pass
+                    except sqlite3.OperationalError as exc:
+                        logger.debug("Column add region skipped: %s", exc)
                 if "city" not in cols:
                     try:
                         conn.execute("ALTER TABLE places ADD COLUMN city TEXT DEFAULT ''")
-                    except Exception:
-                        pass
+                    except sqlite3.OperationalError as exc:
+                        logger.debug("Column add city skipped: %s", exc)
                 if "district" not in cols:
                     try:
                         conn.execute("ALTER TABLE places ADD COLUMN district TEXT DEFAULT ''")
-                    except Exception:
-                        pass
+                    except sqlite3.OperationalError as exc:
+                        logger.debug("Column add district skipped: %s", exc)
 
             conn.executescript(
                 """
@@ -2569,8 +2653,8 @@ class VeriBankasiFulfillmentPackager:
                                 em_c = str(em).strip().lower()
                                 if em_c and em_c not in suppressed:
                                     emails_by_place.setdefault(pid, []).append((em_c, "mx_only_valid", 0.78))
-                        except Exception:
-                            pass
+                        except (ValueError, json.JSONDecodeError) as em_exc:
+                            logger.debug("Malformed place_meta emails for %s: %s", pid, em_exc)
                     raw_ph = str(row["phones"] or "")
                     if raw_ph:
                         try:
@@ -2581,8 +2665,8 @@ class VeriBankasiFulfillmentPackager:
                                 if e164 and e164.lower() not in suppressed:
                                     wa = norm_ph["whatsapp_url"] if norm_ph else ""
                                     phones_by_place.setdefault(pid, []).append((e164, wa))
-                        except Exception:
-                            pass
+                        except (ValueError, json.JSONDecodeError) as ph_exc:
+                            logger.debug("Malformed place_meta phones for %s: %s", pid, ph_exc)
 
             meta_cols = {r[1] for r in conn.execute("PRAGMA table_info(place_web_meta)").fetchall()} if "place_web_meta" in existing_tables else set()
             meta_by_place: Dict[str, Dict[str, str]] = {}
@@ -2986,6 +3070,8 @@ def handle_apex_http_request(
             "docling": HAS_DOCLING,
             "mlx_lm": HAS_MLX_LM,
             "mlx_model_cached": bool(_find_cached_hf_snapshot("mlx-community/Qwen2.5-7B-Instruct-4bit")),
+            "mlx_loaded_in_memory": bool(_MLX_MODEL_CACHE),
+            "prewarm": get_prewarm_state(),
             "xlsxwriter": xlsxwriter is not None,
             "aftership_sidecar_running": sidecar_up,
             "projectdiscovery": {
@@ -3008,11 +3094,13 @@ def handle_apex_http_request(
     if path == "/api/v8/classify-nace":
         name = (query_params.get("name") or [""])[0].strip()
         summary = (query_params.get("summary") or [""])[0].strip()
+        use_llm = (query_params.get("llm") or ["1"])[0] not in ("0", "false", "no")
         if not name and not summary:
             return _json_resp(400, {"error": "Sınıflandırma için ?name= veya ?summary= gerekli"})
         clf = SemanticNaceClassifier()
         nace = clf.classify(name, summary)
-        qual = LocalStructuredQualifier().qualify_text(f"{name} {summary}")
+        qual_obj = LocalStructuredQualifier()
+        qual = qual_obj.qualify_text_with_mlx(f"{name} {summary}") if use_llm else qual_obj.qualify_text(f"{name} {summary}")
         return _json_resp(200, {"nace": nace, "qualification": qual})
 
     if path == "/api/v8/tech-probe":

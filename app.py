@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import csv
 import datetime
 import io
@@ -904,7 +905,13 @@ class Handler(BaseHTTPRequestHandler):
                 if not url:
                     raise ValueError('URL gerekli')
                 stealth = bool(d.get('stealth', False))
-                res = asyncio.run(industrial_engine.tiered_crawl_intelligence(url, stealth))
+                use_llm = bool(d.get('use_llm', False))
+                tech_probe = bool(d.get('tech_probe', False))
+                res = asyncio.run(
+                    industrial_engine.tiered_crawl_intelligence(
+                        url, stealth, use_llm=use_llm, include_tech_probe=tech_probe
+                    )
+                )
                 self.out(res)
                 return
             if p == '/api/industrial/tech_probe' and _apex_v8 is not None:
@@ -913,30 +920,70 @@ class Handler(BaseHTTPRequestHandler):
                 self.out(_apex_v8.probe_domain_projectdiscovery(domain, deep_crawl=deep))
                 return
             if p == '/api/industrial/pdf_extract' and _apex_v8 is not None:
+                file_b64 = str(d.get('file_b64') or '').strip()
+                if file_b64:
+                    if ',' in file_b64[:64]:
+                        file_b64 = file_b64.split(',', 1)[1]
+                    if len(file_b64) > 14_000_000:
+                        raise ValueError('Yüklenen PDF 10 MB sınırını aşıyor')
+                    try:
+                        raw_pdf = base64.b64decode(file_b64, validate=True)
+                    except Exception as b64_exc:
+                        raise ValueError(f'Geçersiz PDF base64 verisi: {b64_exc}')
+                    if len(raw_pdf) > 10_000_000 or not raw_pdf.lstrip().startswith(b'%PDF-'):
+                        raise ValueError('Geçerli bir PDF ikili dosyası gerekli')
+                    with tempfile.NamedTemporaryFile(prefix='upload_', suffix='.pdf', delete=False) as tf:
+                        tf.write(raw_pdf)
+                        tmp_upload = Path(tf.name)
+                    try:
+                        res_pdf = _apex_v8.parse_corporate_pdf_with_docling(str(tmp_upload))
+                        if d.get('filename'):
+                            res_pdf['source'] = str(d['filename'])[:160]
+                        self.out(res_pdf)
+                    finally:
+                        tmp_upload.unlink(missing_ok=True)
+                    return
                 pdf_src = str(d.get('url') or d.get('path') or '').strip()
                 if pdf_src and not pdf_src.startswith(('http://', 'https://')):
                     pdf_src = str(_apex_v8.assert_safe_http_local_file(pdf_src, ('.pdf',), str(DATA / 'leads.sqlite3')))
                 self.out(_apex_v8.parse_corporate_pdf_with_docling(pdf_src))
                 return
             if p == '/api/industrial/verify_email' and _apex_v8 is not None:
-                raw_email = str(d.get('email') or '').strip()
-                if not raw_email or '@' not in raw_email:
-                    raise ValueError('Geçerli bir e-posta adresi gerekli')
                 deliv = _apex_v8.LiveDeliverabilityEngine(
                     aftership_sidecar_url=os.environ.get('APEX_AFTERSHIP_URL', 'http://127.0.0.1:8089')
                 )
                 import dataclasses
+
+                emails_list = d.get('emails')
+                if isinstance(emails_list, list):
+                    cleaned = [str(e or '').strip() for e in emails_list[:100] if str(e or '').strip()]
+                    if not cleaned:
+                        raise ValueError('Doğrulama için en az bir e-posta listesi gerekli')
+                    results = asyncio.run(deliv.verify_batch(cleaned))
+                    self.out({
+                        'count': len(results),
+                        'results': [dataclasses.asdict(r) for r in results],
+                        'engine_used': 'aftership-go-mit' if deliv.sidecar_healthy(timeout=0.35) else 'dns-mx-verified',
+                    })
+                    return
+                raw_email = str(d.get('email') or '').strip()
+                if not raw_email or '@' not in raw_email:
+                    raise ValueError('Geçerli bir e-posta adresi gerekli')
                 self.out(dataclasses.asdict(asyncio.run(deliv.verify_email(raw_email))))
                 return
             if p == '/api/industrial/classify_nace' and _apex_v8 is not None:
                 name = str(d.get('name') or '').strip()
                 summary = str(d.get('summary') or '').strip()
+                use_llm = d.get('use_llm', True) is not False
                 if not name and not summary:
                     raise ValueError('Sınıflandırma için firma adı veya özet gerekli')
                 clf = _apex_v8.SemanticNaceClassifier()
+                qual_obj = _apex_v8.LocalStructuredQualifier()
+                text_all = f'{name} {summary}'.strip()
+                qual = qual_obj.qualify_text_with_mlx(text_all) if use_llm else qual_obj.qualify_text(text_all)
                 self.out({
                     'nace': clf.classify(name, summary),
-                    'qualification': _apex_v8.LocalStructuredQualifier().qualify_text(f'{name} {summary}'),
+                    'qualification': qual,
                 })
                 return
             if p == '/api/industrial/overture/sync':
@@ -1107,6 +1154,48 @@ def _start_aftership_sidecar_if_available() -> subprocess.Popen[Any] | None:
         return None
 
 
+def _start_v8_prewarm_thread(db_path: Path) -> None:
+    """Warm FastEmbed ONNX, libpostal-c, DuckDB OLAP cache, and cached MLX weights asynchronously."""
+    if _apex_v8 is None or os.environ.get('LEAD_SKIP_PREWARM', '0') == '1':
+        return
+    _apex_v8.set_prewarm_state({'started': True, 'done': False})
+
+    def _worker() -> None:
+        t0 = time.perf_counter()
+        steps: dict[str, str] = {}
+        try:
+            _apex_v8.SemanticNaceClassifier()._ensure_ready()
+            steps['fastembed_hnsw'] = 'warm'
+        except Exception as exc:
+            steps['fastembed_hnsw'] = f'err:{type(exc).__name__}'
+        try:
+            _apex_v8.normalize_b2b_address('Organize Sanayi Bölgesi Bursa')
+            steps['libpostal_c'] = 'warm'
+        except Exception as exc:
+            steps['libpostal_c'] = f'err:{type(exc).__name__}'
+        try:
+            if db_path.is_file() and db_path.stat().st_size > 0:
+                industrial_engine.get_database_analytics(db_path)
+                steps['duckdb_analytics'] = 'warm'
+            else:
+                steps['duckdb_analytics'] = 'skipped_empty'
+        except Exception as exc:
+            steps['duckdb_analytics'] = f'err:{type(exc).__name__}'
+        try:
+            snap = _apex_v8._find_cached_hf_snapshot('mlx-community/Qwen2.5-7B-Instruct-4bit')
+            if snap:
+                _apex_v8._get_mlx_model(snap)
+                steps['mlx_7b_4bit'] = 'warm'
+            else:
+                steps['mlx_7b_4bit'] = 'not_cached'
+        except Exception as exc:
+            steps['mlx_7b_4bit'] = f'err:{type(exc).__name__}'
+        elapsed = round((time.perf_counter() - t0) * 1000, 1)
+        _apex_v8.set_prewarm_state({'done': True, 'elapsed_ms': elapsed, 'steps': steps})
+
+    threading.Thread(target=_worker, name='v8-prewarm', daemon=True).start()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument('--port', type=int, default=8765)
@@ -1131,6 +1220,7 @@ def main() -> None:
         server.discovery = threading.BoundedSemaphore(4)  # type: ignore[attr-defined]
         workers = Workers(store, fetch, args.workers)
         workers.start()
+        _start_v8_prewarm_thread(DATA / 'leads.sqlite3')
         print(
             f'LEAD INTELLIGENCE PRO V3 (Industrial Async Engine — {args.workers} Korutin): '
             f'http://127.0.0.1:{args.port}\nVeri: {DATA}\nDurdurmak için Ctrl+C',

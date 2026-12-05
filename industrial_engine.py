@@ -15,6 +15,7 @@ Decision-Maker & Email Pattern Intelligence, Exact 6-Vertex Uber H3 Polygons, an
 """
 from __future__ import annotations
 
+import asyncio
 import concurrent.futures
 import ipaddress
 import importlib.metadata
@@ -30,6 +31,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urljoin, urlsplit
+
+logger = logging.getLogger("industrial_engine")
 
 import dns.exception
 import dns.resolver
@@ -326,7 +329,21 @@ def get_engine_status(force_selftest: bool = False) -> Dict[str, Any]:
     now_mono = time.monotonic()
     with _SELFTEST_LOCK:
         if not force_selftest and _SELFTEST_CACHE is not None and (now_mono - _SELFTEST_CACHE[0]) < _SELFTEST_TTL_SEC:
-            return dict(_SELFTEST_CACHE[1])
+            cached_payload = dict(_SELFTEST_CACHE[1])
+            v8_sub = dict(cached_payload.get("v8_and_oss_engines") or {})
+            if _apex_v8 is not None and v8_sub:
+                v8_sub["prewarm"] = _apex_v8.get_prewarm_state()
+                v8_sub["aftership_sidecar"] = {
+                    "running": bool(_V8_DELIVERABILITY is not None and _V8_DELIVERABILITY.sidecar_healthy(timeout=0.35)),
+                    "url": _v8_os.environ.get("APEX_AFTERSHIP_URL", "http://127.0.0.1:8089"),
+                }
+                if isinstance(v8_sub.get("mlx_lm"), dict):
+                    v8_sub["mlx_lm"] = {
+                        **v8_sub["mlx_lm"],
+                        "loaded_in_memory": bool(getattr(_apex_v8, "_MLX_MODEL_CACHE", {})),
+                    }
+                cached_payload["v8_and_oss_engines"] = v8_sub
+            return cached_payload
 
         def _t_duckdb() -> None:
             with _DUCKDB_ENGINE_LOCK:
@@ -538,7 +555,13 @@ def get_engine_status(force_selftest: bool = False) -> Dict[str, Any]:
                 "quackosm": {"installed": bool(getattr(_apex_v8, "HAS_QUACKOSM", False)), "version": _pkg_version("QuackOSM", "0.20.0")},
                 "overture_schema": {"installed": bool(getattr(_apex_v8, "HAS_OVERTURE_SCHEMA", False)), "version": _pkg_version("overture-schema", "2.1.0")},
                 "docling": {"installed": bool(getattr(_apex_v8, "HAS_DOCLING", False)), "version": _pkg_version("docling", "2.156.0")},
-                "mlx_lm": {"installed": bool(getattr(_apex_v8, "HAS_MLX_LM", False)), "version": _pkg_version("mlx-lm", "0.32.2")},
+                "mlx_lm": {
+                    "installed": bool(getattr(_apex_v8, "HAS_MLX_LM", False)),
+                    "weights_cached": bool(_apex_v8._find_cached_hf_snapshot("mlx-community/Qwen2.5-7B-Instruct-4bit")),
+                    "loaded_in_memory": bool(getattr(_apex_v8, "_MLX_MODEL_CACHE", {})),
+                    "version": _pkg_version("mlx-lm", "0.32.2"),
+                },
+                "prewarm": _apex_v8.get_prewarm_state(),
                 "duckdb_extensions": _probe_duckdb_ext(),
                 "aftership_sidecar": {"running": sidecar_running, "url": sidecar_url},
                 "projectdiscovery": {
@@ -2009,13 +2032,19 @@ def extract_corporate_html_intelligence(html: str, url: str = "https://example.c
     }
 
 
-async def tiered_crawl_intelligence(url: str, prefer_stealth: bool = False) -> Dict[str, Any]:
+async def tiered_crawl_intelligence(
+    url: str,
+    prefer_stealth: bool = False,
+    use_llm: bool = False,
+    include_tech_probe: bool = False,
+) -> Dict[str, Any]:
     """High-speed, strictly compliant corporate website intelligence extractor.
 
     Tier-1 HTTP/2 (`curl_cffi`) -> Tier-2A Headless JS (`Crawl4AI` + Patchright) ->
     Tier-2B Adaptive Fetcher (`Scrapling`) -> PDF Brochure Parsing (`Docling`),
     extracting emails, E.164 phones, WhatsApp links, GİB VKN/MERSİS/KEP, executives,
-    NACE Rev.2 FastEmbed classification, and MX/SPF/DMARC/AfterShip deliverability.
+    NACE Rev.2 FastEmbed classification, MLX B2B qualification, ProjectDiscovery stack,
+    and MX/SPF/DMARC/AfterShip deliverability.
     """
     norm_url = core_engine.normalize(url)
     _assert_public_host(norm_url)
@@ -2161,18 +2190,38 @@ async def tiered_crawl_intelligence(url: str, prefer_stealth: bool = False) -> D
         dom_intel = {"domain": domain, "error": f"{type(dom_exc).__name__}: {dom_exc}"}
 
     deliverability: list[Dict[str, Any]] = []
-    if _V8_DELIVERABILITY is not None and extracted["emails"] and _V8_DELIVERABILITY.sidecar_healthy(timeout=0.4):
-        for em in extracted["emails"][:5]:
-            try:
-                dres = await _V8_DELIVERABILITY.verify_email(em)
+    if _V8_DELIVERABILITY is not None and extracted["emails"]:
+        try:
+            dres_list = await _V8_DELIVERABILITY.verify_batch(extracted["emails"][:8])
+            for dres in dres_list:
                 deliverability.append({
                     "email": dres.normalized_email,
                     "smtp_status": dres.smtp_status,
                     "confidence_score": dres.confidence_score,
+                    "mx_host": dres.mx_host,
                     "engine": dres.verification_engine,
                 })
-            except Exception:
-                continue
+        except Exception as deliv_exc:
+            logger.debug("Email deliverability batch skipped for %s: %s", final_url, deliv_exc)
+
+    qualification = extracted.get("v8_qualification")
+    if use_llm and _apex_v8 is not None:
+        try:
+            summary_src = f"{extracted['title']} {extracted['description']} {extracted['markdown_snippet']}"
+            qualification = await asyncio.get_running_loop().run_in_executor(
+                None, _apex_v8.LocalStructuredQualifier().qualify_text_with_mlx, summary_src
+            )
+        except Exception as mlx_exc:
+            logger.debug("MLX crawl qualification skipped for %s: %s", final_url, mlx_exc)
+
+    tech_probe: Optional[Dict[str, Any]] = None
+    if include_tech_probe and _apex_v8 is not None:
+        try:
+            tech_probe = await asyncio.get_running_loop().run_in_executor(
+                None, lambda: _apex_v8.probe_domain_projectdiscovery(final_url, deep_crawl=False)
+            )
+        except Exception as pd_exc:
+            tech_probe = {"domain": domain, "error": f"{type(pd_exc).__name__}: {pd_exc}"}
 
     return {
         "url": final_url,
@@ -2189,8 +2238,9 @@ async def tiered_crawl_intelligence(url: str, prefer_stealth: bool = False) -> D
         "decision_makers": extracted["decision_makers"],
         "email_pattern": extracted["email_pattern"],
         "v8_nace": extracted.get("v8_nace"),
-        "v8_qualification": extracted.get("v8_qualification"),
+        "v8_qualification": qualification,
         "email_deliverability": deliverability,
+        "tech_probe": tech_probe,
         "domain_intel": dom_intel,
         "success": True,
     }

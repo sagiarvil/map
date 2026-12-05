@@ -4,7 +4,11 @@
   const $ = id => document.getElementById(id);
   const fmt = n => Number(n || 0).toLocaleString('tr-TR');
   const PAGE_SIZE = 100;
-  const LOCAL_API = 'http://127.0.0.1:8765';
+  const LOCAL_API = (
+    typeof window !== 'undefined' &&
+    window.location &&
+    (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost')
+  ) ? window.location.origin : 'http://127.0.0.1:8765';
 
   const TR_PROVINCES = [
     'Adana', 'Adıyaman', 'Afyonkarahisar', 'Ağrı', 'Aksaray', 'Amasya', 'Ankara', 'Antalya',
@@ -879,7 +883,7 @@
 
           // Check Industrial Engine matrix with physical self-test verification
           try {
-            const indRes = await turboApi('industrial/status?selftest=1', undefined, 9000);
+            const indRes = await turboApi('industrial/status?selftest=1', undefined, 12000);
             if (indRes && (indRes.status === 'active' || indRes.status === 'degraded')) {
               const indBadge = $('industrialBadge');
               if (indBadge) indBadge.style.display = 'inline-flex';
@@ -888,16 +892,16 @@
               const totN = Number(indRes.total_engines || 9);
               if (indText) {
                 indText.innerHTML = actN === totN
-                  ? `<span class="badge-long">${actN}/${totN} Pro Motor (DuckDB · H3 · Splink · RapidFuzz)</span><span class="badge-short">${actN}/${totN} Pro Motor</span>`
+                  ? `<span class="badge-long">${actN}/${totN} Pro Motor (DuckDB · H3 · Splink · MLX · Go)</span><span class="badge-short">${actN}/${totN} Pro Motor</span>`
                   : `<span class="badge-long">${actN}/${totN} Pro Motor (${totN - actN} Devre Dışı)</span><span class="badge-short">${actN}/${totN} Pro Motor</span>`;
               }
               if ($('engineMatrixTitle')) {
                 $('engineMatrixTitle').textContent = actN === totN
-                  ? `Endüstriyel Motor Matrisi — ${actN}/${totN} Yerel C/C++/Rust Motoru Öz-Testten Geçti`
+                  ? `Endüstriyel & V8 Motor Matrisi — ${actN}/${totN} C/C++/Rust + Açık Kaynak V8 Motorları Canlı`
                   : `Endüstriyel Motor Matrisi — Kısmi Çalışma (${actN}/${totN} Aktif, ${totN - actN} Devre Dışı)`;
               }
               if ($('engineMatrixSubtitle')) {
-                $('engineMatrixSubtitle').textContent = 'Yerel masaüstü servisi bağlı; her motor gerçek girdi üzerinde fiziksel öz-test ile doğrulandı:';
+                $('engineMatrixSubtitle').textContent = 'Yerel masaüstü servisi bağlı; her motor gerçek girdi üzerinde canlı öz-test ve sağlık kontrolü ile doğrulandı:';
               }
               if (indRes.engines && typeof indRes.engines === 'object') {
                 for (const [key, eng] of Object.entries(indRes.engines)) {
@@ -915,6 +919,64 @@
                   }
                 }
               }
+            }
+          } catch {}
+
+          // Probe live V8 open-source engines health telemetry (AfterShip, Crawl4AI, Scrapling, FastEmbed, libpostal, Docling, ProjectDiscovery, MLX)
+          try {
+            const v8h = await turboApi('v8/health', undefined, 5000);
+            if (v8h && typeof v8h === 'object') {
+              const setV8Badge = (key, ok, labelOk, labelFail) => {
+                const elBadge = document.querySelector(`[data-engine-badge="${key}"]`);
+                if (!elBadge) return;
+                elBadge.textContent = ok ? labelOk : labelFail;
+                elBadge.className = ok ? 'badge mx-ok' : 'badge dist';
+              };
+              setV8Badge(
+                'aftership_go',
+                Boolean(v8h.aftership_sidecar_running),
+                '● Canlı SMTP Yan Servisi (:8089)',
+                '⚠ Yan Servis Beklemede (DNS MX Yedeği)'
+              );
+              setV8Badge(
+                'crawl4ai_scrapling',
+                Boolean(v8h.crawl4ai && v8h.scrapling),
+                `● Aktif (Crawl4AI + Scrapling${v8h.patchright ? ' + Patchright' : ''})`,
+                '⚠ Kısmi / Devre Dışı'
+              );
+              setV8Badge(
+                'fastembed_model2vec',
+                Boolean(v8h.fastembed && v8h.model2vec && v8h.usearch_hnsw),
+                `● Aktif (Potion-128M${v8h.potion_multilingual_cached ? ' Çevrimdışı Önbellekli' : ''} + HNSW)`,
+                '⚠ Devre Dışı'
+              );
+              setV8Badge(
+                'libpostal_c',
+                Boolean(v8h.libpostal),
+                '● Doğrulandı (C NLP Adres Motoru)',
+                '⚠ Regex Adres Yedeği'
+              );
+              setV8Badge(
+                'docling_pdf',
+                Boolean(v8h.docling),
+                '● Aktif (Docling 2 Layout + OCR)',
+                '⚠ Kurulu Değil'
+              );
+              const pd = v8h.projectdiscovery || {};
+              const pdCnt = ['dnsx', 'httpx', 'katana'].filter(k => Boolean(pd[k])).length;
+              setV8Badge(
+                'projectdiscovery',
+                pdCnt === 3,
+                '● Aktif (3/3 Go İkili: dnsx · httpx · katana)',
+                pdCnt > 0 ? `⚠ Kısmi (${pdCnt}/3 İkili)` : '⚠ İkililer Eksik'
+              );
+              const mlxOk = Boolean(v8h.mlx_lm && v8h.mlx_model_cached);
+              setV8Badge(
+                'mlx_apple_silicon',
+                mlxOk,
+                `● Aktif (Qwen2.5-7B-4bit${v8h.mlx_loaded_in_memory ? ' · GPU Bellekte Hazır' : ' · Önbellekte'})`,
+                v8h.mlx_lm ? '⚠ Ağırlık İndirilmedi (Kural Yedeği)' : '⚠ Desteklenmiyor'
+              );
             }
           } catch {}
 
@@ -2065,7 +2127,7 @@
       fbWrap.append(pill, meter, sub);
       tdFeedback.append(fbWrap);
 
-      // 3. Sektör & NACE
+      // 3. Sektör, NACE & AI Rol
       const tdCat = el('td');
       tdCat.append(el('div', formatCategoryLabel(r.category, f.sector), 'cat-label'));
       const naceCode = r.nace_code || (r.nace && r.nace.code);
@@ -2074,6 +2136,10 @@
         const naceBadge = el('span', `NACE: ${naceCode}`, 'badge nace');
         if (naceTitle) naceBadge.title = naceTitle;
         tdCat.append(naceBadge);
+      }
+      const bRole = r.business_role || (r.v8_qualification && r.v8_qualification.business_role);
+      if (bRole && bRole !== 'Belirsiz') {
+        tdCat.append(' ', el('span', bRole, 'badge dist'));
       }
 
       // 3. İl / İlçe
@@ -2084,12 +2150,26 @@
       // 4. E-posta & Altyapı
       const tdEmail = el('td');
       const emails = r.emails || [];
+      const smtpMap = r.email_deliverability_map || {};
       if (emails.length) {
         const list = el('div', null, 'contact-list');
         for (const em of emails.slice(0, 3)) {
           const item = el('span', em, 'contact-item');
-          const dom = (em.split('@')[1] || '').toLowerCase();
-          if (mxCache.get(dom) === 'mx') {
+          const emLower = String(em || '').trim().toLowerCase();
+          const smtpInfo = smtpMap[emLower];
+          const dom = (emLower.split('@')[1] || '');
+          if (smtpInfo) {
+            const sc = Math.round(Number(smtpInfo.confidence_score || 0) * 100);
+            if (smtpInfo.smtp_status === 'deliverable') {
+              item.append(' ', el('span', `✓ SMTP %${sc}`, 'badge mx-ok'));
+            } else if (smtpInfo.smtp_status === 'catch_all') {
+              item.append(' ', el('span', `⚠ Catch-All %${sc}`, 'badge dist'));
+            } else if (smtpInfo.smtp_status === 'undeliverable') {
+              item.append(' ', el('span', '✗ Geçersiz MX', 'badge dist'));
+            } else {
+              item.append(' ', el('span', `MX %${sc}`, 'badge m365'));
+            }
+          } else if (mxCache.get(dom) === 'mx') {
             item.append(' ', el('span', '✓ MX', 'badge mx-ok'));
           }
           list.append(item);
@@ -2130,7 +2210,7 @@
         tdPhone.append(el('span', '—', 'contact-empty'));
       }
 
-      // 6. Web & Harita
+      // 6. Web, Sosyal & Harita
       const tdLinks = el('td');
       const linkStack = el('div', null, 'contact-list');
       if (r.website) {
@@ -2145,6 +2225,26 @@
           }
         } catch {
           // ignore malformed url
+        }
+      }
+      if (Array.isArray(r.socials) && r.socials.length) {
+        for (const rawSoc of r.socials.slice(0, 3)) {
+          try {
+            const su = new URL(String(rawSoc || ''));
+            if (su.protocol !== 'http:' && su.protocol !== 'https:') continue;
+            const sh = su.hostname.toLowerCase();
+            let sLabel = 'Sosyal ↗';
+            if (sh.includes('linkedin')) sLabel = 'LinkedIn ↗';
+            else if (sh.includes('instagram')) sLabel = 'Instagram ↗';
+            else if (sh.includes('facebook')) sLabel = 'Facebook ↗';
+            else if (sh.includes('twitter') || sh === 'x.com' || sh.endsWith('.x.com')) sLabel = 'X ↗';
+            else if (sh.includes('youtube')) sLabel = 'YouTube ↗';
+            const sa = el('a', sLabel, 'badge dist');
+            sa.href = su.href;
+            sa.target = '_blank';
+            sa.rel = 'noopener noreferrer';
+            linkStack.append(sa);
+          } catch {}
         }
       }
       const mapsA = el('a', 'Haritada Gör ↗', 'ext-link');
@@ -2738,6 +2838,21 @@
               if (cr && cr.domain_intel && cr.domain_intel.provider && cr.domain_intel.provider !== 'MX Yok') {
                 row.tech = cr.domain_intel.provider;
               }
+              if (cr && cr.v8_nace && cr.v8_nace.nace_code) {
+                row.nace_code = cr.v8_nace.nace_code;
+                row.nace_title = cr.v8_nace.nace_title || '';
+              }
+              if (cr && cr.v8_qualification && cr.v8_qualification.business_role) {
+                row.v8_qualification = cr.v8_qualification;
+                row.business_role = cr.v8_qualification.business_role;
+              }
+              if (cr && Array.isArray(cr.email_deliverability) && cr.email_deliverability.length) {
+                if (!row.email_deliverability_map) row.email_deliverability_map = Object.create(null);
+                for (const d of cr.email_deliverability) {
+                  const dk = String(d.email || '').trim().toLowerCase();
+                  if (dk) row.email_deliverability_map[dk] = d;
+                }
+              }
             } catch {}
             doneLive++;
             setStatus(
@@ -3161,6 +3276,218 @@
     setTimeout(() => URL.revokeObjectURL(url), 1500);
   }
 
+  async function handleV8ExportDownload(isBundle) {
+    if (!turboConnected) {
+      setStatus(
+        'Taşınabilir CRM (.html) ve 4\'lü Veri Bankası Paketi (.zip) indirmesi yerel masaüstü V8 servisinde (127.0.0.1:8765) çalışır.',
+        'Yerel Motor Gerekli',
+        true,
+        null
+      );
+      return;
+    }
+    const f = currentFilters();
+    const params = new URLSearchParams({
+      sector: f.sector || '',
+      region: f.region || '',
+      city: f.city === '__all__' ? '' : (f.cityDisplay || f.city || ''),
+      quota: '1000',
+      title: `${f.city === '__all__' ? 'Türkiye Geneli' : (f.cityDisplay || f.city)} · ${f.sector || 'Tüm Sektörler'}`
+    });
+    const path = isBundle ? `export.bundle?${params}` : `v8/export-crm.html?${params}`;
+    const fname = isBundle ? 'veri_bankasi_paket.zip' : 'Satis_Takip_CRM.html';
+    setStatus(isBundle ? '4\'lü Veri Bankası Paketi (.zip) hazırlanıyor…' : 'Tek Dosya Satış Takip CRM (.html) hazırlanıyor…', 'V8 Paket', false, 60);
+    try {
+      const res = await fetch(`${LOCAL_API}/api/${path}`, {
+        headers: { 'X-Local-Token': turboToken }
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || `HTTP ${res.status}`);
+      }
+      const blob = await res.blob();
+      triggerDownload(blob, fname);
+      setStatus(`İndirme tamamlandı: ${fname}`, 'Tamamlandı', false, null);
+    } catch (err) {
+      setStatus(`İndirme hatası: ${err.message || err}`, 'Hata', true, null);
+    }
+  }
+
+  async function handleSmtpBatchVerify() {
+    await ensureResultsLoaded();
+    const rows = activeMode === 'turbo-db'
+      ? ((turboPageData && Array.isArray(turboPageData.rows)) ? turboPageData.rows : [])
+      : activeRecords.slice(currentOffset, currentOffset + PAGE_SIZE);
+    const emailSet = new Set();
+    for (const r of rows) {
+      for (const em of (r.emails || [])) {
+        const clean = String(em || '').trim().toLowerCase();
+        if (clean.includes('@')) emailSet.add(clean);
+        if (emailSet.size >= 80) break;
+      }
+      if (emailSet.size >= 80) break;
+    }
+    const emails = Array.from(emailSet);
+    if (!emails.length) {
+      setStatus('Sayfadaki firmalarda doğrulanacak e-posta adresi bulunamadı.', 'Bilgi', false, null);
+      return;
+    }
+    if (!turboConnected) {
+      setStatus('Canlı AfterShip Go SMTP doğrulaması için yerel servis (127.0.0.1:8765) gereklidir; DNS-over-HTTPS MX kontrolü başlatılıyor…', 'Bulut MX', false, 30);
+      await handleEnrich();
+      return;
+    }
+    const btn = $('verifySmtpBatchBtn');
+    if (btn) btn.disabled = true;
+    setStatus(`${fmt(emails.length)} e-posta adresi AfterShip Go SMTP/MX yan servisiyle doğrulanıyor…`, 'AfterShip SMTP', false, 55);
+    try {
+      const res = await turboApi('industrial/verify_email', { emails }, 35000);
+      const mapByEmail = Object.create(null);
+      let delivCnt = 0;
+      let badCnt = 0;
+      for (const item of (res.results || [])) {
+        const k = String(item.normalized_email || item.email || '').toLowerCase();
+        if (!k) continue;
+        mapByEmail[k] = item;
+        if (item.smtp_status === 'deliverable') delivCnt++;
+        else if (item.smtp_status === 'undeliverable') badCnt++;
+      }
+      for (const r of rows) {
+        if (!r.email_deliverability_map) r.email_deliverability_map = Object.create(null);
+        for (const em of (r.emails || [])) {
+          const kl = String(em || '').trim().toLowerCase();
+          if (mapByEmail[kl]) r.email_deliverability_map[kl] = mapByEmail[kl];
+        }
+      }
+      if (activeMode === 'turbo-db' && turboPageData) {
+        renderTableRows(turboPageData.rows, turboPageData.total || turboPageData.rows.length, turboPageData);
+      } else {
+        renderTableRows(activeRecords.slice(currentOffset, currentOffset + PAGE_SIZE), activeRecords.length, computeRowsStats(activeRecords));
+      }
+      setStatus(
+        `${res.engine_used || 'aftership-go-mit'}: ${fmt(emails.length)} e-posta doğrulandı (${fmt(delivCnt)} teslim edilebilir, ${fmt(badCnt)} geçersiz MX).`,
+        'SMTP Doğrulandı',
+        false,
+        null
+      );
+    } catch (err) {
+      setStatus(`SMTP doğrulama hatası: ${err.message || err}`, 'Hata', true, null);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function handlePdfExtract() {
+    const fileInput = $('pdfExtractFileInput');
+    const urlInput = $('pdfExtractUrlInput');
+    const box = $('pdfExtractResultBox');
+    const btn = $('pdfExtractBtn');
+    if (!box || !btn) return;
+    if (!turboConnected) {
+      box.hidden = false;
+      box.replaceChildren(el('div', 'IBM Docling 2 PDF okuyucu yalnızca yerel masaüstü V8 servisi (127.0.0.1:8765) bağlıyken çalışır.', 'text-muted'));
+      return;
+    }
+    const file = fileInput && fileInput.files && fileInput.files[0];
+    const urlVal = urlInput ? urlInput.value.trim() : '';
+    if (!file && !urlVal) {
+      alert('Lütfen bir .pdf dosyası seçin veya kurumsal .pdf URL adresi girin.');
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = 'Docling PDF İşleniyor…';
+    box.hidden = false;
+    box.replaceChildren(el('div', 'IBM Docling 2 düzen ve OCR ayrıştırması yapılıyor…', 'text-muted'));
+    try {
+      let payload;
+      if (file) {
+        if (file.size > 10_000_000) throw new Error('PDF dosyası 10 MB sınırını aşıyor.');
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('PDF dosyası okunamadı'));
+          reader.readAsDataURL(file);
+        });
+        payload = { file_b64: dataUrl, filename: file.name };
+      } else {
+        payload = { url: urlVal };
+      }
+      const res = await turboApi('industrial/pdf_extract', payload, 45000);
+      box.replaceChildren();
+      box.append(el('div', `✓ ${res.source || 'PDF'} (${res.engine_used || 'docling-2'}) — ${res.markdown_length || 0} karakter`, 'firm-name'));
+      const emRow = el('div', `E-postalar (${(res.emails || []).length}): ${(res.emails || []).join(', ') || 'Bulunamadı'}`, 'contact-item');
+      emRow.style.marginTop = '6px';
+      const phRow = el('div', `Telefonlar (${(res.phones || []).length}): ${(res.phones || []).join(', ') || 'Bulunamadı'}`, 'contact-item');
+      phRow.style.marginTop = '4px';
+      const vknRow = el('div', `Doğrulanmış VKN (${(res.verified_vkns || []).length}): ${(res.verified_vkns || []).join(', ') || 'Bulunamadı'}`, 'contact-item');
+      vknRow.style.marginTop = '4px';
+      box.append(emRow, phRow, vknRow);
+      if (res.markdown_preview) {
+        const pre = el('p', res.markdown_preview.slice(0, 500) + (res.markdown_preview.length > 500 ? '…' : ''), 'text-muted');
+        pre.style.marginTop = '8px';
+        pre.style.fontSize = '12.5px';
+        box.append(pre);
+      }
+    } catch (err) {
+      box.replaceChildren(el('div', `⚠ PDF analiz hatası: ${err.message || err}`, 'text-muted'));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '📄 PDF Analiz Et';
+    }
+  }
+
+  async function handleNaceClassify() {
+    const nameEl = $('naceClassifyNameInput');
+    const sumEl = $('naceClassifySummaryInput');
+    const box = $('naceClassifyResultBox');
+    const btn = $('naceClassifyBtn');
+    if (!box || !btn) return;
+    const name = nameEl ? nameEl.value.trim() : '';
+    const summary = sumEl ? sumEl.value.trim() : '';
+    if (!name && !summary) {
+      alert('Lütfen firma ünvanı veya faaliyet özeti girin.');
+      return;
+    }
+    if (!turboConnected) {
+      const localNace = resolveNaceClient(summary, name);
+      box.hidden = false;
+      box.replaceChildren(
+        el('div', `Bulut Kural Yedeği: NACE ${localNace.code || '—'} — ${localNace.title || 'Eşleşme Yok'}`, 'firm-name'),
+        el('div', 'Not: FastEmbed ONNX + Model2Vec + Apple Silicon Qwen2.5-7B MLX için yerel masaüstü V8 servisi gereklidir.', 'text-muted')
+      );
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = 'MLX + FastEmbed Analiz Ediyor…';
+    box.hidden = false;
+    box.replaceChildren(el('div', 'Semantik NACE vektör araması ve Apple Silicon MLX çıkarımı çalıştırılıyor…', 'text-muted'));
+    try {
+      const res = await turboApi('industrial/classify_nace', { name, summary, use_llm: true }, 35000);
+      const n = res.nace || {};
+      const q = res.qualification || {};
+      box.replaceChildren();
+      box.append(el('div', `✓ NACE ${n.nace_code || '00.00'} — ${n.nace_title || ''} (Benzerlik: %${Math.round(Number(n.similarity || 0) * 100)} · ${n.engine || 'fastembed'})`, 'firm-name'));
+      const qualLine = el(
+        'div',
+        `Kurumsal Rol: ${q.business_role || 'Belirsiz'} · İhracat: ${q.export_active ? 'Aktif' : 'Belirtilmemiş'} · Sertifikalar: ${(q.certifications || []).join(', ') || 'Yok'} (${q.engine_used || 'rules'})`,
+        'contact-item'
+      );
+      qualLine.style.marginTop = '6px';
+      box.append(qualLine);
+      if (Array.isArray(n.top_matches) && n.top_matches.length > 1) {
+        const alts = n.top_matches.slice(1).map(m => `${m.nace_code} (${Math.round(Number(m.similarity || 0) * 100)}%)`).join(' · ');
+        const altLine = el('div', `Diğer NACE Adayları: ${alts}`, 'text-muted');
+        altLine.style.marginTop = '4px';
+        box.append(altLine);
+      }
+    } catch (err) {
+      box.replaceChildren(el('div', `⚠ Sınıflandırma hatası: ${err.message || err}`, 'text-muted'));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '🧠 Sınıflandır (MLX + NACE)';
+    }
+  }
+
   function collapseClusteredRecords(records) {
     const groups = new Map();
     let seq = 1;
@@ -3371,7 +3698,7 @@
     try {
       if (turboConnected || cloudApiConnected) {
         const res = turboConnected
-          ? await turboApi('industrial/crawl', { url: raw }, 22000)
+          ? await turboApi('industrial/crawl', { url: raw, use_llm: true, tech_probe: true }, 40000)
           : await fetch('/api/cloud/crawl', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -3433,6 +3760,40 @@
         b3.append(el('small', 'Karar Vericiler & E-posta Kalıbı'), el('div', execText + patText));
 
         grid.append(b1, b2, b3);
+
+        const v8n = res.v8_nace || {};
+        const v8q = res.v8_qualification || {};
+        const tp = res.tech_probe || {};
+        const delivArr = Array.isArray(res.email_deliverability) ? res.email_deliverability : [];
+        if (v8n.nace_code || v8q.business_role || tp.http || delivArr.length) {
+          const b4 = el('div', null, 'intel-box');
+          const certsTxt = Array.isArray(v8q.certifications) && v8q.certifications.length ? ` · Belgeler: ${v8q.certifications.join(', ')}` : '';
+          b4.append(
+            el('small', `Semantik NACE & B2B Rol (${v8q.engine_used || 'V8'})`),
+            el('div', `NACE ${v8n.nace_code || '—'}: ${v8n.nace_title || ''} · Rol: ${v8q.business_role || 'Belirsiz'}${v8q.export_active ? ' · İhracatçı' : ''}${certsTxt}`)
+          );
+          grid.append(b4);
+
+          if (tp.http || tp.dns) {
+            const b5 = el('div', null, 'intel-box');
+            const techs = (tp.http && Array.isArray(tp.http.technologies) && tp.http.technologies.length)
+              ? tp.http.technologies.join(', ')
+              : 'Tespit edilmedi';
+            const ips = (tp.dns && Array.isArray(tp.dns.a) && tp.dns.a.length) ? tp.dns.a.slice(0, 3).join(', ') : '—';
+            b5.append(
+              el('small', 'ProjectDiscovery Go Teknoloji Yığını (httpx/dnsx)'),
+              el('div', `Teknoloji: ${techs} · A Kaydı: ${ips}`)
+            );
+            grid.append(b5);
+          }
+
+          if (delivArr.length) {
+            const b6 = el('div', null, 'intel-box');
+            const sumDeliv = delivArr.map(d => `${d.email}: ${d.smtp_status} (%${Math.round(Number(d.confidence_score || 0) * 100)})`).join(' · ');
+            b6.append(el('small', `AfterShip Go SMTP Doğrulama (${delivArr[0].engine || 'aftership-go-mit'})`), el('div', sumDeliv));
+            grid.append(b6);
+          }
+        }
 
         const emLine = el('div', `E-postalar: ${(res.emails && res.emails.length) ? res.emails.join(', ') : 'Sayfada Açık E-posta Yok'}`, 'contact-item');
         emLine.style.marginTop = '10px';
@@ -4792,8 +5153,29 @@
         if (hasStartedSearch) executeSearch(false);
       });
     }
+    document.querySelectorAll('[data-trigger-click]').forEach(trig => {
+      trig.addEventListener('click', () => {
+        const targetId = trig.getAttribute('data-trigger-click');
+        const targetEl = targetId ? $(targetId) : null;
+        if (targetEl) targetEl.click();
+      });
+    });
+    const partyFormEl = $('partyForm');
+    if (partyFormEl) partyFormEl.addEventListener('submit', e => e.preventDefault());
+
     $('exportXlsxBtn').addEventListener('click', handleExportXlsx);
     $('exportCsvBtn').addEventListener('click', handleExportCsv);
+
+    const verifySmtpBtn = $('verifySmtpBatchBtn');
+    if (verifySmtpBtn) verifySmtpBtn.addEventListener('click', handleSmtpBatchVerify);
+    const crmExportBtn = $('exportCrmHtmlBtn');
+    if (crmExportBtn) crmExportBtn.addEventListener('click', () => handleV8ExportDownload(false));
+    const bundleExportBtn = $('exportBundleBtn');
+    if (bundleExportBtn) bundleExportBtn.addEventListener('click', () => handleV8ExportDownload(true));
+    const pdfExtBtn = $('pdfExtractBtn');
+    if (pdfExtBtn) pdfExtBtn.addEventListener('click', handlePdfExtract);
+    const naceClsBtn = $('naceClassifyBtn');
+    if (naceClsBtn) naceClsBtn.addEventListener('click', handleNaceClassify);
 
     const splinkBtn = $('splinkDedupBtn');
     if (splinkBtn) splinkBtn.addEventListener('click', handleSplinkDedup);
