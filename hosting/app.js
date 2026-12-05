@@ -1070,26 +1070,116 @@
     };
   }
 
-  async function loadCdnShard(slug) {
+  let manifestLoadPromise = null;
+
+  async function ensureManifestLoaded(externalSignal = null) {
+    if (manifest && manifest.shards && Object.keys(manifest.shards).length > 0) {
+      return manifest;
+    }
+    if (manifestLoadPromise) return manifestLoadPromise;
+    manifestLoadPromise = (async () => {
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        if (externalSignal && externalSignal.aborted) {
+          throw new DOMException('Arama iptal edildi', 'AbortError');
+        }
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 10000);
+        const onExtAbort = () => ctrl.abort();
+        if (externalSignal) externalSignal.addEventListener('abort', onExtAbort, { once: true });
+        try {
+          const url = attempt === 1
+            ? '/data/manifest.json?v=7.4.0'
+            : `/data/manifest.json?v=7.4.0&r=${attempt}&t=${Date.now()}`;
+          const res = await fetch(url, { cache: attempt === 1 ? 'no-cache' : 'no-store', signal: ctrl.signal });
+          if (res.ok) {
+            const parsed = await res.json();
+            if (parsed && parsed.shards) {
+              manifest = parsed;
+              return manifest;
+            }
+          }
+        } catch (err) {
+          if (externalSignal && externalSignal.aborted) throw err;
+        } finally {
+          clearTimeout(timer);
+          if (externalSignal) externalSignal.removeEventListener('abort', onExtAbort);
+        }
+      }
+      return manifest;
+    })();
+    try {
+      return await manifestLoadPromise;
+    } finally {
+      manifestLoadPromise = null;
+    }
+  }
+
+  async function loadCdnShard(slug, externalSignal = null) {
     if (shardCache.has(slug)) return shardCache.get(slug);
+    await ensureManifestLoaded(externalSignal);
     const meta = manifest.shards && manifest.shards[slug];
     if (!meta) return null;
-    setStatus(`${meta.city} firma rehberi yükleniyor…`, 'Yükleniyor', false, 45);
-    const res = await fetch(meta.file);
-    if (!res.ok) throw new Error('Veri paketi okunamadı');
-    const buf = await res.arrayBuffer();
-    const u8 = new Uint8Array(buf);
-    let raw;
-    if (u8.length >= 2 && u8[0] === 0x1f && u8[1] === 0x8b && typeof DecompressionStream === 'function') {
-      const ds = new DecompressionStream('gzip');
-      const decompressed = new Response(new Blob([u8]).stream().pipeThrough(ds));
-      raw = await decompressed.json();
-    } else {
-      raw = JSON.parse(new TextDecoder('utf-8').decode(u8));
+
+    const timeoutMs = Math.max(18000, Math.min(60000, 12000 + Math.round((meta.gzip_bytes || 0) / 512)));
+    const maxAttempts = 3;
+    let lastErr = null;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      if (externalSignal && externalSignal.aborted) {
+        throw new DOMException('Arama iptal edildi', 'AbortError');
+      }
+      if (attempt === 1) {
+        setStatus(`${meta.city} firma rehberi yükleniyor…`, 'Yükleniyor', false, 45);
+      } else {
+        setStatus(`${meta.city} veri paketi yeniden bağlanıyor (${attempt}/${maxAttempts})…`, 'Yeniden Deneniyor', false, 45);
+        await new Promise((resolve, reject) => {
+          const t = setTimeout(resolve, 350 * attempt);
+          if (externalSignal) {
+            externalSignal.addEventListener('abort', () => {
+              clearTimeout(t);
+              reject(new DOMException('Arama iptal edildi', 'AbortError'));
+            }, { once: true });
+          }
+        });
+      }
+
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      const onExtAbort = () => ctrl.abort();
+      if (externalSignal) externalSignal.addEventListener('abort', onExtAbort, { once: true });
+
+      try {
+        const reqUrl = attempt === 1
+          ? meta.file
+          : `${meta.file}${meta.file.includes('?') ? '&' : '?'}r=${attempt}&t=${Date.now()}`;
+        const res = await fetch(reqUrl, {
+          signal: ctrl.signal,
+          ...(attempt > 1 ? { cache: 'no-store' } : {})
+        });
+        if (!res.ok) throw new Error(`Veri paketi okunamadı (HTTP ${res.status})`);
+        const buf = await res.arrayBuffer();
+        const u8 = new Uint8Array(buf);
+        let raw;
+        if (u8.length >= 2 && u8[0] === 0x1f && u8[1] === 0x8b && typeof DecompressionStream === 'function') {
+          const ds = new DecompressionStream('gzip');
+          const decompressed = new Response(new Blob([u8]).stream().pipeThrough(ds));
+          raw = await decompressed.json();
+        } else {
+          raw = JSON.parse(new TextDecoder('utf-8').decode(u8));
+        }
+        const unpacked = unpackShard(raw);
+        shardCache.set(slug, unpacked);
+        return unpacked;
+      } catch (err) {
+        if (externalSignal && externalSignal.aborted) throw err;
+        lastErr = err;
+      } finally {
+        clearTimeout(timer);
+        if (externalSignal) externalSignal.removeEventListener('abort', onExtAbort);
+      }
     }
-    const unpacked = unpackShard(raw);
-    shardCache.set(slug, unpacked);
-    return unpacked;
+
+    throw new Error(`${meta.city} veri paketi ağ kesintisi nedeniyle yüklenemedi (${lastErr && lastErr.message ? lastErr.message : 'Zaman aşımı'}). Yeniden deneyin.`);
   }
 
   // Live OpenStreetMap Nominatim + Zero-Latency City Lookup for any city in the world
@@ -2479,8 +2569,12 @@
               return;
             }
 
+            if (!manifest.shards || !Object.keys(manifest.shards).length) {
+              await ensureManifestLoaded(searchCtrl.signal);
+              if (mySeq !== activeSearchSeq) return;
+            }
             if (manifest.shards && manifest.shards[slug]) {
-              const shard = await loadCdnShard(slug);
+              const shard = await loadCdnShard(slug, searchCtrl.signal);
               if (mySeq !== activeSearchSeq) return;
               if (shard) {
                 filterShardRecords(shard);
@@ -2503,8 +2597,12 @@
           filterShardRecords(multiTr);
           return;
         }
+        if (!manifest.shards || !Object.keys(manifest.shards).length) {
+          await ensureManifestLoaded(searchCtrl.signal);
+          if (mySeq !== activeSearchSeq) return;
+        }
         if (manifest.shards && manifest.shards[slug]) {
-          const shard = await loadCdnShard(slug);
+          const shard = await loadCdnShard(slug, searchCtrl.signal);
           if (mySeq !== activeSearchSeq) return;
           if (shard) {
             filterShardRecords(shard);
@@ -4761,9 +4859,8 @@
     resetResultsView();
 
     try {
-      const res = await fetch('/data/manifest.json?v=7.4.0', { cache: 'no-cache' });
-      if (res.ok) {
-        manifest = await res.json();
+      await ensureManifestLoaded();
+      if (manifest && manifest.shards && Object.keys(manifest.shards).length > 0) {
         const curCity = $('citySelect') ? $('citySelect').value : '__all__';
         populateDistricts(curCity !== '__all__' ? curCity : '');
       }

@@ -58,6 +58,13 @@ class QualityFeedbackApiFreeTests(unittest.TestCase):
                 self.assertNotIn("Yıldız Puanı", sh_xml)
                 self.assertNotIn("Yorum Sayısı", sh_xml)
 
+    def test_cdn_shard_loader_has_timeout_retry_and_manifest_recovery(self) -> None:
+        js = (ROOT / "hosting/app.js").read_text(encoding="utf-8")
+        self.assertIn("async function ensureManifestLoaded", js)
+        self.assertIn("async function loadCdnShard(slug, externalSignal = null)", js)
+        self.assertIn("const maxAttempts = 3;", js)
+        self.assertIn("loadCdnShard(slug, searchCtrl.signal)", js)
+
 
 if __name__ == "__main__":
     unittest.main()
