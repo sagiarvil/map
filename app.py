@@ -14,6 +14,7 @@ import queue
 import secrets
 import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import threading
@@ -906,6 +907,38 @@ class Handler(BaseHTTPRequestHandler):
                 res = asyncio.run(industrial_engine.tiered_crawl_intelligence(url, stealth))
                 self.out(res)
                 return
+            if p == '/api/industrial/tech_probe' and _apex_v8 is not None:
+                domain = str(d.get('domain') or d.get('url') or '').strip()
+                deep = bool(d.get('deep', False))
+                self.out(_apex_v8.probe_domain_projectdiscovery(domain, deep_crawl=deep))
+                return
+            if p == '/api/industrial/pdf_extract' and _apex_v8 is not None:
+                pdf_src = str(d.get('url') or d.get('path') or '').strip()
+                if pdf_src and not pdf_src.startswith(('http://', 'https://')):
+                    pdf_src = str(_apex_v8.assert_safe_http_local_file(pdf_src, ('.pdf',), str(DATA / 'leads.sqlite3')))
+                self.out(_apex_v8.parse_corporate_pdf_with_docling(pdf_src))
+                return
+            if p == '/api/industrial/verify_email' and _apex_v8 is not None:
+                raw_email = str(d.get('email') or '').strip()
+                if not raw_email or '@' not in raw_email:
+                    raise ValueError('Geçerli bir e-posta adresi gerekli')
+                deliv = _apex_v8.LiveDeliverabilityEngine(
+                    aftership_sidecar_url=os.environ.get('APEX_AFTERSHIP_URL', 'http://127.0.0.1:8089')
+                )
+                import dataclasses
+                self.out(dataclasses.asdict(asyncio.run(deliv.verify_email(raw_email))))
+                return
+            if p == '/api/industrial/classify_nace' and _apex_v8 is not None:
+                name = str(d.get('name') or '').strip()
+                summary = str(d.get('summary') or '').strip()
+                if not name and not summary:
+                    raise ValueError('Sınıflandırma için firma adı veya özet gerekli')
+                clf = _apex_v8.SemanticNaceClassifier()
+                self.out({
+                    'nace': clf.classify(name, summary),
+                    'qualification': _apex_v8.LocalStructuredQualifier().qualify_text(f'{name} {summary}'),
+                })
+                return
             if p == '/api/industrial/overture/sync':
                 raw_bbox = d.get('bbox', [28.9, 41.0, 29.1, 41.2])
                 if not isinstance(raw_bbox, (list, tuple)) or len(raw_bbox) != 4:
@@ -1049,6 +1082,31 @@ class IndustrialHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
 
 
+def _start_aftership_sidecar_if_available() -> subprocess.Popen[Any] | None:
+    """Launch compiled AfterShip Go SMTP verifier sidecar on 127.0.0.1:8089 if free and enabled."""
+    if os.environ.get('LEAD_AUTO_SIDECAR', '1') == '0':
+        return None
+    bin_path = ROOT / 'sidecars' / 'aftership_verifier'
+    if not bin_path.is_file() or not os.access(bin_path, os.X_OK):
+        return None
+    import socket as _sock
+    try:
+        with _sock.create_connection(('127.0.0.1', 8089), timeout=0.35):
+            return None
+    except OSError:
+        pass
+    try:
+        return subprocess.Popen(
+            [str(bin_path)],
+            cwd=str(ROOT / 'sidecars'),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=False,
+        )
+    except Exception:
+        return None
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument('--port', type=int, default=8765)
@@ -1064,6 +1122,7 @@ def main() -> None:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             sys.exit('Bu veri tabanı için başka bir uygulama çalışıyor.')
+        sidecar_proc = _start_aftership_sidecar_if_available()
         store = Store(DATA / 'leads.sqlite3')
         fetch = Fetcher()
         server = IndustrialHTTPServer(('127.0.0.1', args.port), Handler)
@@ -1088,6 +1147,12 @@ def main() -> None:
             workers.close()
             store.backup(DATA / 'last-shutdown.sqlite3')
             store.close()
+            if sidecar_proc is not None and sidecar_proc.poll() is None:
+                sidecar_proc.terminate()
+                try:
+                    sidecar_proc.wait(timeout=3.0)
+                except subprocess.TimeoutExpired:
+                    sidecar_proc.kill()
 
 
 if __name__ == '__main__':

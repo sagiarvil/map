@@ -491,6 +491,63 @@ def get_engine_status(force_selftest: bool = False) -> Dict[str, Any]:
                 "state": "operational" if ok_oj else f"error: {err_oj}",
             },
         }
+        def _probe_duckdb_ext() -> Dict[str, bool]:
+            res_map: Dict[str, bool] = {}
+            c_ext = None
+            try:
+                with _DUCKDB_ENGINE_LOCK:
+                    c_ext = duckdb.connect(":memory:")
+                    for ext_name in ("spatial", "fts", "vss", "h3"):
+                        try:
+                            c_ext.execute(f"LOAD {ext_name}")
+                            res_map[ext_name] = True
+                        except Exception:
+                            res_map[ext_name] = False
+            except Exception:
+                return {"spatial": False, "fts": False, "vss": False, "h3": False}
+            finally:
+                if c_ext is not None:
+                    try:
+                        c_ext.close()
+                    except Exception:
+                        pass
+            return res_map
+
+        v8_telemetry: Dict[str, Any] = {}
+        if _apex_v8 is not None:
+            libpostal_ok = False
+            try:
+                if getattr(_apex_v8, "parse_address", None) is not None:
+                    lp = _apex_v8.normalize_b2b_address("OSB 5. Cad. No:12 Nilüfer / Bursa")
+                    libpostal_ok = lp.get("parser_engine") == "libpostal-c" and bool(lp.get("city"))
+            except Exception:
+                libpostal_ok = False
+
+            sidecar_url = _v8_os.environ.get("APEX_AFTERSHIP_URL", "http://127.0.0.1:8089")
+            sidecar_running = bool(
+                _V8_DELIVERABILITY is not None and _V8_DELIVERABILITY.sidecar_healthy(timeout=0.35)
+            )
+            v8_telemetry = {
+                "libpostal_c": {"installed": libpostal_ok, "version": "1.1.4/pypostal-multiarch"},
+                "crawl4ai_spa": {"installed": getattr(_apex_v8, "AsyncWebCrawler", None) is not None, "version": _pkg_version("Crawl4AI", "0.9.5")},
+                "scrapling": {"installed": bool(getattr(_apex_v8, "HAS_SCRAPLING", False)), "version": _pkg_version("scrapling", "0.5.2")},
+                "patchright": {"installed": bool(getattr(_apex_v8, "HAS_PATCHRIGHT", False)), "version": _pkg_version("patchright", "1.64.4")},
+                "fastembed": {"installed": bool(getattr(_apex_v8, "HAS_FASTEMBED", False)), "version": _pkg_version("fastembed", "0.9.1")},
+                "model2vec": {"installed": bool(getattr(_apex_v8, "HAS_MODEL2VEC", False)), "version": _pkg_version("model2vec", "0.12.1")},
+                "usearch_hnsw": {"installed": getattr(_apex_v8, "USearchIndex", None) is not None, "version": _pkg_version("usearch", "2.26.6")},
+                "quackosm": {"installed": bool(getattr(_apex_v8, "HAS_QUACKOSM", False)), "version": _pkg_version("QuackOSM", "0.20.0")},
+                "overture_schema": {"installed": bool(getattr(_apex_v8, "HAS_OVERTURE_SCHEMA", False)), "version": _pkg_version("overture-schema", "2.1.0")},
+                "docling": {"installed": bool(getattr(_apex_v8, "HAS_DOCLING", False)), "version": _pkg_version("docling", "2.156.0")},
+                "mlx_lm": {"installed": bool(getattr(_apex_v8, "HAS_MLX_LM", False)), "version": _pkg_version("mlx-lm", "0.32.2")},
+                "duckdb_extensions": _probe_duckdb_ext(),
+                "aftership_sidecar": {"running": sidecar_running, "url": sidecar_url},
+                "projectdiscovery": {
+                    "dnsx": bool(_apex_v8.resolve_external_binary("dnsx")),
+                    "httpx": bool(_apex_v8.resolve_external_binary("httpx")),
+                    "katana": bool(_apex_v8.resolve_external_binary("katana")),
+                },
+            }
+
         active_cnt = sum(1 for item in engines_dict.values() if item["verified"])
         payload = {
             "status": "active" if active_cnt == len(engines_dict) else "degraded",
@@ -498,15 +555,17 @@ def get_engine_status(force_selftest: bool = False) -> Dict[str, Any]:
             "active_engines": active_cnt,
             "total_engines": len(engines_dict),
             "selftest_verified": active_cnt == len(engines_dict),
-            "architecture": "V7.1 Pro 100/100 Global Enterprise C/C++/Rust Stack",
+            "architecture": "V7.1 Pro + V8 Apex Open-Source Stack",
             "capabilities": [
                 "81-Province Nationwide Offline & Cloud Shards ('Tüm Şehirler')",
                 "Global 55+ Country Multilingual & Manual Keyword Hybrid Engine",
                 "GİB Official VKN Modulo-10, MERSİS-16 & KEP Verification",
                 "Executive Decision-Maker & Corporate Email Pattern Inference",
                 "Uber H3 6-Vertex Interactive Vector Map & SSRF-Safe ERP Webhooks",
+                "Crawl4AI + Scrapling SPA Escalation, FastEmbed NACE HNSW & libpostal C NLP",
             ],
             "engines": engines_dict,
+            "v8_and_oss_engines": v8_telemetry,
         }
         _SELFTEST_CACHE = (now_mono, payload)
         return dict(payload)
@@ -1563,7 +1622,7 @@ def global_sector_city_search(
     sector_terms = catalog.terms(sector)
     src_label = f"{catalog.SOURCE} / Global PyArrow S3 ({iso_country}), bbox {w},{s},{e},{n}"
 
-    def _stream_sector_overture() -> list[tuple[tuple[Any, ...], tuple[str, str, str, str, str]]]:
+    def _stream_sector_overture() -> tuple[list[tuple[tuple[Any, ...], tuple[str, str, str, str, str]]], list[tuple[str, str]]]:
         if not catalog.HAS_OVERTURE_CORE:
             raise RuntimeError("Overture Maps PyArrow motoru yüklü değil")
         import pyarrow.compute as pc  # C++ SIMD vectorized column filter
@@ -1576,13 +1635,14 @@ def global_sector_city_search(
             request_timeout=26,
         )
         if reader is None:
-            return []
+            return [], []
         rx = (
             "|".join(re.escape(t).replace(r"\ ", "[ _]") for t in sector_terms[:60] if len(t) >= 3)
             if sector_terms
             else ""
         )
         pairs: list[tuple[tuple[Any, ...], tuple[str, str, str, str, str]]] = []
+        socials_rows: list[tuple[str, str]] = []
         for batch in reader:
             if time.monotonic() > deadline:
                 break
@@ -1622,11 +1682,15 @@ def global_sector_city_search(
                     continue
                 m_rec = catalog.meta(feat, rec[0], region)
                 pairs.append((rec, m_rec))
+                s_list = catalog._clean_socials_list((feat.get("properties") or {}).get("socials"))
+                if s_list:
+                    socials_rows.append((rec[0], json.dumps(s_list)))
                 if len(pairs) >= 3000:
-                    return pairs
-        return pairs
+                    return pairs, socials_rows
+        return pairs, socials_rows
 
     ov_pairs: list[tuple[tuple[Any, ...], tuple[str, str, str, str, str]]] = []
+    ov_socials: list[tuple[str, str]] = []
     osm_els: list[dict[str, Any]] = []
     ov_err: Exception | None = None
     osm_err: Exception | None = None
@@ -1639,14 +1703,14 @@ def global_sector_city_search(
         except Exception as exc:
             osm_err = exc
         try:
-            ov_pairs = ov_fut.result(timeout=21.0)
+            ov_pairs, ov_socials = ov_fut.result(timeout=21.0)
         except Exception as exc:
             ov_err = exc
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
 
     if ov_pairs:
-        catalog._upsert_pairs(store, ov_pairs)
+        catalog._upsert_pairs(store, ov_pairs, socials_rows=ov_socials)
     if osm_els:
         catalog._ingest_osm_elements(store, osm_els, region, sector)
     if ov_pairs or osm_els:
@@ -1725,10 +1789,16 @@ def fetch_overture_places(
         emails = batch.column("emails").to_pylist() if "emails" in schema_names else [[]] * batch.num_rows
         phones = batch.column("phones").to_pylist() if "phones" in schema_names else [[]] * batch.num_rows
         addresses = batch.column("addresses").to_pylist() if "addresses" in schema_names else [[]] * batch.num_rows
+        socials_col = batch.column("socials").to_pylist() if "socials" in schema_names else [[]] * batch.num_rows
+        op_col = batch.column("operating_status").to_pylist() if "operating_status" in schema_names else ["open"] * batch.num_rows
+        brand_col = batch.column("brand").to_pylist() if "brand" in schema_names else [{}] * batch.num_rows
         confidences = batch.column("confidence").to_pylist() if "confidence" in schema_names else [1.0] * batch.num_rows
         ids = batch.column("id").to_pylist() if "id" in schema_names else [None] * batch.num_rows
 
         for i in range(batch.num_rows):
+            op_status = str(op_col[i] or "open").strip().lower()
+            if op_status in ("closed", "permanently_closed", "inactive", "defunct"):
+                continue
             name_obj = names[i] or {}
             primary_name = name_obj.get("primary", "") if isinstance(name_obj, dict) else ""
             if not primary_name:
@@ -1739,6 +1809,19 @@ def fetch_overture_places(
 
             web_list = websites[i] or []
             first_web = web_list[0] if (isinstance(web_list, list) and web_list) else ""
+
+            clean_socials: list[str] = []
+            for raw_soc in (socials_col[i] or [])[:6]:
+                soc_s = str(raw_soc or "").strip()
+                if soc_s.startswith(("https://", "http://")) and soc_s not in clean_socials:
+                    clean_socials.append(soc_s[:240])
+
+            brand_obj = brand_col[i] or {}
+            brand_name = ""
+            if isinstance(brand_obj, dict):
+                bn = brand_obj.get("names") or {}
+                if isinstance(bn, dict):
+                    brand_name = str(bn.get("primary") or "").strip()
 
             clean_emails: list[str] = []
             for raw_em in (emails[i] or [])[:5]:
@@ -1765,14 +1848,17 @@ def fetch_overture_places(
             results.append({
                 "id": str(ids[i] or len(results) + 1),
                 "name": primary_name,
+                "brand": brand_name,
                 "category": main_cat,
                 "website": first_web,
+                "socials": clean_socials,
                 "emails": clean_emails,
                 "phones": clean_phones,
                 "whatsapp": whatsapp_link,
                 "address": addr_str,
+                "operating_status": op_status,
                 "confidence": float(confidences[i] or 1.0),
-                "source": "Overture Maps Global GeoParquet (AWS S3 + libphonenumber)",
+                "source": "Overture Maps Global GeoParquet (AWS S3 + libphonenumber + socials)",
             })
 
             if len(results) >= limit:
@@ -1926,17 +2012,39 @@ def extract_corporate_html_intelligence(html: str, url: str = "https://example.c
 async def tiered_crawl_intelligence(url: str, prefer_stealth: bool = False) -> Dict[str, Any]:
     """High-speed, strictly compliant corporate website intelligence extractor.
 
-    Extracts emails, global phones, WhatsApp links, GİB-verified VKN, 16-digit MERSİS, KEP,
-    international VAT/Registry IDs, named executives (Decision-Makers), email pattern, and MX/SPF/DMARC.
+    Tier-1 HTTP/2 (`curl_cffi`) -> Tier-2A Headless JS (`Crawl4AI` + Patchright) ->
+    Tier-2B Adaptive Fetcher (`Scrapling`) -> PDF Brochure Parsing (`Docling`),
+    extracting emails, E.164 phones, WhatsApp links, GİB VKN/MERSİS/KEP, executives,
+    NACE Rev.2 FastEmbed classification, and MX/SPF/DMARC/AfterShip deliverability.
     """
-    del prefer_stealth
     norm_url = core_engine.normalize(url)
     _assert_public_host(norm_url)
+
+    p = urlsplit(norm_url)
+    if p.path.lower().endswith(".pdf") and _apex_v8 is not None and _apex_v8.HAS_DOCLING:
+        loop = asyncio.get_running_loop()
+        pdf_res = await loop.run_in_executor(None, _apex_v8.parse_corporate_pdf_with_docling, norm_url)
+        return {
+            "url": norm_url,
+            "engine_used": pdf_res.get("engine_used", "docling-2-layout-ocr"),
+            "title": p.path.rsplit("/", 1)[-1] or norm_url,
+            "description": "Kurumsal PDF Katalog",
+            "markdown_snippet": pdf_res.get("markdown_preview", "")[:600],
+            "emails": pdf_res.get("emails", []),
+            "phones": pdf_res.get("phones", []),
+            "phone_details": [],
+            "whatsapp_links": [],
+            "corporate_identifiers": {"vkn": (pdf_res.get("verified_vkns") or [""])[0], "all_vkns": pdf_res.get("verified_vkns", []), "vkn_verified_gib": bool(pdf_res.get("verified_vkns"))},
+            "decision_makers": [],
+            "email_pattern": infer_email_pattern(pdf_res.get("emails", []), core_engine.domain_key(norm_url)),
+            "domain_intel": inspect_domain_infrastructure(norm_url, timeout=2.0),
+            "spa_escalated": False,
+            "success": True,
+        }
 
     from curl_cffi.requests import AsyncSession
     import trafilatura
 
-    p = urlsplit(norm_url)
     robots_url = f"{p.scheme}://{p.netloc}/robots.txt"
     domain = core_engine.domain_key(norm_url)
 
@@ -1968,18 +2076,20 @@ async def tiered_crawl_intelligence(url: str, prefer_stealth: bool = False) -> D
         _assert_public_host(final_url)
 
         if resp.status_code != 200:
-            return {
-                "url": final_url,
-                "engine_used": engine_used,
-                "success": False,
-                "error": f"HTTP {resp.status_code}",
-                "emails": [],
-                "phones": [],
-            }
-        html = resp.text[: core_engine.MAX_BYTES]
+            if not (prefer_stealth and _apex_v8 is not None and _apex_v8.HAS_SCRAPLING):
+                return {
+                    "url": final_url,
+                    "engine_used": engine_used,
+                    "success": False,
+                    "error": f"HTTP {resp.status_code}",
+                    "emails": [],
+                    "phones": [],
+                }
+        else:
+            html = resp.text[: core_engine.MAX_BYTES]
 
         # Follow up to 1 contact/künye/impressum subpage on same domain for higher VKN/KEP/Executive recall
-        if not core_engine.CHALLENGE_RE.search(html):
+        if html and not core_engine.CHALLENGE_RE.search(html):
             home_page = core_engine.Page(html)
             for href, label in home_page.links[:60]:
                 if core_engine.CONTACT_P0.search(href + " " + label) or core_engine.CONTACT_P1.search(href + " " + label):
@@ -1993,7 +2103,7 @@ async def tiered_crawl_intelligence(url: str, prefer_stealth: bool = False) -> D
                     except Exception:
                         continue
 
-    if core_engine.CHALLENGE_RE.search(html):
+    if html and core_engine.CHALLENGE_RE.search(html):
         return {
             "url": final_url,
             "engine_used": engine_used,
@@ -2006,15 +2116,68 @@ async def tiered_crawl_intelligence(url: str, prefer_stealth: bool = False) -> D
     combined_html = html + ("\n" + extra_html if extra_html else "")
     extracted = extract_corporate_html_intelligence(combined_html, final_url)
 
-    dom_intel = {}
+    spa_escalated = False
+    if _apex_v8 is not None and (prefer_stealth or extracted.get("v8_spa_escalation_needed") or not combined_html):
+        cascade = _apex_v8.AdaptiveCascadeCrawler()
+        try:
+            spa_res = await cascade.fetch_with_spa_fallback(
+                final_url,
+                static_html=combined_html or None,
+                prefer_stealth=prefer_stealth,
+            )
+            if spa_res.get("tier") == "challenge_blocked":
+                return {
+                    "url": final_url,
+                    "engine_used": f"{engine_used}+{spa_res.get('tier')}",
+                    "success": False,
+                    "error": "Erişim doğrulama ekranı tespit edildi; kurallar gereği durduruldu",
+                    "emails": [],
+                    "phones": [],
+                }
+            spa_html = spa_res.get("html") or ""
+            if spa_html and spa_html != combined_html and spa_res.get("tier", "").startswith("tier2_"):
+                spa_escalated = True
+                engine_used = f"{engine_used}+{spa_res['tier']}"
+                spa_ext = extract_corporate_html_intelligence(combined_html + "\n" + spa_html, final_url)
+                if len(spa_ext["emails"]) >= len(extracted["emails"]) or len(spa_ext["phone_e164s"]) >= len(extracted["phone_e164s"]):
+                    extracted = spa_ext
+        except Exception as spa_exc:
+            logger.debug("Tier-2 SPA escalation error on %s: %s", final_url, spa_exc)
+
+    if not combined_html and not spa_escalated:
+        return {
+            "url": final_url,
+            "engine_used": engine_used,
+            "success": False,
+            "error": "Sayfa içeriği alınamadı",
+            "emails": [],
+            "phones": [],
+        }
+
+    dom_intel: Dict[str, Any] = {}
     try:
         dom_intel = inspect_domain_infrastructure(final_url, timeout=2.0)
-    except Exception:
-        pass
+    except Exception as dom_exc:
+        dom_intel = {"domain": domain, "error": f"{type(dom_exc).__name__}: {dom_exc}"}
+
+    deliverability: list[Dict[str, Any]] = []
+    if _V8_DELIVERABILITY is not None and extracted["emails"] and _V8_DELIVERABILITY.sidecar_healthy(timeout=0.4):
+        for em in extracted["emails"][:5]:
+            try:
+                dres = await _V8_DELIVERABILITY.verify_email(em)
+                deliverability.append({
+                    "email": dres.normalized_email,
+                    "smtp_status": dres.smtp_status,
+                    "confidence_score": dres.confidence_score,
+                    "engine": dres.verification_engine,
+                })
+            except Exception:
+                continue
 
     return {
         "url": final_url,
         "engine_used": engine_used,
+        "spa_escalated": spa_escalated,
         "title": extracted["title"],
         "description": extracted["description"],
         "markdown_snippet": extracted["markdown_snippet"],
@@ -2025,6 +2188,9 @@ async def tiered_crawl_intelligence(url: str, prefer_stealth: bool = False) -> D
         "corporate_identifiers": extracted["corporate_identifiers"],
         "decision_makers": extracted["decision_makers"],
         "email_pattern": extracted["email_pattern"],
+        "v8_nace": extracted.get("v8_nace"),
+        "v8_qualification": extracted.get("v8_qualification"),
+        "email_deliverability": deliverability,
         "domain_intel": dom_intel,
         "success": True,
     }

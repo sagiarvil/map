@@ -105,6 +105,9 @@ CREATE INDEX IF NOT EXISTS place_jobs_job ON place_jobs(job_id);
 CREATE TABLE IF NOT EXISTS place_meta(
  place_id TEXT PRIMARY KEY REFERENCES places(id) ON DELETE CASCADE,
  province TEXT NOT NULL, district TEXT NOT NULL, emails TEXT NOT NULL, phones TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS place_socials(
+ place_id TEXT PRIMARY KEY REFERENCES places(id) ON DELETE CASCADE,
+ socials TEXT NOT NULL DEFAULT '[]');
 '''
 
 SCHEMA_FTS = '''
@@ -1070,14 +1073,33 @@ def _bump_catalog_epoch() -> None:
         _PORTFOLIO_CACHE.clear()
 
 
-def _upsert_pairs(store: Any, pairs: list[tuple[tuple[Any, ...], tuple[str, str, str, str, str]]]) -> None:
+def _clean_socials_list(raw_socials: Any) -> list[str]:
+    """Normalize and filter Overture Maps social profile URLs (LinkedIn, Instagram, Facebook, X, YouTube)."""
+    if not isinstance(raw_socials, list):
+        return []
+    cleaned: list[str] = []
+    for raw in raw_socials[:8]:
+        s = str(raw or '').strip()
+        if s.startswith(('https://', 'http://')) and len(s) <= 240 and s not in cleaned:
+            cleaned.append(s)
+    return cleaned
+
+
+def _upsert_pairs(
+    store: Any,
+    pairs: list[tuple[tuple[Any, ...], tuple[str, str, str, str, str]]],
+    socials_rows: list[tuple[str, str]] | None = None,
+) -> None:
     if not pairs:
         return
     rows = [r for r, _ in pairs]
     metas = [m for _, m in pairs]
     with store.db() as c:
         c.executemany(
-            '''INSERT INTO places VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            '''INSERT INTO places(
+                   id, name, category, search_text, region, address, lat, lon,
+                   website, confidence, operating, source, imported, provenance
+               ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                ON CONFLICT(id) DO UPDATE SET
                  name=excluded.name, category=excluded.category, search_text=excluded.search_text,
                  region=excluded.region, address=excluded.address, lat=excluded.lat, lon=excluded.lon,
@@ -1088,7 +1110,7 @@ def _upsert_pairs(store: Any, pairs: list[tuple[tuple[Any, ...], tuple[str, str,
             rows,
         )
         c.executemany(
-            '''INSERT INTO place_meta VALUES(?,?,?,?,?)
+            '''INSERT INTO place_meta(place_id, province, district, emails, phones) VALUES(?,?,?,?,?)
                ON CONFLICT(place_id) DO UPDATE SET
                  province=CASE WHEN excluded.province!='' THEN excluded.province ELSE place_meta.province END,
                  district=CASE WHEN excluded.district!='' THEN excluded.district ELSE place_meta.district END,
@@ -1096,6 +1118,13 @@ def _upsert_pairs(store: Any, pairs: list[tuple[tuple[Any, ...], tuple[str, str,
                  phones=CASE WHEN excluded.phones!='[]' THEN excluded.phones ELSE place_meta.phones END''',
             metas,
         )
+        if socials_rows:
+            c.executemany(
+                '''INSERT INTO place_socials(place_id, socials) VALUES(?,?)
+                   ON CONFLICT(place_id) DO UPDATE SET
+                     socials=CASE WHEN excluded.socials!='[]' THEN excluded.socials ELSE place_socials.socials END''',
+                socials_rows,
+            )
     _bump_catalog_epoch()
 
 
@@ -1108,8 +1137,15 @@ def ingest(store: Any, data: Any, region: str, source: str = SOURCE) -> dict[str
     features = data['features']
     if len(features) > MAX_FEATURES:
         raise ValueError(f'{MAX_FEATURES:,} kayıt sınırı; bölgeyi küçültün')
-    pairs = [(r, meta(f, r[0], region)) for f in features if (r := feature(f, region, source)) is not None]
-    _upsert_pairs(store, pairs)
+    pairs: list[tuple[tuple[Any, ...], tuple[str, str, str, str, str]]] = []
+    socials_rows: list[tuple[str, str]] = []
+    for f in features:
+        if (r := feature(f, region, source)) is not None:
+            pairs.append((r, meta(f, r[0], region)))
+            s_list = _clean_socials_list((f.get('properties') or {}).get('socials'))
+            if s_list:
+                socials_rows.append((r[0], json.dumps(s_list)))
+    _upsert_pairs(store, pairs, socials_rows=socials_rows)
     rows = [r for r, _ in pairs]
     return {
         'read': len(features),
@@ -1150,6 +1186,7 @@ def _arrow_row_to_feature(row: dict[str, Any]) -> dict[str, Any] | None:
             'brand': row.get('brand'),
             'addresses': row.get('addresses'),
             'websites': row.get('websites'),
+            'socials': row.get('socials'),
             'emails': row.get('emails'),
             'phones': row.get('phones'),
             'confidence': row.get('confidence'),
@@ -1178,6 +1215,7 @@ def _stream_overture_arrow(store: Any, region: str, w: float, s: float, e: float
         if reader is None:
             continue
         batch_pairs: list[tuple[tuple[Any, ...], tuple[str, str, str, str, str]]] = []
+        batch_socials: list[tuple[str, str]] = []
         for batch in reader:
             rows = batch.to_pylist()
             read_total += len(rows)
@@ -1197,12 +1235,17 @@ def _stream_overture_arrow(store: Any, region: str, w: float, s: float, e: float
                 if rec[8]:
                     web_ids.add(rec[0])
                 batch_pairs.append((rec, m_rec))
+                s_list = _clean_socials_list((f.get('properties') or {}).get('socials'))
+                if s_list:
+                    batch_socials.append((rec[0], json.dumps(s_list)))
                 if len(batch_pairs) >= 25000:
-                    _upsert_pairs(store, batch_pairs)
+                    _upsert_pairs(store, batch_pairs, socials_rows=batch_socials)
                     batch_pairs.clear()
+                    batch_socials.clear()
         if batch_pairs:
-            _upsert_pairs(store, batch_pairs)
+            _upsert_pairs(store, batch_pairs, socials_rows=batch_socials)
             batch_pairs.clear()
+            batch_socials.clear()
 
     return {
         'read': read_total,
@@ -2010,6 +2053,14 @@ def portfolio_listing(
                 'SELECT l.place_id, t.phone FROM place_jobs l JOIN job_phones t ON t.job_id=l.job_id'
             ):
                 place_phones.setdefault(pid, set()).add(ph)
+            place_socials_map: dict[str, list[str]] = {}
+            try:
+                for pid, raw_soc in c.execute("SELECT place_id, socials FROM place_socials WHERE socials != '[]'"):
+                    socs = _loads_list(raw_soc)
+                    if socs:
+                        place_socials_map[pid] = socs
+            except sqlite3.OperationalError:
+                pass
 
             total = websites = with_email = with_phone = with_both = with_whatsapp = with_efatura = with_tech = 0
             top_heap: list[tuple[Any, ...]] = []
@@ -2118,6 +2169,7 @@ def portfolio_listing(
                 'whatsapp': whatsapp_url(wa_num) if wa_num else '',
                 'whatsapp_num': wa_num,
                 'tech': tech,
+                'socials': place_socials_map.get(pid, []),
             })
 
     out_port = {

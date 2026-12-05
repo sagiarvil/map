@@ -27,6 +27,15 @@ cat > "$PLIST" <<EOF
   </array>
   <key>WorkingDirectory</key>
   <string>$ROOT</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>$HOME/go/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    <key>LEAD_AUTO_SIDECAR</key>
+    <string>1</string>
+    <key>APEX_AFTERSHIP_URL</key>
+    <string>http://127.0.0.1:8089</string>
+  </dict>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>

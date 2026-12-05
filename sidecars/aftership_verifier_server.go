@@ -12,7 +12,6 @@ import (
 
 func initVerifier() *emailverifier.Verifier {
 	v := emailverifier.NewVerifier().
-		EnableAutoUpdateDisposable().
 		ConnectTimeout(4 * time.Second).
 		OperationTimeout(6 * time.Second)
 
@@ -30,7 +29,16 @@ func initVerifier() *emailverifier.Verifier {
 var verifier = initVerifier()
 
 func main() {
+	if os.Getenv("ENABLE_DISPOSABLE_AUTOUPDATE") == "1" {
+		go func() {
+			verifier.EnableAutoUpdateDisposable()
+		}()
+	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"ok","service":"aftership-verifier"}`))
+	})
 	mux.HandleFunc("/v1/verify", func(w http.ResponseWriter, r *http.Request) {
 		email := r.URL.Query().Get("email")
 		w.Header().Set("Content-Type", "application/json")

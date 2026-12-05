@@ -24,6 +24,7 @@ files = [
     Path(x) for x in [
         'app.py', 'engine.py', 'catalog.py', 'export_xlsx.py', 'industrial_engine.py',
         'apex_v8_engine.py',
+        'sidecars/aftership_verifier_server.go', 'sidecars/go.mod', 'sidecars/go.sum',
         'requirements.txt', 'setup.command', 'start.command', 'install-mac-service.command',
         'setup-linux.sh', 'start-linux.sh', 'install-linux-service.sh',
         'setup-windows.ps1', 'setup-windows.bat', 'start-windows.ps1', 'start-windows.bat', 'install-windows-service.ps1',

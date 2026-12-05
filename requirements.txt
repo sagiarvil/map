@@ -1,5 +1,6 @@
 duckdb>=2.0.0
 overturemaps>=2.1.1
+overture-schema>=2.1.0
 pyarrow>=17.0.0
 splink>=5.0.0
 rapidfuzz>=3.10.0
@@ -14,7 +15,14 @@ httpx[http2]>=0.27.0
 orjson>=3.10.0
 XlsxWriter>=3.2.0
 crawl4ai>=0.9.5
+patchright>=1.64.0
+scrapling[fetchers]>=0.5.2
+fastembed>=0.9.0
+model2vec>=0.12.0
+quackosm>=0.20.0
 usearch>=2.26.0
 python-stdnum>=2.0
+pypostal-multiarch>=1.0.0
 osmium>=4.0.0
-outlines>=0.1.0
+docling>=2.0.0
+mlx-lm>=0.32.0; platform_system == "Darwin" and platform_machine == "arm64"
