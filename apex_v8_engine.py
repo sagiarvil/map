@@ -165,12 +165,17 @@ HAS_MLX_LM = importlib.util.find_spec("mlx_lm") is not None
 
 
 def resolve_external_binary(name: str) -> str:
-    """Resolve an installed binary from PATH or Go's default `~/go/bin`."""
+    """Resolve an installed binary from PATH, persistent `sidecars/`, or Go's `~/go/bin`."""
     direct = shutil.which(name)
     if direct:
         return direct
-    go_cand = pathlib.Path.home() / "go" / "bin" / name
-    return str(go_cand) if go_cand.is_file() and os.access(go_cand, os.X_OK) else ""
+    for cand in (
+        pathlib.Path(__file__).resolve().parent / "sidecars" / name,
+        pathlib.Path.home() / "go" / "bin" / name,
+    ):
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return str(cand)
+    return ""
 
 
 def _find_cached_hf_snapshot(repo_slug: str) -> str:

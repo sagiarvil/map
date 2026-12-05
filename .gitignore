@@ -16,5 +16,8 @@ hosting/downloads/
 hosting/data/
 teslimat_paketi/
 sidecars/aftership_verifier
+sidecars/dnsx
+sidecars/httpx
+sidecars/katana
 node_modules/
 functions/node_modules/
