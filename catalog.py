@@ -1822,88 +1822,6 @@ def condition(
     return (' WHERE ' + ' AND '.join(clauses) if clauses else ''), args
 
 
-def rating_cache_key(name: Any, city: Any, lat: Any = None, lon: Any = None) -> str:
-    """Deterministic cross-engine key shared between SQLite place_ratings and Cloud CDN tuples."""
-    n_fold = fold(name or '')
-    c_fold = fold(city or '')
-    lat_i = 0
-    lon_i = 0
-    try:
-        if lat is not None and lon is not None and lat != '' and lon != '':
-            la = float(lat)
-            lo = float(lon)
-            if math.isfinite(la) and math.isfinite(lo) and -90.0 <= la <= 90.0 and -180.0 <= lo <= 180.0 and (la != 0.0 or lo != 0.0):
-                lat_i = int(round(la * 1000.0))
-                lon_i = int(round(lo * 1000.0))
-    except (TypeError, ValueError):
-        pass
-    return f'{n_fold}|{c_fold}|{lat_i}|{lon_i}'
-
-
-def _attach_cached_ratings(conn: sqlite3.Connection, rows: list[dict[str, Any]], ttl_seconds: int = 30 * 86400) -> None:
-    """Enrich portfolio rows from SQLite place_ratings cache in 1 bulk query (no-op if table absent)."""
-    if not rows:
-        return
-    min_ts = time.time() - ttl_seconds
-    keys: list[str] = []
-    pids: list[str] = []
-    row_keys: list[str] = []
-    for r in rows:
-        rk = rating_cache_key(r.get('name'), r.get('city'), r.get('lat'), r.get('lon'))
-        row_keys.append(rk)
-        keys.append(rk)
-        pid = str(r.get('id') or '').strip()
-        if pid:
-            pids.append(pid)
-    uniq_keys = list(dict.fromkeys(keys))
-    uniq_pids = list(dict.fromkeys(pids))
-    by_key: dict[str, dict[str, Any]] = {}
-    by_pid: dict[str, dict[str, Any]] = {}
-    try:
-        if uniq_keys:
-            ph = ','.join('?' for _ in uniq_keys)
-            for rr in conn.execute(
-                f'SELECT place_key, place_id, rating, review_count, source, google_maps_url, fetched_at '
-                f'FROM place_ratings WHERE place_key IN ({ph}) AND fetched_at >= ?',
-                uniq_keys + [min_ts],
-            ):
-                rec = {
-                    'rating': rr[2],
-                    'review_count': int(rr[3] or 0),
-                    'rating_source': rr[4] or '',
-                    'google_maps_url': rr[5] or '',
-                }
-                by_key[rr[0]] = rec
-                if rr[1]:
-                    by_pid[rr[1]] = rec
-        if uniq_pids:
-            ph_p = ','.join('?' for _ in uniq_pids)
-            for rr in conn.execute(
-                f'SELECT place_key, place_id, rating, review_count, source, google_maps_url, fetched_at '
-                f'FROM place_ratings WHERE place_id IN ({ph_p}) AND fetched_at >= ?',
-                uniq_pids + [min_ts],
-            ):
-                if rr[1] and rr[1] not in by_pid:
-                    by_pid[rr[1]] = {
-                        'rating': rr[2],
-                        'review_count': int(rr[3] or 0),
-                        'rating_source': rr[4] or '',
-                        'google_maps_url': rr[5] or '',
-                    }
-    except sqlite3.OperationalError:
-        return
-    for r, rk in zip(rows, row_keys):
-        hit = by_key.get(rk) or by_pid.get(str(r.get('id') or '').strip())
-        if hit:
-            if hit['rating'] is not None:
-                r['rating'] = hit['rating']
-            r['review_count'] = hit['review_count']
-            if hit['rating_source']:
-                r['rating_source'] = hit['rating_source']
-            if hit['google_maps_url']:
-                r['google_maps_url'] = hit['google_maps_url']
-
-
 _REGION_SUMMARY_CACHE: dict[tuple[Any, ...], dict[str, Any]] = {}
 
 
@@ -2046,7 +1964,6 @@ def portfolio_listing(
                         'whatsapp_num': wa_num,
                         'tech': tech,
                     })
-                _attach_cached_ratings(c, fast_page)
                 return {**summary, 'rows': fast_page, 'terms': []}
 
         sig_row = c.execute(
@@ -2202,7 +2119,6 @@ def portfolio_listing(
                 'whatsapp_num': wa_num,
                 'tech': tech,
             })
-        _attach_cached_ratings(c, page_rows)
 
     out_port = {
         'total': total,

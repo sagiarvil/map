@@ -25,9 +25,7 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Iterator
-from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
-from urllib.request import Request as UrlRequest, urlopen
 
 import catalog
 import engine
@@ -83,17 +81,6 @@ CREATE INDEX IF NOT EXISTS jobs_status ON jobs(status, available, id);
 CREATE INDEX IF NOT EXISTS jobs_domain_sec_reg ON jobs(domain, sector, region);
 CREATE INDEX IF NOT EXISTS contacts_email ON contacts(email);
 CREATE INDEX IF NOT EXISTS contacts_job ON contacts(job_id);
-CREATE TABLE IF NOT EXISTS place_ratings(
- place_key TEXT PRIMARY KEY,
- place_id TEXT NOT NULL DEFAULT '',
- name TEXT NOT NULL DEFAULT '',
- city TEXT NOT NULL DEFAULT '',
- rating REAL,
- review_count INTEGER NOT NULL DEFAULT 0,
- source TEXT NOT NULL DEFAULT '',
- google_maps_url TEXT NOT NULL DEFAULT '',
- fetched_at REAL NOT NULL DEFAULT 0);
-CREATE INDEX IF NOT EXISTS place_ratings_pid ON place_ratings(place_id);
 '''
 
 
@@ -438,197 +425,6 @@ class Store:
             finally:
                 target.close()
 
-    def get_cached_ratings(
-        self, items: list[dict[str, Any]], ttl_seconds: int = 30 * 86400
-    ) -> dict[str, dict[str, Any]]:
-        if not items:
-            return {}
-        min_ts = time.time() - ttl_seconds
-        req_keys: list[str] = []
-        req_pids: list[str] = []
-        key_for_item: list[str] = []
-        for it in items:
-            rk = str(it.get('key') or '').strip() or catalog.rating_cache_key(
-                it.get('name'), it.get('city'), it.get('lat'), it.get('lon')
-            )
-            key_for_item.append(rk)
-            if rk:
-                req_keys.append(rk)
-            pid = str(it.get('place_id') or it.get('id') or '').strip()
-            if pid:
-                req_pids.append(pid)
-
-        uniq_keys = list(dict.fromkeys(req_keys))
-        uniq_pids = list(dict.fromkeys(req_pids))
-        by_key: dict[str, dict[str, Any]] = {}
-        by_pid: dict[str, dict[str, Any]] = {}
-        with self.db() as c:
-            if uniq_keys:
-                ph = ','.join('?' for _ in uniq_keys)
-                for rr in c.execute(
-                    f'SELECT place_key, place_id, rating, review_count, source, google_maps_url, fetched_at '
-                    f'FROM place_ratings WHERE place_key IN ({ph}) AND fetched_at >= ?',
-                    uniq_keys + [min_ts],
-                ):
-                    rec = {
-                        'place_key': rr[0],
-                        'place_id': rr[1] or '',
-                        'rating': rr[2],
-                        'review_count': int(rr[3] or 0),
-                        'source': rr[4] or '',
-                        'google_maps_url': rr[5] or '',
-                        'fetched_at': float(rr[6] or 0),
-                    }
-                    by_key[rr[0]] = rec
-                    if rr[1]:
-                        by_pid[rr[1]] = rec
-            if uniq_pids:
-                ph_p = ','.join('?' for _ in uniq_pids)
-                for rr in c.execute(
-                    f'SELECT place_key, place_id, rating, review_count, source, google_maps_url, fetched_at '
-                    f'FROM place_ratings WHERE place_id IN ({ph_p}) AND fetched_at >= ?',
-                    uniq_pids + [min_ts],
-                ):
-                    if rr[1] and rr[1] not in by_pid:
-                        by_pid[rr[1]] = {
-                            'place_key': rr[0],
-                            'place_id': rr[1] or '',
-                            'rating': rr[2],
-                            'review_count': int(rr[3] or 0),
-                            'source': rr[4] or '',
-                            'google_maps_url': rr[5] or '',
-                            'fetched_at': float(rr[6] or 0),
-                        }
-        out: dict[str, dict[str, Any]] = {}
-        for it, rk in zip(items, key_for_item):
-            pid = str(it.get('place_id') or it.get('id') or '').strip()
-            hit = by_key.get(rk) or (by_pid.get(pid) if pid else None)
-            if hit:
-                out[rk] = hit
-        return out
-
-    def upsert_ratings(self, rows: list[dict[str, Any]]) -> int:
-        if not rows:
-            return 0
-        now_ts = time.time()
-        prepared: list[tuple[Any, ...]] = []
-        for r in rows:
-            rk = str(r.get('place_key') or r.get('key') or '').strip() or catalog.rating_cache_key(
-                r.get('name'), r.get('city'), r.get('lat'), r.get('lon')
-            )
-            if not rk or rk == '||0|0':
-                continue
-            raw_rating = r.get('rating')
-            rating_val: float | None = None
-            if raw_rating is not None and raw_rating != '':
-                rv = float(raw_rating)
-                if math.isfinite(rv) and 1.0 <= rv <= 5.0:
-                    rating_val = round(rv, 2)
-            rev_cnt = max(0, int(r.get('review_count') or 0))
-            prepared.append((
-                rk,
-                str(r.get('place_id') or r.get('id') or '')[:120],
-                str(r.get('name') or '')[:200],
-                str(r.get('city') or '')[:100],
-                rating_val,
-                rev_cnt,
-                str(r.get('source') or r.get('rating_source') or '')[:80],
-                str(r.get('google_maps_url') or '')[:500],
-                float(r.get('fetched_at') or now_ts),
-            ))
-        if not prepared:
-            return 0
-        with self.db() as c:
-            c.executemany(
-                '''INSERT INTO place_ratings
-                   (place_key, place_id, name, city, rating, review_count, source, google_maps_url, fetched_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                   ON CONFLICT(place_key) DO UPDATE SET
-                     place_id = CASE WHEN excluded.place_id != '' THEN excluded.place_id ELSE place_ratings.place_id END,
-                     name = CASE WHEN excluded.name != '' THEN excluded.name ELSE place_ratings.name END,
-                     city = CASE WHEN excluded.city != '' THEN excluded.city ELSE place_ratings.city END,
-                     rating = excluded.rating,
-                     review_count = excluded.review_count,
-                     source = excluded.source,
-                     google_maps_url = CASE WHEN excluded.google_maps_url != '' THEN excluded.google_maps_url ELSE place_ratings.google_maps_url END,
-                     fetched_at = excluded.fetched_at''',
-                prepared,
-            )
-        catalog._bump_catalog_epoch()
-        return len(prepared)
-
-
-def _fetch_google_places_rating(item: dict[str, Any], api_key: str) -> dict[str, Any]:
-    """Query Google Places API (New) Text Search with minimal FieldMask (rating + userRatingCount)."""
-    name = str(item.get('name') or '').strip()
-    city = str(item.get('city') or '').strip()
-    district = str(item.get('district') or '').strip()
-    rk = str(item.get('key') or '').strip() or catalog.rating_cache_key(name, city, item.get('lat'), item.get('lon'))
-    text_query = ' '.join(p for p in (name, district, city) if p)[:180]
-    if not text_query:
-        return {'place_key': rk, 'error': 'Firma adı boş'}
-
-    body: dict[str, Any] = {'textQuery': text_query, 'maxResultCount': 1, 'languageCode': 'tr'}
-    try:
-        lat_v = float(item.get('lat'))
-        lon_v = float(item.get('lon'))
-        if math.isfinite(lat_v) and math.isfinite(lon_v) and -90.0 <= lat_v <= 90.0 and -180.0 <= lon_v <= 180.0 and (lat_v != 0.0 or lon_v != 0.0):
-            body['locationBias'] = {
-                'circle': {'center': {'latitude': lat_v, 'longitude': lon_v}, 'radius': 3000.0}
-            }
-    except (TypeError, ValueError):
-        pass
-
-    req = UrlRequest(
-        'https://places.googleapis.com/v1/places:searchText',
-        data=json.dumps(body).encode('utf-8'),
-        method='POST',
-        headers={
-            'Content-Type': 'application/json',
-            'X-Goog-Api-Key': api_key,
-            'X-Goog-FieldMask': 'places.id,places.displayName,places.rating,places.userRatingCount,places.googleMapsUri',
-        },
-    )
-    try:
-        with urlopen(req, timeout=8.0) as resp:
-            payload = json.loads(resp.read().decode('utf-8'))
-    except HTTPError as he:
-        err_body = ''
-        try:
-            err_body = he.read().decode('utf-8', errors='replace')[:240]
-        except Exception:
-            pass
-        return {'place_key': rk, 'api_error': f'Places API HTTP {he.code}: {err_body or he.reason}'}
-    except (URLError, TimeoutError, OSError) as net_err:
-        return {'place_key': rk, 'api_error': f'Places API bağlantı hatası: {type(net_err).__name__}'}
-
-    places = payload.get('places') if isinstance(payload, dict) else None
-    if not places:
-        return {
-            'place_key': rk,
-            'place_id': str(item.get('place_id') or item.get('id') or ''),
-            'name': name,
-            'city': city,
-            'rating': None,
-            'review_count': 0,
-            'source': 'Google Places (Eşleşme Yok)',
-            'google_maps_url': '',
-        }
-    top = places[0] or {}
-    raw_r = top.get('rating')
-    rating_val = round(float(raw_r), 2) if isinstance(raw_r, (int, float)) and 1.0 <= float(raw_r) <= 5.0 else None
-    rev_cnt = max(0, int(top.get('userRatingCount') or 0))
-    return {
-        'place_key': rk,
-        'place_id': str(item.get('place_id') or item.get('id') or ''),
-        'name': name,
-        'city': city,
-        'rating': rating_val,
-        'review_count': rev_cnt,
-        'source': 'Google Places' if rating_val is not None else 'Google Places (Yorum Yok)',
-        'google_maps_url': str(top.get('googleMapsUri') or ''),
-    }
-
 
 class Workers:
     """Hybrid industrial worker engine: HTTP/2 asyncio loop in production, thread-pool for sync fixtures."""
@@ -783,7 +579,7 @@ class Handler(BaseHTTPRequestHandler):
             "connect-src 'self' https://dns.google https://cloudflare-dns.com https://crt.sh https://api.certspotter.com https://nominatim.openstreetmap.org "
             "https://photon.komoot.io https://api.openstreetmap.org "
             "https://maps.mail.ru https://overpass-api.de https://overpass.private.coffee https://overpass.kumi.systems https://unpkg.com "
-            "https://basemaps.cartocdn.com https://*.basemaps.cartocdn.com https://tiles.openfreemap.org https://places.googleapis.com; "
+            "https://basemaps.cartocdn.com https://*.basemaps.cartocdn.com https://tiles.openfreemap.org; "
             "img-src 'self' data: blob: https://basemaps.cartocdn.com https://*.basemaps.cartocdn.com; "
             "font-src 'self' data: https://basemaps.cartocdn.com https://*.basemaps.cartocdn.com https://tiles.openfreemap.org; "
             "object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
@@ -837,11 +633,7 @@ class Handler(BaseHTTPRequestHandler):
         s: Store = self.server.store  # type: ignore[attr-defined]
         try:
             if p.path == '/api/session':
-                self.out({
-                    'token': TOKEN,
-                    'engine': 'v8-apex' if _apex_v8 else 'v7-pro',
-                    'places_key_configured': bool(os.environ.get('GOOGLE_PLACES_API_KEY', '').strip()),
-                })
+                self.out({'token': TOKEN, 'engine': 'v8-apex' if _apex_v8 else 'v7-pro'})
                 return
             if _apex_v8 is not None and p.path.startswith('/api/v8/'):
                 v8_db = str(getattr(s, 'path', DATA / 'leads.sqlite3'))
@@ -1162,60 +954,6 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError('Geçersiz ERP payload')
                 res = industrial_engine.dispatch_erp_webhook(webhook_url, payload)
                 self.out(res)
-                return
-            if p == '/api/places/ratings':
-                items = d.get('items')
-                if not isinstance(items, list) or len(items) > 100:
-                    raise ValueError('En çok 100 firma kaydı sorgulanabilir')
-                action = str(d.get('action') or 'lookup').strip().lower()
-                if action == 'save':
-                    saved_n = s.upsert_ratings([x for x in items if isinstance(x, dict)])
-                    self.out({'saved': saved_n})
-                    return
-
-                clean_items = [x for x in items if isinstance(x, dict)]
-                force = bool(d.get('force', False))
-                fetch_live = bool(d.get('fetch_live', False))
-                cached = {} if force else s.get_cached_ratings(clean_items)
-                results: dict[str, dict[str, Any]] = dict(cached)
-                misses: list[dict[str, Any]] = []
-                for it in clean_items:
-                    rk = str(it.get('key') or '').strip() or catalog.rating_cache_key(
-                        it.get('name'), it.get('city'), it.get('lat'), it.get('lon')
-                    )
-                    if rk not in results:
-                        it_copy = dict(it)
-                        it_copy['key'] = rk
-                        misses.append(it_copy)
-
-                eff_key = str(d.get('api_key') or os.environ.get('GOOGLE_PLACES_API_KEY') or '').strip()
-                live_fetched = 0
-                api_error = ''
-                if fetch_live and misses and eff_key:
-                    batch = misses[:25]
-                    with ThreadPoolExecutor(max_workers=min(6, len(batch))) as pool:
-                        fetched_list = list(pool.map(lambda it0: _fetch_google_places_rating(it0, eff_key), batch))
-                    to_store: list[dict[str, Any]] = []
-                    for rec in fetched_list:
-                        if rec.get('api_error'):
-                            if not api_error:
-                                api_error = str(rec['api_error'])
-                            continue
-                        if rec.get('place_key') and 'source' in rec:
-                            results[rec['place_key']] = rec
-                            to_store.append(rec)
-                            live_fetched += 1
-                    if to_store:
-                        s.upsert_ratings(to_store)
-
-                self.out({
-                    'ratings': results,
-                    'cached_hits': len(cached),
-                    'live_fetched': live_fetched,
-                    'missing_count': max(0, len(clean_items) - len(results)),
-                    'needs_api_key': bool(fetch_live and misses and not eff_key),
-                    'api_error': api_error,
-                })
                 return
             if p in ('/api/places/import', '/api/places/download', '/api/places/queue'):
                 if d.get('authorized') is not True:

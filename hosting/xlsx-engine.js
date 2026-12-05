@@ -146,7 +146,7 @@
       if (r.emails && r.emails.length > ne) ne = r.emails.length;
       if (r.phones && r.phones.length > np) np = r.phones.length;
     }
-    if (records.length > 1048575 || 12 + ne + np > 16384) {
+    if (records.length > 1048575 || 11 + ne + np > 16384) {
       throw new Error('Excel tek sayfa kapasitesi aşıldı; lütfen filtreyi daraltın.');
     }
 
@@ -164,8 +164,7 @@
       ...Array.from({ length: np }, (_, i) => `Telefon ${i + 1}`),
       'Web sitesi',
       'Adres',
-      'Yıldız Puanı',
-      'Yorum Sayısı',
+      'Kalite Skoru',
       'Kalite Feedback'
     ];
     const widths = [
@@ -175,8 +174,7 @@
       34,
       58,
       14,
-      14,
-      24
+      26
     ];
 
     const colsXml = widths
@@ -226,8 +224,7 @@
         ...Array.from({ length: np }, (_, k) => phs[k] || ''),
         rec.website || '',
         rec.address || '',
-        typeof rec.rating === 'number' ? String(rec.rating) : '',
-        typeof rec.review_count === 'number' ? String(rec.review_count) : '',
+        typeof rec.quality_score === 'number' ? String(rec.quality_score) : '',
         rec.feedback_label || ''
       ];
       let rowXml = `<row r="${rNum}">`;
