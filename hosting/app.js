@@ -568,6 +568,7 @@
     'wixpress.com', 'wix.com', 'sentry.io', 'sentry.wixpress.com', 'sentry-next.wixpress.com', 'squarespace.com',
     'wordpress.org', 'w3.org', 'schema.org', 'creativecommons.org', 'cloudflare.com', 'gravatar.com',
     'destek.yandex.com.tr', 'support.yandex.ru', 'yandex-team.ru', 'support.google.com',
+    'search-engine-record.com', 'searxng.org', 'bing.com', 'duckduckgo.com',
     'noreply.github.com', 'users.noreply.github.com', 'mailinator.com', 'tempmail.com', 'guerrillamail.com', 'yopmail.com'
   ]);
   const JUNK_EMAIL_SUBDOMAIN_ROOTS = [
@@ -593,7 +594,7 @@
     if (!local || !dom || !dom.includes('.') || /^\d+$/.test(local)) return false;
     if (local.startsWith('.') || local.endsWith('.') || dom.startsWith('-') || dom.endsWith('-')) return false;
     if (!/^[a-z0-9._%+\-]+$/.test(local) || !/^[a-z0-9.\-]+$/.test(dom)) return false;
-    if (JUNK_EMAIL_LOCALS.has(local) || /^(?:noreply|no-reply|donotreply|do-not-reply|mailer-daemon|bounce\+|unsubscribe\+|u003[ce]|u002[27]|x3[ce])/.test(local) || /^[0-9a-f]{16,}$/.test(local)) return false;
+    if (JUNK_EMAIL_LOCALS.has(local) || /^(?:noreply|no-reply|donotreply|do-not-reply|mailer-daemon|bounce\+|unsubscribe\+|u00[0-9a-f]{2}|x[0-9a-f]{2})/.test(local) || /^[0-9a-f]{16,}$/.test(local)) return false;
     if (JUNK_EMAIL_DOMAINS.has(dom) || JUNK_EMAIL_SUBDOMAIN_ROOTS.some(bd => dom.endsWith('.' + bd))) return false;
     const parts = dom.split('.');
     const tld = parts[parts.length - 1] || '';

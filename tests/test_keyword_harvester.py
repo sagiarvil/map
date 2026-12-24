@@ -503,6 +503,7 @@ class KeywordHarvesterTests(unittest.TestCase):
             "ibb@hs01.kep.tr",
             "bekir.oncel.1@hs01.kep.tr",
             "resmi@hs02.kep.tr",
+            "u002finfo@yemeksepeti.com",
             "merkez@kep.tr",
             "noreply@firma.com.tr",
             "no-reply@sirket.com",
@@ -521,6 +522,7 @@ class KeywordHarvesterTests(unittest.TestCase):
             "logo@2x.png",
             "9f86d081884c7d659a2feaa0@sentry.io",
             "user@mailinator.com",
+            "builtin@search-engine-record.com",
         ]
         good_emails = [
             "satinalma@anadolumakine.com.tr",
@@ -592,6 +594,135 @@ class KeywordHarvesterTests(unittest.TestCase):
             self.assertTrue(kurum_row["efatura"])
         finally:
             store.close()
+
+    def test_brand_title_country_inference_and_phone_fix(self) -> None:
+        """Prevent /iletisim subpage titles, malformed +0232 phones, and wrong ABD fallback on .com TR brands."""
+        import asyncio
+        import sqlite3
+
+        # 1. Malformed +0232... normalizes cleanly to +90232...
+        norm_p = keyword_harvester.normalize_phone("+02324415661", "TR")
+        self.assertIsNotNone(norm_p)
+        self.assertEqual(norm_p["e164"], "+902324415661")
+
+        # 2. Subpage /iletisim title with og:site_name & .com domain infers Yeşilay Mutfak + Türkiye (even when default='US')
+        subpage_html = (
+            '<!doctype html><html lang="tr"><head>'
+            '<title>İletişim &amp; Buca Showroom Yol Tarifi | Yeşilay Mutfak</title>'
+            '<meta property="og:site_name" content="Yeşilay Mutfak">'
+            '</head><body><p>Buca İzmir Telefon: 0532 426 17 88 | yesilaymutfak@gmail.com</p></body></html>'
+        )
+        prof = keyword_harvester.expand_keyword_profile("YEŞİLAY MUTFAK")
+        with patch("keyword_harvester._fetch_page_fast", return_value=(200, subpage_html)), \
+             patch("tier0_enterprise.fetch_rdap_domain_intel", return_value={}):
+            crawled = asyncio.run(
+                keyword_harvester.crawl_site_for_contacts(
+                    "https://yesilaymutfak.example.com/iletisim/",
+                    prof,
+                    default_country="US",
+                )
+            )
+        self.assertIsNotNone(crawled)
+        self.assertEqual(crawled["company_name"], "Yeşilay Mutfak")
+        self.assertEqual(crawled["country"], "Türkiye")
+        self.assertIn("yesilaymutfak@gmail.com", crawled["emails"])
+
+        # 3. Stale SQLite ABD row with +90 phone auto-corrects country to Türkiye in _sqlite_row_to_lead
+        con = sqlite3.connect(self.db_path)
+        con.row_factory = sqlite3.Row
+        con.execute(
+            "INSERT INTO places (id, name, category, search_text, region, address, lat, lon, website, confidence, operating, source, imported, provenance) "
+            "VALUES (?, ?, ?, ?, ?, ?, 0.0, 0.0, ?, 0.9, 'yes', 'tier0_flywheel', '2026-12-24', 'test')",
+            ("stale1", "Yeşilay Mutfak", "Mutfak", "yesilay mutfak izmir", "ABD", "Buca İzmir", "https://yesilaymutfak.example.com"),
+        )
+        con.execute(
+            "INSERT INTO place_meta (place_id, province, district, emails, phones) VALUES (?, ?, ?, ?, ?)",
+            ("stale1", "İzmir", "Buca", '["yesilaymutfak@gmail.com"]', '["+905324261788"]'),
+        )
+        con.commit()
+        con.close()
+        hits = keyword_harvester.search_local_sqlite_by_keyword(
+            self.db_path, prof, keyword_harvester.resolve_country_scope("hybrid", "Türkiye", ""), limit=20
+        )
+        ym = next(r for r in hits if r["company_name"] == "Yeşilay Mutfak")
+        self.assertEqual(ym["country"], "Türkiye")
+
+        # 4. Brand query must NOT fabricate brand@competitor-domain.com.tr permutations on catch-all
+        perms_brand = keyword_harvester.generate_email_permutations("krommutfak.com.tr", [], prof)
+        self.assertFalse(any("yesilay" in p["email"] for p in perms_brand))
+        lead_ca = {"domain": "krommutfak.com.tr", "emails": ["info@krommutfak.com.tr"], "decision_makers": []}
+        with patch("keyword_harvester.verify_domain_mx_fast", return_value={"has_mx": True, "provider": "Kurumsal MX", "mx_host": "mx.krommutfak.com.tr"}), \
+             patch("keyword_harvester.verify_email_via_sidecars_or_smtp", return_value=("catch_all", 0.72, "reacher-catch-all")):
+            asyncio.run(keyword_harvester.permute_and_verify_missing_contacts(lead_ca, prof, "", "", {}))
+        self.assertEqual(lead_ca["emails"], ["info@krommutfak.com.tr"])
+
+    def test_turkey_priority_over_cloudflare_en_us_and_generic_com_tld(self) -> None:
+        """Ensure +90, TR geo/schema signals, Cloudflare IPs, and generic .com TLDs never misclassify TR brands as ABD/US."""
+        import asyncio
+        import sqlite3
+
+        # 1. Unknown country scope must never silently default to US
+        unk_scope = keyword_harvester.resolve_country_scope("country", "BilinmeyenUlke", "")
+        self.assertEqual(unk_scope["iso"], "")
+
+        # 2. ABD OSINT dorks must NOT emit site:com (generic gTLD leaks Turkish .com domains)
+        us_scope = keyword_harvester.resolve_country_scope("country", "ABD", "")
+        prof = keyword_harvester.expand_keyword_profile("kitchen renovation")
+        us_dorks = keyword_harvester.build_osint_dorks(prof, us_scope)
+        self.assertFalse(any("site:com " in q for _, q, _ in us_dorks))
+
+        # 3. Cloudflare Anycast proxy IPs must be flagged as CDN proxy, never US origin
+        self.assertTrue(keyword_harvester.is_cloudflare_proxy_ip("188.114.96.3"))
+        self.assertTrue(keyword_harvester.is_cloudflare_proxy_ip("188.114.97.3"))
+        self.assertFalse(keyword_harvester.is_cloudflare_proxy_ip("8.8.8.8"))
+
+        # 4. /en/ page with og:locale=en_US + <html lang="en"> + TR geo/schema/+90 resolves to Türkiye
+        en_tr_html = (
+            '<!doctype html><html lang="en"><head>'
+            '<meta property="og:locale" content="en_US">'
+            '<meta property="og:locale:alternate" content="tr_TR">'
+            '<meta name="geo.region" content="TR-35">'
+            '<meta property="og:site_name" content="Yeşilay Mutfak">'
+            '<script type="application/ld+json">{"@type":"LocalBusiness","address":{"addressCountry":"TR"}}</script>'
+            '</head><body><p>Buca İzmir, <a href="https://wa.me/905324261788">WhatsApp</a> +90 532 426 17 88</p></body></html>'
+        )
+        with patch("keyword_harvester._fetch_page_fast", return_value=(200, en_tr_html)), \
+             patch("tier0_enterprise.fetch_rdap_domain_intel", return_value={}):
+            res_en = asyncio.run(
+                keyword_harvester.crawl_site_for_contacts(
+                    "https://yesilaymutfak.example.com/en/",
+                    prof,
+                    default_country="US",
+                )
+            )
+        self.assertIsNotNone(res_en)
+        self.assertEqual(res_en["country"], "Türkiye")
+
+        # 5. Empty or United States SQLite row with +90 phone / İzmir address resolves to Türkiye
+        con = sqlite3.connect(self.db_path)
+        con.row_factory = sqlite3.Row
+        con.execute(
+            "INSERT INTO places (id, name, category, search_text, region, address, lat, lon, website, confidence, operating, source, imported, provenance) "
+            "VALUES (?, ?, ?, ?, ?, ?, 0.0, 0.0, ?, 0.9, 'yes', 'tier0_flywheel', '2026-12-24', 'test')",
+            ("stale_us", "Yesilay EN Test", "Mutfak", "yesilay en test izmir", "United States", "Gaziler Buca İzmir", "https://yesilayen.example.com"),
+        )
+        con.execute(
+            "INSERT INTO place_meta (place_id, province, district, emails, phones) VALUES (?, ?, ?, ?, ?)",
+            ("stale_us", "İzmir", "Buca", '["yesilaymutfak@gmail.com"]', '["+905324261788"]'),
+        )
+        con.commit()
+        con.close()
+        hits = keyword_harvester.search_local_sqlite_by_keyword(
+            self.db_path, keyword_harvester.expand_keyword_profile("yesilay en test"), keyword_harvester.resolve_country_scope("world", "Dünya Geneli", ""), limit=20
+        )
+        en_row = next(r for r in hits if r["company_name"] == "Yesilay EN Test")
+        self.assertEqual(en_row["country"], "Türkiye")
+
+        # 6. Empty region + generic .com + no US phone must NOT blindly stamp ABD
+        self.assertEqual(
+            keyword_harvester.normalize_lead_country("", domain="unknownsite.com", phones=[], scope_country="ABD"),
+            "—",
+        )
 
 
 if __name__ == "__main__":

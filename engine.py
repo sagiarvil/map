@@ -158,6 +158,7 @@ BAD_EMAIL_DOMAINS = (
     'wordpress.org', 'w3.org', 'schema.org', 'creativecommons.org', 'cloudflare.com', 'godaddy.com', 'gravatar.com',
     'cpanel.net', 'plesk.com', 'noreply.github.com', 'users.noreply.github.com',
     'kep.tr', 'destek.yandex.com.tr', 'support.yandex.ru', 'yandex-team.ru', 'support.google.com',
+    'search-engine-record.com', 'searxng.org', 'bing.com', 'duckduckgo.com',
     'mailinator.com', 'tempmail.com', 'guerrillamail.com', '10minutemail.com', 'yopmail.com',
 )
 BAD_EMAIL_SUBDOMAIN_ROOTS = (
@@ -176,7 +177,7 @@ BAD_EMAIL_LOCALS = frozenset({
     'john.doe', 'jane.doe', 'foo', 'bar', 'asdf', 'qwerty',
 })
 _HEX_HASH_LOCAL_RE = re.compile(r'^[0-9a-f]{16,}$')
-_BAD_LOCAL_PREFIX_RE = re.compile(r'^(?:noreply|no-reply|donotreply|do-not-reply|mailer-daemon|bounce\+|unsubscribe\+|u003[ce]|u002[27]|x3[ce])')
+_BAD_LOCAL_PREFIX_RE = re.compile(r'^(?:noreply|no-reply|donotreply|do-not-reply|mailer-daemon|bounce\+|unsubscribe\+|u00[0-9a-f]{2}|x[0-9a-f]{2})')
 
 
 def is_usable_commercial_email(raw_email: Any) -> bool:

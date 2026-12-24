@@ -157,9 +157,11 @@ _SKIP_CRAWL_DOMAINS = frozenset({
     "dnb.com", "yellowpages.com", "zoominfo.com", "apollo.io", "lusha.com", "rocketreach.co",
     "lakeb2b.com", "www.lakeb2b.com", "frescodata.com", "www.frescodata.com",
     "contactmetrix.com", "www.contactmetrix.com",
+    "mailbat.com", "www.mailbat.com", "bookyourdata.com", "www.bookyourdata.com",
     "yandex.com.tr", "yandex.com", "harita.yandex.com.tr", "yandex.ru",
     "google.com", "www.google.com", "maps.google.com", "bing.com", "www.bing.com",
     "duckduckgo.com", "openstreetmap.org", "www.openstreetmap.org", "foursquare.com",
+    "yemeksepeti.com", "www.yemeksepeti.com",
 })
 
 _GENERIC_ROLE_PREFIXES = frozenset({
@@ -307,6 +309,114 @@ COUNTRY_SPECS: Dict[str, Dict[str, Any]] = {
     "cin": {"iso": "CN", "dial": "+86", "tld": ".cn", "cc_tld": "cn", "lang": "en", "ddg_region": "wt-wt", "name": "Çin"},
     "hindistan": {"iso": "IN", "dial": "+91", "tld": ".in", "cc_tld": "in", "lang": "en", "ddg_region": "in-en", "name": "Hindistan"},
 }
+
+_GENERIC_GTLDS: Set[str] = {"com", "net", "org", "info", "biz", "co", "io", "ai", "dev", "app", "xyz"}
+
+_CLOUDFLARE_IPV4_NETS = tuple(
+    ipaddress.ip_network(cidr)
+    for cidr in (
+        "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22",
+        "141.101.64.0/18", "108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20",
+        "197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13",
+        "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+    )
+)
+
+_TR_CITY_TOKENS: Tuple[str, ...] = (
+    "turkiye", "istanbul", "ankara", "izmir", "bursa", "antalya", "adana", "konya",
+    "gaziantep", "mersin", "kocaeli", "kayseri", "eskisehir", "samsun", "denizli",
+    "mugla", "aydin", "manisa", "balikesir", "tekirdag", "trabzon", "sakarya",
+    "buca", "bornova", "karsiyaka", "konak", "cesme", "alacati", "urla", "narlidere",
+    "guzelbahce", "kadikoy", "besiktas", "sisli", "cankaya", "nilufer", "bodrum",
+)
+
+
+def is_cloudflare_proxy_ip(ip_str: str) -> bool:
+    """Return True if ip_str belongs to Cloudflare Anycast proxy ranges (never treat as origin country)."""
+    raw = (ip_str or "").strip()
+    if not raw:
+        return False
+    try:
+        addr = ipaddress.ip_address(raw)
+    except ValueError:
+        return False
+    if isinstance(addr, ipaddress.IPv4Address):
+        return any(addr in net for net in _CLOUDFLARE_IPV4_NETS)
+    return False
+
+
+def _has_strong_tr_signal(
+    host: str,
+    html_text: str = "",
+    visible_text: str = "",
+    phones: Optional[Sequence[Dict[str, Any]]] = None,
+    city: str = "",
+    district: str = "",
+    address: str = "",
+) -> bool:
+    """Deterministic Turkey signal detector immune to .com gTLD, /en/ og:locale=en_US, and Cloudflare US proxy IPs."""
+    if host and host.lower().endswith(".tr"):
+        return True
+    if phones:
+        has_tr_ph = any((p.get("e164") or "").startswith("+90") or p.get("country") == "TR" for p in phones)
+        has_us_ph = any((p.get("e164") or "").startswith("+1") or p.get("country") == "US" for p in phones)
+        if has_tr_ph and not has_us_ph:
+            return True
+    low_html = (html_text or "").lower()
+    if low_html:
+        if (
+            re.search(r'<html[^>]+lang=["\']?tr\b', low_html)
+            or re.search(r'name=["\']geo\.region["\'][^>]+content=["\']tr(?:-[a-z0-9]+)?["\']', low_html)
+            or re.search(r'content=["\']tr(?:-[a-z0-9]+)?["\'][^>]+name=["\']geo\.region["\']', low_html)
+            or re.search(r'"addresscountry"\s*:\s*"(?:tr|tur|türkiye|turkiye|turkey)"', low_html)
+            or re.search(r'property=["\']og:locale(?::alternate)?["\'][^>]+content=["\']tr_tr["\']', low_html)
+            or re.search(r'hreflang=["\']tr(?:-tr)?["\']', low_html)
+            or "wa.me/90" in low_html
+            or "phone=90" in low_html
+            or "tel:+90" in low_html
+            or "tel:0090" in low_html
+            or ".kep.tr" in low_html
+            or re.search(r'"currenciesaccepted"\s*:\s*"[^"]*\btry\b', low_html)
+        ):
+            return True
+    blob = fold_text(" ".join([visible_text or "", city or "", district or "", address or ""]))
+    if "+90" in (visible_text or "") or re.search(r"\b00\s*90\s*[\d\s\-()]{8,}", visible_text or ""):
+        return True
+    loc_blob = fold_text(" ".join([city or "", district or "", address or ""]))
+    if loc_blob and any(tok in loc_blob for tok in _TR_CITY_TOKENS):
+        return True
+    tr_hits = sum(1 for tok in (*_TR_CITY_TOKENS[:18], "iletisim", "mersis", "vkn", "mah.", "cad.", "sok.", "osb", "tic. ltd", "a.s.") if tok in blob)
+    return tr_hits >= 2
+
+
+def normalize_lead_country(
+    raw_country: str,
+    domain: str = "",
+    phones: Optional[Sequence[Dict[str, Any]]] = None,
+    city: str = "",
+    district: str = "",
+    address: str = "",
+    scope_country: str = "",
+) -> str:
+    """Resolve authoritative lead country giving +90, .tr, and Turkish geo/address priority over ABD/US/empty fallbacks."""
+    c_out = (raw_country or "").strip()
+    c_fold = fold_text(c_out)
+    is_ambiguous_or_us = (not c_fold) or c_fold in (
+        "abd", "us", "usa", "united states", "united states of america",
+        "global", "dunya geneli", "world", "bilinmiyor", "unknown",
+    )
+    if _has_strong_tr_signal(domain, "", address, phones=phones, city=city, district=district, address=address):
+        if is_ambiguous_or_us or c_fold in ("turkiye", "turkey", "tr"):
+            return "Türkiye"
+    if c_out:
+        return c_out
+    sc_fold = fold_text(scope_country)
+    if sc_fold in ("abd", "us", "usa", "united states"):
+        # Never stamp ABD onto an unverified generic .com domain with zero US phone/location proof
+        has_us_ph = bool(phones) and any((p.get("e164") or "").startswith("+1") for p in phones)
+        if not has_us_ph and not (domain or "").lower().endswith((".us", ".gov", ".edu")):
+            return "—"
+    return scope_country or "—"
 
 
 # ---------------------------------------------------------------------------
@@ -498,6 +608,8 @@ def normalize_phone(raw: Any, default_country: str = "TR") -> Optional[Dict[str,
     if not s:
         return None
     s = re.sub(r"^(?:tel|callto|whatsapp):", "", s, flags=re.IGNORECASE).strip()
+    if s.startswith("+0") and len(re.sub(r"\D", "", s)) == 11:
+        s = "0" + re.sub(r"\D", "", s)[1:]
 
     if re.search(r"\d{4}[-/]\d{2}[-/]\d{2}", s) or re.search(r"\d+\.\d+\.\d+\.\d+", s):
         return None
@@ -541,7 +653,7 @@ def normalize_phone(raw: Any, default_country: str = "TR") -> Optional[Dict[str,
         except Exception:
             logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
 
-    if s.startswith("+") and 8 <= len(digits) <= 15:
+    if s.startswith("+") and not digits.startswith("0") and 8 <= len(digits) <= 15:
         e164 = "+" + digits
         is_tr_mob = e164.startswith("+905") and len(digits) == 12
         is_intl_mob = is_tr_mob or e164.startswith(("+4915", "+4916", "+4917", "+447", "+336", "+337", "+316", "+9715"))
@@ -783,17 +895,11 @@ def expand_keyword_profile(keyword: str) -> Dict[str, Any]:
     joined_dot = ".".join(tokens)
     if joined_nospace and len(joined_nospace) >= 3:
         synonyms.append(joined_nospace)
-        if joined_nospace not in email_prefixes:
-            email_prefixes.append(joined_nospace)
-        if len(tokens) > 1 and joined_dot not in email_prefixes:
-            email_prefixes.append(joined_dot)
         if joined_dash not in url_slugs:
             url_slugs.append(joined_dash)
         if joined_nospace not in url_slugs:
             url_slugs.append(joined_nospace)
     for tok in tokens:
-        if len(tok) >= 4 and tok not in email_prefixes:
-            email_prefixes.append(tok)
         if len(tok) >= 4 and tok not in url_slugs:
             url_slugs.append(tok)
 
@@ -865,7 +971,7 @@ def resolve_country_scope(scope: str = "hybrid", country: str = "Türkiye", city
             "is_tr": spec["iso"] == "TR",
             "is_world": spec["iso"] != "TR",
         }
-    return {"scope": "country", "country": c_clean or "Global", "iso": "US", "dial": "", "cc_tld": "com", "ddg_region": "wt-wt", "city": city_clean, "is_tr": False, "is_world": True}
+    return {"scope": "country", "country": c_clean or "Global", "iso": "", "dial": "", "cc_tld": "", "ddg_region": "wt-wt", "city": city_clean, "is_tr": False, "is_world": True}
 
 
 # ---------------------------------------------------------------------------
@@ -1164,7 +1270,8 @@ def generate_email_permutations(
         if len(candidates) >= 10:
             break
 
-    for pref in (profile.get("email_prefixes") or [])[:6]:
+    dept_prefs = (profile.get("email_prefixes") or [])[:6] or ["info", "iletisim", "satis"]
+    for pref in dept_prefs:
         p_clean = re.sub(r"[^a-z0-9._\-]", "", pref.lower())
         if len(p_clean) >= 2:
             _push(p_clean, f"dept:{p_clean}")
@@ -1359,11 +1466,11 @@ async def permute_and_verify_missing_contacts(
         if st == "undeliverable":
             continue
         if st in ("deliverable", "resolved_verified"):
-            existing_emails.append(em)
+            if em not in existing_emails:
+                existing_emails.append(em)
             perm_results.append({**c, "smtp_status": st, "confidence": conf, "engine": eng})
             verified_added += 1
-        elif st in ("catch_all", "mx_valid") and verified_added == 0 and len(perm_results) < 2:
-            existing_emails.append(em)
+        elif c.get("pattern") == "observed" and st in ("catch_all", "mx_valid") and len(perm_results) < 2:
             perm_results.append({**c, "smtp_status": "catch_all" if st == "catch_all" else "pattern_mx_active", "confidence": conf, "engine": eng})
 
     if perm_results:
@@ -1579,14 +1686,27 @@ def _sqlite_row_to_lead(
     phones = [np_obj for ph in raw_phones if (np_obj := normalize_phone(ph, default_country=def_iso))]
     ws = str(row["website"] or "").strip()
     dom = (urlsplit(ws).hostname or "").lower().lstrip("www.")
+    raw_country_out = reg.split(",")[-1].strip() if "," in reg else reg
+    city_out = str(row["province"] or "").strip()
+    dist_out = str(row["district"] or "").strip()
+    addr_out = str(row["address"] or "").strip()
+    country_out = normalize_lead_country(
+        raw_country_out,
+        domain=dom,
+        phones=phones,
+        city=city_out,
+        district=dist_out,
+        address=addr_out,
+        scope_country=scope_info["country"],
+    )
     return {
         "company_name": str(row["name"] or "").strip(),
         "website": ws,
         "domain": dom,
-        "country": reg.split(",")[-1].strip() if "," in reg else (reg or scope_info["country"]),
-        "city": str(row["province"] or "").strip(),
-        "district": str(row["district"] or "").strip(),
-        "address": str(row["address"] or "").strip(),
+        "country": country_out,
+        "city": city_out,
+        "district": dist_out,
+        "address": addr_out,
         "category": str(row["category"] or "").strip(),
         "emails": emails,
         "phones": phones,
@@ -1634,7 +1754,10 @@ def build_osint_dorks(profile: Dict[str, Any], scope_info: Dict[str, Any], inclu
         tld_hint = ""
         c_spec = COUNTRY_SPECS.get(fold_text(scope_info["country"]))
         if c_spec and c_spec["tld"] and scope_info["scope"] == "country":
-            tld_hint = f'site:{c_spec["tld"].lstrip(".")} '
+            tld_clean = c_spec["tld"].lstrip(".").lower()
+            # Never emit site:com / site:net / site:org — generic gTLDs leak Turkish .com sites into US searches!
+            if tld_clean not in _GENERIC_GTLDS:
+                tld_hint = f"site:{tld_clean} "
         reg = scope_info.get("ddg_region", "wt-wt")
         if not profile.get("matched_profiles"):
             queries.append(("web", f"{tld_hint}{en_primary}{c_hint}{city_part} contact phone email", reg))
@@ -1774,7 +1897,8 @@ def search_github_osint(profile: Dict[str, Any], scope_info: Dict[str, Any], lim
                     blog = "https://" + blog
                 bio = str(odata.get("bio") or "").strip()
                 emails = [em] if em else extract_emails_from_text(bio)
-                phones, _ = extract_phones_from_html_and_text("", bio, [], [], default_country="TR" if scope_info["is_tr"] else "US")
+                def_gh_iso = "TR" if scope_info["is_tr"] else (scope_info["iso"] if scope_info["iso"] not in ("WORLD", "") else "TR")
+                phones, _ = extract_phones_from_html_and_text("", bio, [], [], default_country=def_gh_iso)
                 if not emails and not phones:
                     continue
                 dom = (urlsplit(blog).hostname or f"github.com/{login}").lstrip("www.")
@@ -1905,11 +2029,13 @@ def extract_contacts_from_pdf_bytes(
     dms = extract_decision_makers_tier0(full_text, profile=profile, source_label=f"PDF ({engine_used})")
     ids = extract_corporate_tax_and_kep(full_text)
     first_line = next((ln.strip() for ln in full_text.splitlines() if len(ln.strip()) >= 4), "")
+    pdf_is_tr = _has_strong_tr_signal(host, "", full_text, phones=phones)
+    pdf_country = "Türkiye" if (pdf_is_tr or default_country == "TR") else (next((sp["name"] for sp in COUNTRY_SPECS.values() if sp["iso"] == default_country), default_country) or "—")
     return {
         "company_name": (first_line[:100] if first_line else host) or "PDF Katalog",
         "website": source_url,
         "domain": host,
-        "country": "Türkiye" if (host.endswith(".tr") or default_country == "TR") else default_country,
+        "country": pdf_country,
         "city": "",
         "district": "",
         "address": "",
@@ -1976,6 +2102,74 @@ def _rank_subpages(base_url: str, links: Sequence[Tuple[str, str]], profile: Dic
     return out[:3]
 
 
+_GENERIC_PAGE_TITLE_TOKENS = (
+    "iletisim", "contact", "yol tarifi", "bize ulasin", "ana sayfa", "anasayfa",
+    "hakkimizda", "about us", "kunye", "privacy", "kullanim kosullari",
+)
+
+
+def _infer_country_from_signals(host: str, html_text: str, visible_text: str, default_iso: str) -> str:
+    """Infer true ISO country giving .tr, +90, geo.region=TR, addressCountry=TR and Turkish signals strict priority over en_US / .com / Cloudflare proxy IP."""
+    for tld_sfx, iso_code in (
+        (".tr", "TR"), (".de", "DE"), (".uk", "GB"), (".fr", "FR"),
+        (".nl", "NL"), (".ae", "AE"), (".it", "IT"), (".es", "ES"),
+        (".us", "US"),
+    ):
+        if host.endswith(tld_sfx):
+            return iso_code
+    if host.endswith((".edu", ".gov")):
+        return "US"
+    # Scan full document (head + JSON-LD + footer), never truncating TR address/meta or falling for /en/ og:locale=en_US
+    if _has_strong_tr_signal(host, html_text, visible_text):
+        return "TR"
+    low_html = html_text.lower()
+    if (
+        re.search(r'"addresscountry"\s*:\s*"(?:us|usa|united states)"', low_html)
+        or (re.search(r'<html[^>]+lang=["\']?en-us\b', low_html) and re.search(r"\b[A-Z]{2}\s+\d{5}(?:-\d{4})?\b", visible_text))
+    ):
+        return "US"
+    return "TR" if default_iso in ("WORLD", "") else default_iso
+
+
+def _extract_brand_company_name(raw_html: str, page_title: str, jsonld_blobs: Sequence[str], host: str) -> str:
+    """Prefer og:site_name / JSON-LD org name / brand title segment over generic '/iletisim' page titles."""
+    og_m = re.search(r'property=["\']og:site_name["\'][^>]+content=["\']([^"\']{2,100})["\']', raw_html[:25000], re.I) or re.search(
+        r'content=["\']([^"\']{2,100})["\'][^>]+property=["\']og:site_name["\']', raw_html[:25000], re.I
+    )
+    og_name = _html.unescape(og_m.group(1)).strip() if og_m else ""
+    if og_name and not any(tok in fold_text(og_name) for tok in _GENERIC_PAGE_TITLE_TOKENS):
+        return og_name[:140]
+
+    for blob in jsonld_blobs[:5]:
+        try:
+            obj = json.loads(blob)
+            cand_list = obj if isinstance(obj, list) else (obj.get("@graph") or [obj] if isinstance(obj, dict) else [])
+            for item in cand_list:
+                if not isinstance(item, dict):
+                    continue
+                t = str(item.get("@type") or "").lower()
+                nm = str(item.get("name") or "").strip()
+                if nm and any(k in t for k in ("organization", "localbusiness", "corporation", "store", "homeandconstructionbusiness", "website")):
+                    if not any(tok in fold_text(nm) for tok in _GENERIC_PAGE_TITLE_TOKENS):
+                        return nm[:140]
+        except Exception:
+            continue
+
+    if page_title:
+        segs = [s.strip() for s in re.split(r"\s*[|–—]\s*|\s+-\s+", page_title) if s.strip()]
+        host_stem = host.split(".")[0].replace("-", "").lower()
+        non_generic = [s for s in segs if not any(tok in fold_text(s) for tok in _GENERIC_PAGE_TITLE_TOKENS)]
+        for s in non_generic:
+            if host_stem and len(host_stem) >= 4 and fold_text(s).replace(" ", "") in host_stem or host_stem in fold_text(s).replace(" ", ""):
+                return s[:140]
+        if non_generic:
+            return non_generic[0][:140]
+        if segs:
+            return segs[-1][:140]
+    return _tr_title(host.split(".")[0])
+
+
+    # End helpers
 async def crawl_site_for_contacts(
     url: str,
     profile: Dict[str, Any],
@@ -2074,13 +2268,11 @@ async def crawl_site_for_contacts(
         if ce and ce not in emails:
             emails.append(ce)
 
-    eff_country = default_country
-    for tld_sfx, iso_code in ((".tr", "TR"), (".de", "DE"), (".uk", "GB"), (".fr", "FR"), (".nl", "NL"), (".ae", "AE"), (".it", "IT"), (".es", "ES")):
-        if host.endswith(tld_sfx):
-            eff_country = iso_code
-            break
+    eff_country = _infer_country_from_signals(host, combined_html, combined_text, default_country)
 
     phones, wa_urls = extract_phones_from_html_and_text(combined_html, combined_text, all_tel, all_wa, default_country=eff_country)
+    if eff_country != "TR" and phones and any((p.get("e164") or "").startswith("+90") for p in phones) and not any((p.get("e164") or "").startswith("+1") for p in phones):
+        eff_country = "TR"
     dms = extract_decision_makers_tier0(
         combined_html + "\n" + combined_text, jsonld_blobs=all_jsonld, profile=profile, source_label="Kurumsal Site NER", use_transformer=False
     )
@@ -2109,7 +2301,7 @@ async def crawl_site_for_contacts(
             _ent.record_dlq_entry("CRAWL-ZERO-CONTACT", host, f"HTTP {status}: 0 contacts after Crawl4AI/Sitemap", payload={"url": url})
         return None
 
-    company = title.split("|")[0].split("–")[0].split(" - ")[0].strip() if title else host.split(".")[0].title()
+    company = _extract_brand_company_name(combined_html, title, all_jsonld, host)
     c_name_out = "Türkiye" if eff_country == "TR" else next((sp["name"] for sp in COUNTRY_SPECS.values() if sp["iso"] == eff_country), eff_country)
 
     return {

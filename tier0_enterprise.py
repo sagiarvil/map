@@ -1637,11 +1637,11 @@ def persist_flywheel_records(
                         search_text = _fold(f"{name} {keyword} {rec.get('category', '')} {region} {ws} {em_tokens} {dms_txt}")
 
                         existing = con.execute(
-                            "SELECT place_id, emails, phones FROM place_meta WHERE place_id=? OR (place_id IN (SELECT id FROM places WHERE website=? AND website!=''))",
+                            "SELECT p.id, p.name, p.region, m.emails, m.phones FROM places p JOIN place_meta m ON m.place_id = p.id WHERE p.id=? OR (p.website=? AND p.website!='')",
                             (pid, ws),
                         ).fetchone()
                         if existing:
-                            ex_id, ex_em_raw, ex_ph_raw = existing[0], existing[1], existing[2]
+                            ex_id, ex_name, ex_region, ex_em_raw, ex_ph_raw = existing
                             try:
                                 ex_em = json.loads(ex_em_raw or "[]")
                             except Exception:
@@ -1652,10 +1652,13 @@ def persist_flywheel_records(
                                 ex_ph = []
                             merged_em = list(dict.fromkeys([*ex_em, *ems]))
                             merged_ph = list(dict.fromkeys([*ex_ph, *phs]))
-                            con.execute("UPDATE places SET search_text=?, imported=? WHERE id=?", (search_text, now_iso, ex_id))
+                            new_region = region[:120] if (region and (not ex_region or ex_region.strip() in ("ABD", "US", "Global") or (city and city not in ex_region))) else ex_region
+                            bad_ex_name = any(tok in _fold(ex_name) for tok in ("iletisim", "yol tarifi", "ana sayfa", "contact", "sayfa"))
+                            new_name = name if (bad_ex_name and not any(tok in _fold(name) for tok in ("iletisim", "yol tarifi", "ana sayfa", "contact"))) else ex_name
+                            con.execute("UPDATE places SET name=?, region=?, search_text=?, imported=? WHERE id=?", (new_name, new_region, search_text, now_iso, ex_id))
                             con.execute(
-                                "UPDATE place_meta SET emails=?, phones=? WHERE place_id=?",
-                                (json.dumps(merged_em, ensure_ascii=False), json.dumps(merged_ph, ensure_ascii=False), ex_id),
+                                "UPDATE place_meta SET province=CASE WHEN ?!='' THEN ? ELSE province END, emails=?, phones=? WHERE place_id=?",
+                                (city[:80], city[:80], json.dumps(merged_em, ensure_ascii=False), json.dumps(merged_ph, ensure_ascii=False), ex_id),
                             )
                         else:
                             con.execute(

@@ -1958,10 +1958,21 @@ def extract_corporate_html_intelligence(html: str, url: str = "https://example.c
 
     tld = domain.rsplit(".", 1)[-1].lower() if "." in domain else "tr"
     tld_iso = {
-        "de": "DE", "nl": "NL", "uk": "GB", "fr": "FR", "it": "IT", "es": "ES",
+        "tr": "TR", "de": "DE", "nl": "NL", "uk": "GB", "fr": "FR", "it": "IT", "es": "ES",
         "ae": "AE", "az": "AZ", "ru": "RU", "pl": "PL", "ch": "CH", "at": "AT",
         "be": "BE", "se": "SE", "sa": "SA", "qa": "QA", "us": "US", "ca": "CA",
     }.get(tld, "TR")
+    # Generic gTLDs (.com/.net/.org) behind Cloudflare must obey explicit TR signals over assumptions.
+    if tld not in ("de", "nl", "uk", "fr", "it", "es", "ae", "az", "ru", "pl", "ch", "at", "be", "se", "sa", "qa", "us", "ca"):
+        _low_h = html.lower()
+        if (
+            "+90" in html
+            or "wa.me/90" in _low_h
+            or re.search(r'name=["\']geo\.region["\'][^>]+content=["\']tr-', _low_h)
+            or re.search(r'"addresscountry"\s*:\s*"(?:tr|tur|türkiye|turkey)"', _low_h)
+            or re.search(r'property=["\']og:locale(?::alternate)?["\'][^>]+content=["\']tr_tr["\']', _low_h)
+        ):
+            tld_iso = "TR"
 
     phone_objects: list[Dict[str, Any]] = []
     clean_phones: list[str] = []
