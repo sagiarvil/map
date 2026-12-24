@@ -604,8 +604,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header(k, v)
         for k, v in (extra or {}).items():
             self.send_header(k, v)
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            return
 
     def out(self, value: Any, code: int = 200) -> None:
         raw = _orjson.dumps(value) if _orjson is not None else json.dumps(value, ensure_ascii=False).encode()
@@ -980,6 +983,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_data(gz_path.read_bytes(), 'application/gzip')
                     return
             self.out({'error': 'Bulunamadı'}, 404)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            return
         except (ValueError, KeyError):
             self.out({'error': 'Geçersiz parametre'}, 400)
         except Exception as e:
@@ -1477,6 +1482,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.out({'file': str(dest)})
                 return
             self.out({'error': 'Bulunamadı'}, 404)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            return
         except (ValueError, KeyError, TypeError, ScanError) as e:
             self.out({'error': str(e)}, 400)
         except Exception as e:

@@ -264,6 +264,115 @@ class MarketplaceHarvesterTests(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
 
+    def test_camelcase_splitting_subdomain_blacklist_and_reacher_role_smtp(self) -> None:
+        import asyncio
+
+        spaced1, toks1 = marketplace_engine.split_merchant_brand_words("BayNuvolaMutfak", keyword="mutfak")
+        self.assertEqual(toks1, ["bay", "nuvola", "mutfak"])
+        self.assertIn("Nuvola", spaced1)
+
+        _sp2, toks2 = marketplace_engine.split_merchant_brand_words("hanendemutfak", keyword="mutfak")
+        self.assertEqual(toks2, ["hanende", "mutfak"])
+
+        _sp3, toks3 = marketplace_engine.split_merchant_brand_words("DiscountCabinetCenter", keyword="cabinet")
+        self.assertEqual(toks3, ["discount", "cabinet", "center"])
+
+        # Subdomain blacklist must reject tr.pinterest.com and www.careerjet.com.tr
+        self.assertTrue(keyword_harvester._is_skipped_crawl_host("tr.pinterest.com"))
+        self.assertTrue(keyword_harvester._is_skipped_crawl_host("www.careerjet.com.tr"))
+        self.assertTrue(keyword_harvester._is_skipped_crawl_host("nomad.sahibinden.com"))
+        self.assertFalse(keyword_harvester._is_skipped_crawl_host("atasoygroup.com.tr"))
+
+        # Reacher B2B role-account deliverable vs SMTP-rejected risky payload accuracy
+        class _FakeResp:
+            def __init__(self, status_code: int, payload: object) -> None:
+                self.status_code = status_code
+                self._payload = payload
+
+            def json(self) -> object:
+                return self._payload
+
+        class _FakeAsyncClient:
+            def __init__(self, payload: object) -> None:
+                self._payload = payload
+
+            async def __aenter__(self) -> "_FakeAsyncClient":
+                return self
+
+            async def __aexit__(self, *_: object) -> None:
+                return None
+
+            async def post(self, *_: object, **__: object) -> _FakeResp:
+                return _FakeResp(200, self._payload)
+
+        role_ok_payload = [{
+            "is_reachable": "risky",
+            "misc": {"is_role_account": True},
+            "mx": {"accepts_mail": True},
+            "smtp": {"can_connect_smtp": True, "is_catch_all": False, "is_deliverable": True},
+        }]
+        with patch("keyword_harvester.httpx.AsyncClient", side_effect=lambda **_: _FakeAsyncClient(role_ok_payload)):
+            st_ok, conf_ok, _m = asyncio.run(
+                keyword_harvester.verify_email_via_sidecars_or_smtp(
+                    "satinalma@firma.example.com.tr", sidecar_url="", reacher_url="http://127.0.0.1:18080", mx_host="mx.example"
+                )
+            )
+        self.assertEqual(st_ok, "deliverable")
+        self.assertGreaterEqual(conf_ok, 0.95)
+
+        role_bad_payload = [{
+            "is_reachable": "risky",
+            "misc": {"is_role_account": True},
+            "mx": {"accepts_mail": True},
+            "smtp": {"can_connect_smtp": True, "is_catch_all": False, "is_deliverable": False},
+        }]
+        with patch("keyword_harvester.httpx.AsyncClient", side_effect=lambda **_: _FakeAsyncClient(role_bad_payload)):
+            st_bad, conf_bad, _m2 = asyncio.run(
+                keyword_harvester.verify_email_via_sidecars_or_smtp(
+                    "info@firma.example.com.tr", sidecar_url="", reacher_url="http://127.0.0.1:18080", mx_host="mx.example"
+                )
+            )
+        self.assertEqual(st_bad, "undeliverable")
+        self.assertEqual(conf_bad, 0.0)
+
+    def test_phone_barcode_rejection_b2b_title_cleaning_and_directory_guard(self) -> None:
+        # Invalid Turkish area/operator codes (SKU/barcodes) must be rejected, real ones accepted
+        self.assertIsNone(keyword_harvester.normalize_phone("5617680199", default_country="TR"))
+        self.assertIsNone(keyword_harvester.normalize_phone("03155583051", default_country="TR"))
+        self.assertIsNone(keyword_harvester.normalize_phone("02036077372", default_country="TR"))
+        valid_izmir = keyword_harvester.normalize_phone("0232 441 10 60", default_country="TR")
+        self.assertIsNotNone(valid_izmir)
+        self.assertEqual(valid_izmir["e164"], "+902324411060")
+
+        # Global B2B marketplace titles must extract legal entity or clean URL slug instead of 'Company Overview'
+        self.assertEqual(
+            marketplace_engine.clean_marketplace_seller_name(
+                "Company Overview - Hangzhou Vermon Houzz Furniture Co., Ltd.",
+                "https://vermonhouzz.en.alibaba.com/company_profile.html",
+            ),
+            "Hangzhou Vermon Houzz Furniture Co., Ltd.",
+        )
+        self.assertEqual(
+            marketplace_engine.clean_marketplace_seller_name(
+                "Kitchen Cabinet - Foshan Kino Kitchen & Bath Technology Co., Ltd.",
+                "https://kinokitchen.en.alibaba.com/company_profile.html",
+            ),
+            "Foshan Kino Kitchen & Bath Technology Co., Ltd.",
+        )
+        self.assertEqual(
+            marketplace_engine.clean_marketplace_seller_name(
+                "Kitchen Cabinet - Wooden Kitchen Cabinets Manufacturer from Ahmedabad",
+                "https://www.indiamart.com/patelwoodcraft/",
+            ),
+            "Patelwoodcraft",
+        )
+
+        # Business directories must never be accepted as a seller's official domain
+        self.assertTrue(keyword_harvester._is_directory_aggregator_host("yerel.infobel.com.tr"))
+        self.assertTrue(keyword_harvester._is_directory_aggregator_host("find.com.tr"))
+        self.assertTrue(keyword_harvester._is_directory_aggregator_host("www.bizapedia.com"))
+        self.assertFalse(keyword_harvester._is_directory_aggregator_host("hanendemutfak.com"))
+
 
 if __name__ == "__main__":
     unittest.main()

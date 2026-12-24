@@ -111,7 +111,7 @@ except ImportError:
 try:
     from postal.expand import expand_address  # type: ignore  # https://github.com/openvenues/libpostal
     from postal.parser import parse_address  # type: ignore
-except ImportError:
+except Exception:
     expand_address = None  # type: ignore
     parse_address = None  # type: ignore
 
@@ -180,11 +180,19 @@ def resolve_external_binary(name: str) -> str:
 
 def _find_cached_hf_snapshot(repo_slug: str) -> str:
     """Return local cached HuggingFace snapshot directory if model.safetensors exists offline."""
-    hub_dir = pathlib.Path.home() / ".cache" / "huggingface" / "hub" / f"models--{repo_slug.replace('/', '--')}" / "snapshots"
-    for snap in sorted(glob.glob(str(hub_dir / "*")), reverse=True):
-        snap_path = pathlib.Path(snap)
-        if (snap_path / "model.safetensors").is_file() and (snap_path / "tokenizer.json").is_file():
-            return str(snap_path)
+    candidate_hubs: List[pathlib.Path] = []
+    if os.environ.get("HF_HUB_CACHE"):
+        candidate_hubs.append(pathlib.Path(os.environ["HF_HUB_CACHE"]))
+    if os.environ.get("HF_HOME"):
+        candidate_hubs.append(pathlib.Path(os.environ["HF_HOME"]) / "hub")
+    candidate_hubs.append(pathlib.Path.home() / ".cache" / "huggingface" / "hub")
+    slug_dir = f"models--{repo_slug.replace('/', '--')}"
+    for base_hub in candidate_hubs:
+        hub_dir = base_hub / slug_dir / "snapshots"
+        for snap in sorted(glob.glob(str(hub_dir / "*")), reverse=True):
+            snap_path = pathlib.Path(snap)
+            if (snap_path / "model.safetensors").is_file() and (snap_path / "tokenizer.json").is_file():
+                return str(snap_path)
     return ""
 
 

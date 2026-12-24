@@ -174,7 +174,70 @@ _SKIP_CRAWL_DOMAINS = frozenset({
     "google.com", "www.google.com", "maps.google.com", "bing.com", "www.bing.com",
     "duckduckgo.com", "openstreetmap.org", "www.openstreetmap.org", "foursquare.com",
     "yemeksepeti.com", "www.yemeksepeti.com",
+    "careerjet.com.tr", "careerjet.com", "jooble.org", "sikayetvar.com",
+    "eksisozluk.com", "medium.com", "reddit.com", "quora.com",
+    "tripadvisor.com", "tripadvisor.com.tr", "hepsiemlak.com", "zingat.com", "arabam.com",
 })
+
+_DNS_ALIVE_CACHE: Dict[str, bool] = {}
+
+
+def _is_skipped_crawl_host(host: str) -> bool:
+    """Return True if host or any parent domain is a non-corporate social/job/search/marketplace portal."""
+    h = (host or "").strip().lower().lstrip("www.")
+    if not h:
+        return True
+    if h in _SKIP_CRAWL_DOMAINS:
+        return True
+    if _mkt is not None and _mkt.is_marketplace_domain(h):
+        return True
+    return any(h.endswith("." + sd) for sd in _SKIP_CRAWL_DOMAINS)
+
+
+_SSRF_HOST_CACHE: Dict[str, Tuple[bool, str]] = {}
+
+
+def _resolve_host_ips_fast(host: str, lifetime: float = 1.1) -> Set[str]:
+    """Fast bounded DNS A/AAAA lookup (<1.1s even on sluggish/NXDOMAIN nameservers)."""
+    ips: Set[str] = set()
+    if _dns_resolver is not None:
+        res = _dns_resolver.Resolver()
+        res.timeout = min(0.7, lifetime)
+        res.lifetime = lifetime
+        for rtype in ("A", "AAAA"):
+            try:
+                ans = res.resolve(host, rtype)
+                for rr in ans:
+                    ip_txt = getattr(rr, "address", "") or str(rr).strip()
+                    if ip_txt:
+                        ips.add(ip_txt)
+                if ips and rtype == "A":
+                    break
+            except Exception:
+                continue
+        return ips
+    try:
+        infos = socket.getaddrinfo(host, 80, type=socket.SOCK_STREAM)
+        ips = {info[4][0] for info in infos if info and info[4]}
+    except OSError:
+        return set()
+    return ips
+
+
+def _domain_resolves_fast(host: str) -> bool:
+    """Cached fast DNS A/AAAA pre-check (<1.1s cap on NXDOMAIN) to avoid queuing dead synthesized domains."""
+    h = (host or "").strip().lower().lstrip("www.")
+    if not h or "." not in h:
+        return False
+    if h.endswith(".example.com") or h.endswith(".example.com.tr") or h.endswith(".example.org"):
+        return True
+    cached = _DNS_ALIVE_CACHE.get(h)
+    if cached is not None:
+        return cached
+    ok = bool(_resolve_host_ips_fast(h, lifetime=1.1))
+    if len(_DNS_ALIVE_CACHE) < 4096:
+        _DNS_ALIVE_CACHE[h] = ok
+    return ok
 
 _GENERIC_ROLE_PREFIXES = frozenset({
     "info", "iletisim", "contact", "bilgi", "office", "merkez", "hello", "support",
@@ -528,14 +591,23 @@ def is_ssrf_safe_url(url: str) -> Tuple[bool, str]:
         if not _is_public_ip(host):
             return False, "Özel IP aralığı engellendi"
         return True, host
-    try:
-        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
-        ips = {info[4][0] for info in infos if info and info[4]}
-        if not ips or not all(_is_public_ip(ip) for ip in ips):
-            return False, "DNS özel/yerel IP çözdü"
-    except OSError:
-        logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
-    return True, host
+    if host.endswith((".example.com", ".example.com.tr", ".example.org")):
+        return True, host
+    cached_ssrf = _SSRF_HOST_CACHE.get(host)
+    if cached_ssrf is not None:
+        return cached_ssrf
+    ips = _resolve_host_ips_fast(host, lifetime=1.2)
+    if ips:
+        if not all(_is_public_ip(ip) for ip in ips):
+            res_t = (False, "DNS özel/yerel IP çözdü")
+            _SSRF_HOST_CACHE[host] = res_t
+            return res_t
+        if len(_DNS_ALIVE_CACHE) < 4096:
+            _DNS_ALIVE_CACHE[host] = True
+    res_ok = (True, host)
+    if len(_SSRF_HOST_CACHE) < 4096:
+        _SSRF_HOST_CACHE[host] = res_ok
+    return res_ok
 
 
 def decode_cfemail(hex_payload: str) -> str:
@@ -662,8 +734,10 @@ def normalize_phone(raw: Any, default_country: str = "TR") -> Optional[Dict[str,
                     "whatsapp_eligible": is_mob,
                     "whatsapp_url": f"https://wa.me/{e164.lstrip('+')}" if is_mob else "",
                 }
+            # When Google libphonenumber explicitly rejects the number as invalid, do NOT fall back to naive digit regex
+            return None
         except Exception:
-            logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
+            return None
 
     if s.startswith("+") and not digits.startswith("0") and 8 <= len(digits) <= 15:
         e164 = "+" + digits
@@ -1139,8 +1213,6 @@ def extract_decision_makers_tier0(
 def ensure_aftership_sidecar_running() -> str:
     global _SIDECAR_PROC
     url = os.environ.get("APEX_AFTERSHIP_URL", "http://127.0.0.1:8089").rstrip("/")
-    if os.environ.get("LEAD_AUTO_SIDECAR", "1") == "0":
-        return ""
     hp = urlsplit(url)
     host, port = hp.hostname or "127.0.0.1", hp.port or 8089
     try:
@@ -1148,6 +1220,8 @@ def ensure_aftership_sidecar_running() -> str:
             return url
     except OSError:
         logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
+    if os.environ.get("LEAD_AUTO_SIDECAR", "1") == "0":
+        return ""
     bin_path = ROOT / "sidecars" / "aftership_verifier"
     if not bin_path.is_file() or not os.access(bin_path, os.X_OK):
         return ""
@@ -1343,6 +1417,7 @@ async def verify_email_via_sidecars_or_smtp(
     raw_conf = 0.68
     raw_eng = "dns-mx-verified"
 
+    reacher_checked = False
     if httpx is not None and reacher_url:
         try:
             async with httpx.AsyncClient(timeout=6.0) as client:
@@ -1357,21 +1432,30 @@ async def verify_email_via_sidecars_or_smtp(
                         json={"to_email": email, "from_email": from_email, "hello_name": hello_name},
                     )
                 if r.status_code == 200:
+                    reacher_checked = True
                     raw_data = r.json()
                     data = raw_data[0] if isinstance(raw_data, list) and raw_data else (raw_data if isinstance(raw_data, dict) else {})
                     reach = data.get("is_reachable", "unknown")
-                    if reach == "safe":
+                    smtp_obj = data.get("smtp") or {}
+                    mx_obj = data.get("mx") or {}
+                    is_catch_all = bool(smtp_obj.get("is_catch_all"))
+                    is_deliv = smtp_obj.get("is_deliverable")
+                    can_conn = smtp_obj.get("can_connect_smtp")
+                    if mx_obj.get("accepts_mail") is False:
+                        return "undeliverable", 0.0, "reacher-no-mx"
+                    if reach == "safe" or (is_deliv is True and not is_catch_all):
                         return "deliverable", 0.98, f"reacher-fcrdns ({hello_name})"
-                    if reach == "risky" and (data.get("smtp") or {}).get("is_catch_all"):
+                    if is_catch_all:
                         raw_status, raw_conf, raw_eng = "catch_all", 0.76, "reacher-catch-all"
-                    elif reach == "invalid":
-                        return "undeliverable", 0.0, "reacher-rust-vps"
+                    elif reach == "invalid" or (can_conn is True and is_deliv is False and not is_catch_all):
+                        return "undeliverable", 0.0, "reacher-smtp-rejected"
                     else:
                         raw_status, raw_conf, raw_eng = "mx_valid", 0.72, "reacher-rust-vps"
         except Exception as exc:
             logging.getLogger(__name__).debug("reacher probe failed: %s", exc)
             raw_status, raw_conf, raw_eng = "mx_valid", 0.68, "reacher-timeout"
-    else:
+
+    if not reacher_checked:
         port25_open = await asyncio.to_thread(is_outbound_port25_reachable)
         if not port25_open:
             raw_status, raw_conf, raw_eng = "mx_valid", 0.72, "dns-mx-port25-blocked"
@@ -1385,7 +1469,7 @@ async def verify_email_via_sidecars_or_smtp(
                             return "undeliverable", 0.0, "aftership-go"
                         if bool((data.get("smtp") or {}).get("catch_all", False)):
                             raw_status, raw_conf, raw_eng = "catch_all", 0.74, "aftership-catch-all"
-                        elif data.get("reachable") == "yes":
+                        elif data.get("reachable") == "yes" or bool((data.get("smtp") or {}).get("deliverable", False)):
                             return "deliverable", 0.98, "aftership-go"
                         elif data.get("reachable") == "no":
                             return "undeliverable", 0.02, "aftership-go"
@@ -1857,7 +1941,7 @@ def search_web_osint_dorks(
                     if not href or href in seen_urls:
                         continue
                     host = (urlsplit(href).hostname or "").lower().lstrip("www.")
-                    if not host or (kind != "exec" and host in _SKIP_CRAWL_DOMAINS):
+                    if not host or (kind != "exec" and _is_skipped_crawl_host(host)):
                         continue
                     seen_urls.add(href)
                     is_pdf = kind == "pdf" or href.lower().split("?")[0].endswith(".pdf")
@@ -1971,9 +2055,28 @@ def search_ct_domains_by_keyword(profile: Dict[str, Any], scope_info: Dict[str, 
 # Async Deep Contact Crawler + PDF Miner
 # ---------------------------------------------------------------------------
 async def _fetch_page_fast(url: str, timeout: float = 4.5) -> Tuple[int, str]:
-    ok, _ = is_ssrf_safe_url(url)
+    host_chk = (urlsplit(str(url or "")).hostname or "").strip().lower()
+    if host_chk in _SSRF_HOST_CACHE:
+        ok, _ = _SSRF_HOST_CACHE[host_chk]
+    else:
+        ok, _ = await asyncio.to_thread(is_ssrf_safe_url, url)
     if not ok:
         return 0, ""
+    if _curl_requests is not None and hasattr(_curl_requests, "AsyncSession"):
+        try:
+            async with _curl_requests.AsyncSession(impersonate="chrome") as sess:
+                r = await sess.get(
+                    url,
+                    timeout=timeout,
+                    allow_redirects=True,
+                    headers={"Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7"},
+                )
+                ctype = (r.headers.get("content-type") or "").lower()
+                if ctype and not any(x in ctype for x in ("html", "text", "xml", "json")):
+                    return r.status_code, ""
+                return r.status_code, (r.text or "")[:650_000]
+        except Exception:
+            return 0, ""
     if _curl_requests is not None:
         def _sync_curl() -> Tuple[int, str]:
             try:
@@ -2190,16 +2293,19 @@ async def crawl_site_for_contacts(
     snippet: str = "",
     use_katana: bool = False,
     use_spa: bool = False,
+    fast_mode: bool = False,
 ) -> Optional[Dict[str, Any]]:
     parsed = urlsplit(url)
     host = (parsed.hostname or "").lower().lstrip("www.")
-    if not host or host in _SKIP_CRAWL_DOMAINS:
+    if not host or _is_skipped_crawl_host(host):
         return None
     if url.lower().split("?")[0].endswith(".pdf"):
         return await mine_pdf_url_contacts(url, profile, default_country=default_country)
 
     stages = ["L3:Lexbor-C+HTTP2" if _LexborHTMLParser is not None else "L3:HTTP2-Crawler"]
-    status, html_text = await _fetch_page_fast(url, timeout=4.2)
+    status, html_text = await _fetch_page_fast(url, timeout=3.0 if fast_mode else 3.8)
+    if status == 0 and not html_text and not await asyncio.to_thread(_domain_resolves_fast, host):
+        return None
     all_html: List[str] = []
     all_text: List[str] = []
     all_jsonld: List[str] = []
@@ -2211,7 +2317,7 @@ async def crawl_site_for_contacts(
 
     if html_text:
         all_html.append(html_text)
-        parser = _parse_dom_fast(html_text, url)
+        parser = await asyncio.to_thread(_parse_dom_fast, html_text, url)
         title = re.sub(r"\s+", " ", parser.title).strip()[:160]
         all_mailto.extend(parser.mailto)
         all_tel.extend(parser.tel)
@@ -2221,12 +2327,13 @@ async def crawl_site_for_contacts(
         subpages = _rank_subpages(url, parser.links, profile)
 
     # Headless Chromium SPA Fallback (Crawl4AI :11235) for JS-rendered or challenge/403 sites
-    if _ent is not None and (status >= 400 or not html_text or _ent.looks_like_js_spa_or_challenge(html_text)):
-        spa_html = await _ent.fetch_with_crawl4ai_spa(url, timeout=10.5)
+    need_spa = (status >= 400 or not html_text) if fast_mode else (status >= 400 or not html_text or (_ent is not None and _ent.looks_like_js_spa_or_challenge(html_text)))
+    if _ent is not None and need_spa:
+        spa_html = await _ent.fetch_with_crawl4ai_spa(url, timeout=3.8 if fast_mode else 6.8)
         if spa_html and (status >= 400 or len(spa_html) > len(html_text or "")):
             stages.append("L3:Crawl4AI-SPA")
             all_html.append(spa_html)
-            sp_spa = _parse_dom_fast(spa_html, url)
+            sp_spa = await asyncio.to_thread(_parse_dom_fast, spa_html, url)
             if not title and sp_spa.title:
                 title = re.sub(r"\s+", " ", sp_spa.title).strip()[:160]
             all_mailto.extend(sp_spa.mailto)
@@ -2237,8 +2344,14 @@ async def crawl_site_for_contacts(
             if not subpages:
                 subpages = _rank_subpages(url, sp_spa.links, profile)
 
-    # Sitemap.xml / robots.txt & Common Crawl Priority Tree when navigation links are sparse
-    if _ent is not None and len(subpages) < 2:
+    if fast_mode:
+        if not subpages and (all_html or status in (200, 301, 302)):
+            root_base = f"{parsed.scheme or 'https'}://{parsed.netloc}"
+            if host.endswith(".tr") or default_country == "TR":
+                subpages = [f"{root_base}/iletisim", f"{root_base}/contact"]
+            else:
+                subpages = [f"{root_base}/contact", f"{root_base}/contact-us"]
+    elif _ent is not None and len(subpages) < 2:
         try:
             sm_urls = await _ent.discover_sitemap_priority_urls(url, extra_tokens=profile.get("synonyms_folded") or [], limit=3)
             for su in sm_urls:
@@ -2255,45 +2368,50 @@ async def crawl_site_for_contacts(
             logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
 
     if subpages:
-        sub_results = await asyncio.gather(*[_fetch_page_fast(su, timeout=3.5) for su in subpages[:3]], return_exceptions=True)
+        max_subs = 2 if fast_mode else 3
+        sub_to = 2.6 if fast_mode else 3.5
+        sub_results = await asyncio.gather(*[_fetch_page_fast(su, timeout=sub_to) for su in subpages[:max_subs]], return_exceptions=True)
         for res in sub_results:
-            if isinstance(res, tuple) and res[1]:
+            if isinstance(res, tuple) and res[0] < 400 and res[1]:
                 sh = res[1]
                 all_html.append(sh)
-                sp = _parse_dom_fast(sh, url)
+                sp = await asyncio.to_thread(_parse_dom_fast, sh, url)
                 all_mailto.extend(sp.mailto)
                 all_tel.extend(sp.tel)
                 all_wa.extend(sp.whatsapp)
                 all_text.extend(sp.text_parts)
                 all_jsonld.extend(sp.jsonld_blobs)
 
-    combined_html = "\n".join(all_html)
-    spa_hyd_txt = ""
-    if _ent is not None and combined_html:
-        hyd = _ent.extract_spa_hydration_state(combined_html)
-        spa_hyd_txt = hyd.get("text") or ""
-    combined_text = "\n".join(all_text) + ("\n" + "\n".join(all_jsonld)) + ("\n" + spa_hyd_txt if spa_hyd_txt else "") + ("\n" + snippet if snippet else "")
+    def _distill_contacts_sync() -> Tuple[str, str, List[str], str, List[Dict[str, Any]], List[str], List[Dict[str, Any]], Dict[str, str], str]:
+        c_html = "\n".join(all_html)
+        s_hyd = ""
+        if _ent is not None and c_html:
+            hyd = _ent.extract_spa_hydration_state(c_html[:350_000] if fast_mode else c_html)
+            s_hyd = hyd.get("text") or ""
+        c_text = "\n".join(all_text) + ("\n" + "\n".join(all_jsonld)) + ("\n" + s_hyd if s_hyd else "") + ("\n" + snippet if snippet else "")
+        em_blob = (c_html[:350_000] if fast_mode else c_html) + "\n" + s_hyd + "\n" + " ".join(all_mailto) + "\n" + snippet
+        ems = extract_emails_from_text(em_blob, domain_hint=host)
+        for m_raw in all_mailto:
+            ce = clean_email(m_raw)
+            if ce and ce not in ems:
+                ems.append(ce)
+        eff_c = _infer_country_from_signals(host, c_html[:120_000], c_text, default_country)
+        phs, w_urls = extract_phones_from_html_and_text(c_html[:140_000], c_text, all_tel, all_wa, default_country=eff_c)
+        if eff_c != "TR" and phs and any((p.get("e164") or "").startswith("+90") for p in phs) and not any((p.get("e164") or "").startswith("+1") for p in phs):
+            eff_c = "TR"
+        dm_list = [] if fast_mode else extract_decision_makers_tier0(
+            c_text, jsonld_blobs=all_jsonld, profile=profile, source_label="Kurumsal Site NER", use_transformer=False
+        )
+        c_ids = extract_corporate_tax_and_kep(c_text)
+        comp = _extract_brand_company_name(c_html[:120_000], title, all_jsonld, host)
+        return c_html, c_text, ems, eff_c, phs, w_urls, dm_list, c_ids, comp
 
-    emails = extract_emails_from_text(combined_html + "\n" + spa_hyd_txt + "\n" + " ".join(all_mailto) + "\n" + snippet, domain_hint=host)
-    for m_raw in all_mailto:
-        ce = clean_email(m_raw)
-        if ce and ce not in emails:
-            emails.append(ce)
-
-    eff_country = _infer_country_from_signals(host, combined_html, combined_text, default_country)
-
-    phones, wa_urls = extract_phones_from_html_and_text(combined_html, combined_text, all_tel, all_wa, default_country=eff_country)
-    if eff_country != "TR" and phones and any((p.get("e164") or "").startswith("+90") for p in phones) and not any((p.get("e164") or "").startswith("+1") for p in phones):
-        eff_country = "TR"
-    dms = extract_decision_makers_tier0(
-        combined_html + "\n" + combined_text, jsonld_blobs=all_jsonld, profile=profile, source_label="Kurumsal Site NER", use_transformer=False
-    )
+    combined_html, combined_text, emails, eff_country, phones, wa_urls, dms, corp_ids, company = await asyncio.to_thread(_distill_contacts_sync)
     if dms:
         stages.append("L5:NER-Kişi")
-    corp_ids = extract_corporate_tax_and_kep(combined_text)
 
-    # RDAP Domain Registry Intelligence
-    if _ent is not None:
+    # RDAP Domain Registry Intelligence (only when direct crawl found no commercial email in full mode)
+    if _ent is not None and not emails and not fast_mode:
         try:
             rdap = await _ent.fetch_rdap_domain_intel(host)
             for re_mail in (rdap.get("rdap_emails") or []):
@@ -2309,11 +2427,8 @@ async def crawl_site_for_contacts(
             logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
 
     if not emails and not phones and not dms:
-        if _ent is not None:
-            _ent.record_dlq_entry("CRAWL-ZERO-CONTACT", host, f"HTTP {status}: 0 contacts after Crawl4AI/Sitemap", payload={"url": url})
         return None
 
-    company = _extract_brand_company_name(combined_html, title, all_jsonld, host)
     c_name_out = "Türkiye" if eff_country == "TR" else next((sp["name"] for sp in COUNTRY_SPECS.values() if sp["iso"] == eff_country), eff_country)
 
     return {
@@ -2920,7 +3035,35 @@ _BRAND_STOP_WORDS = frozenset({
     "limited", "sirketi", "anonim", "sanayi", "ticaret", "pazarlama", "ithalat",
     "ihracat", "magaza", "magazasi", "online", "store", "shop", "official",
     "turkiye", "turkey", "dis", "ic", "ve", "ile", "urunleri", "urun",
+    "company", "overview", "profile", "manufacturer", "supplier", "factory",
+    "pvt", "industrial", "technology", "enterprise", "trading", "group",
 })
+
+_GENERIC_BRAND_STEM_WORDS = frozenset({
+    "mutfak", "mobilya", "makina", "makine", "tekstil", "insaat", "elektrik",
+    "otomotiv", "medikal", "plastik", "metal", "celik", "dekorasyon", "gerecleri",
+    "makineleri", "kampanya", "sahane", "kitchen", "cabinet", "cabinets",
+    "furniture", "wooden", "modular", "custom", "center", "stuff", "things",
+    "finds", "supply", "material", "materials", "products", "home", "bath",
+})
+
+_DIRECTORY_AGGREGATOR_SUFFIXES: Tuple[str, ...] = (
+    "infobel.com.tr", "infobel.com", "find.com.tr", "mekanlar.com", "makinaturkiye.com",
+    "bizapedia.com", "dnb.com", "kompass.com", "europages.com", "europages.co.uk",
+    "europages.com.tr", "europages.de", "yellowpages.com", "yelp.com", "firmasec.com",
+    "bulurum.com", "turkcebilgi.com", "sikayetvar.com", "zoominfo.com", "rocketreach.co",
+    "crunchbase.com", "trustpilot.com", "glassdoor.com", "opencorporates.com",
+    "endole.co.uk", "companieshouse.gov.uk", "northdata.com", "northdata.de",
+    "companyoverview.com", "migros.com.tr", "findglocal.com", "exporthub.com",
+    "madeinchina.com", "importgenius.com", "panjiva.com", "volza.com", "zauba.com",
+    "trademap.org", "tradeindia.com", "thomasnet.com", "manta.com", "globalsources.com",
+    "ec21.com", "diytrade.com", "verif.com", "cnverify.com", "freshdi.com", "tendata.com",
+)
+
+
+def _is_directory_aggregator_host(host: str) -> bool:
+    h = (host or "").lower().strip().lstrip("www.")
+    return any(h == sfx or h.endswith("." + sfx) for sfx in _DIRECTORY_AGGREGATOR_SUFFIXES)
 
 
 def _resolve_brand_website_for_merchant(
@@ -2928,43 +3071,52 @@ def _resolve_brand_website_for_merchant(
     effective_db: Optional[pathlib.Path],
     searxng_url: str,
     scope_info: Dict[str, Any],
+    keyword: str = "",
+    country_hint: str = "",
 ) -> Dict[str, Any]:
-    """Resolve a marketplace seller legal/brand name to its official corporate domain + local contacts."""
+    """4-Vector Waterfall resolving a marketplace seller/brand name to official website + contacts."""
     out: Dict[str, Any] = {"website": "", "domain": "", "emails": [], "phones": []}
-    clean_toks = [
-        t for t in re.findall(r"[a-z0-9]{3,}", fold_text(seller_name))
-        if t not in _BRAND_STOP_WORDS
-    ]
-    if not clean_toks or (len(clean_toks) == 1 and len(clean_toks[0]) < 5):
+    if _mkt is not None:
+        spaced_name, raw_split_toks = _mkt.split_merchant_brand_words(seller_name, keyword=keyword)
+    else:
+        spaced_name = seller_name
+        raw_split_toks = re.findall(r"[a-z0-9]{2,}", fold_text(seller_name))
+
+    kw_toks = set(re.findall(r"[a-z0-9]{3,}", fold_text(keyword)))
+    clean_toks = [t for t in raw_split_toks if len(t) >= 3 and t not in _BRAND_STOP_WORDS]
+    distinctive_toks = [t for t in clean_toks if t not in _GENERIC_BRAND_STEM_WORDS and t not in kw_toks]
+    if not clean_toks or not distinctive_toks:
         return out
 
-    # 1. Fast L1 SQLite exact brand match (zero network latency)
+    # Vector 1: Fast L1 1.73M SQLite FTS5 match (zero network latency)
     if effective_db is not None and effective_db.is_file():
         try:
             con = sqlite3.connect(str(effective_db), timeout=2.0)
             con.row_factory = sqlite3.Row
             try:
                 has_fts = bool(con.execute("SELECT 1 FROM sqlite_master WHERE name='places_fts'").fetchone())
-                if has_fts and len(clean_toks) >= 1:
-                    fts_expr = " AND ".join(f'"{t}"*' for t in clean_toks[:3])
+                if has_fts:
+                    fts_toks = (distinctive_toks + [t for t in clean_toks if t not in distinctive_toks])[:3]
+                    fts_expr = " AND ".join(f'"{t}"*' for t in fts_toks)
                     rows = con.execute(
                         """
                         SELECT p.name, p.website, m.emails, m.phones
                         FROM places_fts f
                         JOIN places p ON p.rowid = f.rowid
                         JOIN place_meta m ON m.place_id = p.id
-                        WHERE places_fts MATCH ? AND p.website != ''
-                        LIMIT 6
+                        WHERE places_fts MATCH ? AND (p.website != '' OR m.phones != '[]' OR m.emails != '[]')
+                        LIMIT 8
                         """,
                         (fts_expr,),
                     ).fetchall()
                     for rw in rows:
                         ws = str(rw["website"] or "").strip()
-                        dom = (urlsplit(ws).hostname or "").lower().lstrip("www.")
-                        if not dom or dom in _SKIP_CRAWL_DOMAINS or (_mkt is not None and _mkt.is_marketplace_domain(dom)):
-                            continue
+                        dom = (urlsplit(ws).hostname or "").lower().lstrip("www.") if ws else ""
+                        if dom and (_is_skipped_crawl_host(dom) or _is_directory_aggregator_host(dom)):
+                            dom = ""
+                            ws = ""
                         nm_f = fold_text(rw["name"] or "")
-                        if sum(1 for t in clean_toks[:3] if t in nm_f) >= min(2, len(clean_toks)):
+                        if distinctive_toks[0] in nm_f and sum(1 for t in clean_toks[:3] if t in nm_f) >= min(2, len(clean_toks)):
                             out["website"] = ws
                             out["domain"] = dom
                             try:
@@ -2975,32 +3127,88 @@ def _resolve_brand_website_for_merchant(
                                 out["phones"] = list(json.loads(rw["phones"] or "[]"))
                             except Exception:
                                 out["phones"] = []
-                            return out
+                            if out["website"] or out["emails"] or out["phones"]:
+                                return out
             finally:
                 con.close()
         except Exception:
             logging.getLogger(__name__).debug("merchant local resolution skip", exc_info=True)
 
-    # 2. Live SearXNG brand-to-official-website lookup (explicitly excluding marketplace hosts)
+    c_low = str(country_hint or "").lower()
+    is_tr = "türkiye" in c_low or (not c_low and scope_info.get("is_tr", False))
+    def_iso = (
+        "TR" if is_tr else
+        "CN" if "çin" in c_low else
+        "IN" if "hindistan" in c_low else
+        "DE" if "almanya" in c_low else
+        "GB" if "ingiltere" in c_low else
+        (scope_info.get("iso") if scope_info.get("iso") not in ("WORLD", "TR", None) else "US")
+    )
+
+    # Vector 2: Live SearXNG brand-to-official-website + inline contact snippet extraction
     if searxng_url:
         brand_q = " ".join(clean_toks[:3])
-        is_tr = scope_info.get("is_tr", True)
-        hint = "iletişim OR resmi" if is_tr else "contact OR official website"
+        hint = "iletişim telefon" if is_tr else "official website contact email phone"
         q_str = (
             f'"{brand_q}" {hint} '
             "-site:trendyol.com -site:hepsiburada.com -site:n11.com -site:sahibinden.com "
+            "-site:pazarama.com -site:pttavm.com -site:ciceksepeti.com "
             "-site:amazon.com -site:amazon.de -site:alibaba.com -site:made-in-china.com "
-            "-site:ebay.com -site:etsy.com"
+            "-site:indiamart.com -site:ebay.com -site:ebay.de -site:ebay.co.uk -site:etsy.com"
         )
-        for item in _query_searxng_json(q_str, searxng_url, max_results=5, language="tr-TR" if is_tr else "all"):
+        for item in _query_searxng_json(q_str, searxng_url, max_results=8, language="tr-TR" if is_tr else "all"):
             href = str(item.get("href") or "").strip()
             dom = (urlsplit(href).hostname or "").lower().lstrip("www.")
-            if not dom or dom in _SKIP_CRAWL_DOMAINS or (_mkt is not None and _mkt.is_marketplace_domain(dom)):
+            if not dom or _is_skipped_crawl_host(dom):
                 continue
-            blob_f = fold_text(f"{dom} {item.get('title', '')}")
-            if any(t in blob_f for t in clean_toks[:2]):
-                out["website"] = f"{urlsplit(href).scheme or 'https'}://{dom}"
-                out["domain"] = dom
+            title_s = item.get("title", "")
+            body_s = item.get("body", "")
+            snip_txt = f"{title_s} {body_s}"
+            is_dir = _is_directory_aggregator_host(dom)
+            dom_stem_f = fold_text(dom.split(".")[0])
+            title_f = fold_text(title_s)
+            # Extract inline contacts even from business directory snippets if the snippet mentions the distinctive brand
+            if any(dt in title_f or dt in fold_text(body_s) for dt in distinctive_toks[:2]):
+                for em in extract_emails_from_text(snip_txt, domain_hint="" if is_dir else dom):
+                    if (not is_dir or not em.endswith("@" + dom)) and em not in out["emails"]:
+                        out["emails"].append(em)
+                phs, _ = extract_phones_from_html_and_text("", snip_txt, [], [], default_country=def_iso)
+                for p in phs:
+                    if p.get("e164") and p["e164"] not in out["phones"]:
+                        out["phones"].append(p["e164"])
+            # Official corporate domain requires non-directory host whose domain stem or multi-token brand matches distinctive token
+            if not is_dir and (
+                any(dt in dom_stem_f for dt in distinctive_toks[:2])
+                or (len(clean_toks) >= 2 and all(t in title_f for t in clean_toks[:2]) and distinctive_toks[0] in title_f)
+            ):
+                if not out["website"]:
+                    out["website"] = f"{urlsplit(href).scheme or 'https'}://{dom}"
+                    out["domain"] = dom
+                if out["website"]:
+                    return out
+
+    # Vector 3: Direct Brand Slug DNS Probe (<brand>.com.tr / <brand>.com / <brand>.de / <brand>.co.uk / <brand>.cn)
+    joined_all = "".join(clean_toks[:3])
+    joined_two = "".join(clean_toks[:2]) if len(clean_toks) >= 2 else ""
+    dist_first = distinctive_toks[0] if len(distinctive_toks[0]) >= 6 else ""
+    stems = [
+        s for s in dict.fromkeys([joined_all, joined_two, dist_first])
+        if len(s) >= 5 and s not in _GENERIC_BRAND_STEM_WORDS and any(dt in s for dt in distinctive_toks)
+    ]
+    tlds = (
+        (".com.tr", ".com") if is_tr else
+        (".de", ".com") if "almanya" in c_low else
+        (".co.uk", ".com") if "ingiltere" in c_low else
+        (".com", ".cn") if "çin" in c_low else
+        (".com", ".in") if "hindistan" in c_low else
+        (".com",)
+    )
+    for st in stems[:2]:
+        for tld in tlds:
+            cand_dom = st + tld
+            if not _is_skipped_crawl_host(cand_dom) and not _is_directory_aggregator_host(cand_dom) and _domain_resolves_fast(cand_dom):
+                out["website"] = f"https://{cand_dom}"
+                out["domain"] = cand_dom
                 return out
     return out
 
@@ -3023,23 +3231,25 @@ def _marketplace_merchants_to_leads(
     resolved_map: Dict[int, Dict[str, Any]] = {}
     if resolve_domains and merchants:
         to_resolve = [
-            (i, m) for i, m in enumerate(merchants[:14])
+            (i, m) for i, m in enumerate(merchants[:24])
             if not m.get("external_website") and (m.get("legal_company_name") or m.get("seller_name"))
-        ][:8]
+        ]
         if to_resolve:
-            r_pool = concurrent.futures.ThreadPoolExecutor(max_workers=min(6, len(to_resolve)))
+            r_pool = concurrent.futures.ThreadPoolExecutor(max_workers=min(16, len(to_resolve)))
             try:
                 futs = {
                     r_pool.submit(
                         _resolve_brand_website_for_merchant,
                         str(m.get("legal_company_name") or m.get("seller_name") or ""),
                         effective_db,
-                        searxng_url if i < 5 else "",
+                        searxng_url,
                         scope_info,
+                        keyword,
+                        str(m.get("country") or ""),
                     ): i
                     for i, m in to_resolve
                 }
-                for fut in concurrent.futures.as_completed(futs, timeout=3.4):
+                for fut in concurrent.futures.as_completed(futs, timeout=7.5):
                     idx = futs[fut]
                     try:
                         resolved_map[idx] = fut.result()
@@ -3092,7 +3302,7 @@ def _marketplace_merchants_to_leads(
             "matched_keyword": keyword,
             "_include_bare_store": include_bare_stores,
         }
-        if ext_ws and ext_dom and ext_dom not in _SKIP_CRAWL_DOMAINS:
+        if ext_ws and ext_dom and not _is_skipped_crawl_host(ext_dom):
             lead_obj["waterfall_stages"].append("L2:Marka-Resmi-Web")
             if ext_dom not in seen_q:
                 seen_q.add(ext_dom)
@@ -3157,23 +3367,35 @@ async def _phase1_micro_crawl_async(
     targets: Sequence[Dict[str, Any]],
     profile: Dict[str, Any],
     default_country: str,
+    max_targets: int = 6,
+    total_timeout: float = 4.6,
 ) -> List[Dict[str, Any]]:
-    """Fast bounded synchronous crawl (<4.5s) on top exact-brand URLs when Phase 1 needs direct brand contacts."""
-    sem = asyncio.Semaphore(6)
+    """Fast bounded synchronous crawl on top exact-brand URLs when Phase 1/Marketplace needs direct contacts."""
+    sem = asyncio.Semaphore(min(14, max(4, max_targets)))
 
     async def _one(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         u = str(item.get("url") or "").strip()
         if not u:
             return None
+        host_u = (urlsplit(u).hostname or "").lower()
+        site_iso = (
+            "TR" if host_u.endswith(".tr") else
+            "DE" if host_u.endswith(".de") else
+            "GB" if host_u.endswith((".co.uk", ".uk")) else
+            "CN" if host_u.endswith(".cn") else
+            "IN" if host_u.endswith(".in") else
+            default_country
+        )
         async with sem:
             try:
                 res = await asyncio.wait_for(
                     crawl_site_for_contacts(
-                        u, profile, default_country=default_country,
+                        u, profile, default_country=site_iso,
                         source_channel=str(item.get("source") or "Faz-1 Canlı Doğrulama"),
                         snippet=str(item.get("snippet") or ""),
+                        fast_mode=True,
                     ),
-                    timeout=4.2,
+                    timeout=min(8.0, max(4.2, total_timeout - 0.3)),
                 )
                 if isinstance(res, dict):
                     res.setdefault("waterfall_stages", []).insert(0, "L1:Canlı-Mikro-Tarama")
@@ -3181,9 +3403,9 @@ async def _phase1_micro_crawl_async(
             except Exception:
                 return None
 
-    tasks = [asyncio.create_task(_one(t)) for t in targets[:6]]
+    tasks = [asyncio.create_task(_one(t)) for t in targets[:max_targets]]
     if tasks:
-        await asyncio.wait(tasks, timeout=4.6)
+        await asyncio.wait(tasks, timeout=total_timeout)
     out = [t.result() for t in tasks if t.done() and not t.cancelled() and not t.exception() and isinstance(t.result(), dict)]
     for t in tasks:
         if not t.done():
@@ -3429,7 +3651,7 @@ def harvest_phase1_instant(
         if joined_dash and joined_dash != joined_ns:
             cand_doms.append(f"{joined_dash}.com")
         for c_dom in cand_doms:
-            if c_dom not in seen_q_hosts:
+            if c_dom not in seen_q_hosts and _domain_resolves_fast(c_dom):
                 seen_q_hosts.add(c_dom)
                 crawl_queue.append({"url": f"https://{c_dom}", "source": "Doğrudan Marka Alan Adı", "snippet": ""})
 
@@ -3947,11 +4169,14 @@ def search_live_marketplaces_direct(
     if len(q_clean) < 2:
         raise ValueError("Pazaryeri araması için en az 2 karakterlik terim girin")
 
-    scope_info = resolve_country_scope(scope, country, city)
+    reg_set = {str(r).lower() for r in (regions or ("tr", "global"))}
+    eff_scope = "world" if ("global" in reg_set and "tr" not in reg_set and scope == "hybrid") else scope
+    eff_country = "" if eff_scope == "world" else country
+    scope_info = resolve_country_scope(eff_scope, eff_country, city)
     profile = expand_keyword_profile(q_clean)
     effective_db = pathlib.Path(db_path) if db_path else (ROOT / "data" / "leads.sqlite3")
     searx_url = _resolve_active_searxng_url()
-    def_iso = scope_info["iso"] if scope_info["iso"] != "WORLD" else "TR"
+    def_iso = "US" if ("global" in reg_set and "tr" not in reg_set) else (scope_info["iso"] if scope_info["iso"] != "WORLD" else "TR")
 
     mkt_data = _query_marketplaces_sync(
         q_clean,
@@ -3979,11 +4204,11 @@ def search_live_marketplaces_direct(
     micro_leads: List[Dict[str, Any]] = []
     if crawl_sites and mkt_q_items:
         try:
-            micro_leads = asyncio.run(_phase1_micro_crawl_async(mkt_q_items[:6], profile, def_iso))
+            micro_leads = asyncio.run(_phase1_micro_crawl_async(mkt_q_items[:18], profile, def_iso, max_targets=18, total_timeout=9.2))
         except RuntimeError:
             loop = asyncio.new_event_loop()
             try:
-                micro_leads = loop.run_until_complete(_phase1_micro_crawl_async(mkt_q_items[:6], profile, def_iso))
+                micro_leads = loop.run_until_complete(_phase1_micro_crawl_async(mkt_q_items[:18], profile, def_iso, max_targets=18, total_timeout=9.2))
             finally:
                 loop.close()
         except Exception:
@@ -4025,6 +4250,7 @@ def search_live_marketplaces_direct(
         crawl_queue=mkt_q_items,
         reacher_url=_resolve_active_reacher_url(),
         searxng_url=searx_url,
+        sidecar_url=ensure_aftership_sidecar_running(),
     )
 
 

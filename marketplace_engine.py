@@ -24,6 +24,11 @@ except ImportError:  # pragma: no cover
     httpx = None  # type: ignore[assignment]
 
 try:
+    from curl_cffi import requests as _curl_requests
+except ImportError:  # pragma: no cover
+    _curl_requests = None  # type: ignore[assignment]
+
+try:
     from duckduckgo_search import DDGS as _DDGS
 except ImportError:  # pragma: no cover
     try:
@@ -402,11 +407,40 @@ _BLOCK_SIGNATURES: Tuple[str, ...] = (
 
 _STORE_SUFFIX_RE = re.compile(
     r"\s*(?:"
-    r"[-–|]\s*(?:trendyol|hepsiburada|n11(?:\.com)?|pazarama|pttavm|çiceksepeti|ciceksepeti|idefix|sahibinden(?:\.com)?|amazon(?:\.[a-z.]+)?|alibaba(?:\.com)?|made-in-china(?:\.com)?|indiamart|ebay|etsy|mercadolibre|mercadolivre|allegro|otto|walmart|rakuten|europages|kompass|global\s*sources).*$"
-    r"|\s+[-–|]\s*sayfa\s*\d+.*$|\s+mağazası.*$|\s+ürünleri,?\s*modelleri.*$|\s+online\s+alışveriş.*$|\s+vasıta\s+ilanları.*$|\s+emlak\s+ilanları.*$|\s+-\s+contact\s+details.*$"
+    r"[-–|]\s*(?:trendyol|hepsiburada|n11(?:\.com)?|pazarama|pttavm|çiceksepeti|ciceksepeti|idefix|koçtaş|koctas|teknosa|sahibinden(?:\.com)?|amazon(?:\.[a-z.]+)?|alibaba(?:\.com)?|made-in-china(?:\.com)?|indiamart|ebay|etsy|mercadolibre|mercadolivre|allegro|otto|walmart|rakuten|europages|kompass|global\s*sources).*$"
+    r"|\s+[-–|]\s*sayfa\s*\d+.*$|\s+mağazası.*$|\s+ürünleri,?\s*(?:modelleri|indirimleri|kampanyaları).*$|\s+online\s+alışveriş.*$|\s+vasıta\s+ilanları.*$|\s+emlak\s+ilanları.*$|\s+-\s+contact\s+details.*$"
+    r"|\s*\|\s*\d+\+?\s*listings\s+for\s+sale.*$|\s*\|\s*updated\s+[a-z]+\s+\d{4}.*$"
     r")",
     re.IGNORECASE,
 )
+
+
+def split_merchant_brand_words(raw_name: str, keyword: str = "") -> Tuple[str, List[str]]:
+    """Split CamelCase, snake_case, and joined Turkish/English compound storefront names into clean brand tokens."""
+    s = re.sub(r"[_\-.]+", " ", str(raw_name or "").strip())
+    # Split CamelCase boundaries: BayNuvolaMutfak -> Bay Nuvola Mutfak, DiscountCabinetCenter -> Discount Cabinet Center
+    s = re.sub(r"([a-zçğıöşü])([A-ZÇĞIİÖŞÜ])", r"\1 \2", s)
+    s = re.sub(r"([A-ZÇĞIİÖŞÜ]+)([A-ZÇĞIİÖŞÜ][a-zçğıöşü])", r"\1 \2", s)
+    # Split known trailing industry words stuck onto lowercase single-word slugs (e.g. hanendemutfak -> hanende mutfak)
+    if " " not in s and len(s) >= 8:
+        kw_f = _fold(keyword)
+        stems = [w for w in ([kw_f] if len(kw_f) >= 4 and " " not in kw_f else [])] + [
+            "mutfak", "mobilya", "makina", "makine", "tekstil", "insaat", "elektrik", "otomotiv",
+            "medikal", "plastik", "metal", "celik", "dekorasyon", "kitchen", "cabinet", "furniture",
+            "hardware", "industrial", "retail", "store", "group",
+        ]
+        s_fold = _fold(s)
+        for st in stems:
+            if s_fold.endswith(st) and len(s_fold) > len(st) + 2:
+                prefix_len = len(s) - len(st)
+                s = f"{s[:prefix_len]} {s[prefix_len:]}"
+                break
+            if s_fold.startswith(st) and len(s_fold) > len(st) + 2:
+                s = f"{s[:len(st)]} {s[len(st):]}"
+                break
+    spaced = " ".join(s.split())
+    toks = [t for t in re.findall(r"[a-z0-9]{2,}", _fold(spaced))]
+    return spaced, toks
 
 
 def is_valid_storefront_hit(url: str, plat: Dict[str, Any]) -> bool:
@@ -468,12 +502,61 @@ def is_platform_operator_name(name: Any) -> bool:
     )
 
 
+def _extract_url_store_slug(url: str, plat: Optional[Dict[str, Any]]) -> str:
+    parsed = urlsplit(str(url or ""))
+    host = (parsed.hostname or "").lower()
+    path = parsed.path or ""
+    if plat:
+        if plat.get("subdomain_store") and host:
+            sub = host.split(".")[0]
+            if sub not in ("www", "m", "tr", "en", "dir", "shop", "de", "uk", "fr", "es", "it") and len(sub) >= 3:
+                return sub.replace("-", " ").title()[:100]
+        m = re.search(r"/(?:magaza/profil|magaza|satici|shop|store|str|tienda|uzytkownik|seller|companies|firmalar)/([^/?#]+)", path, re.I)
+        if m:
+            slug = re.sub(r"-(?:m|s)-\d+$", "", m.group(1)).replace("-", " ").replace("_", " ").strip()
+            if slug and not is_platform_operator_name(slug):
+                return slug.title()[:100]
+        if plat["key"] == "indiamart":
+            segs = [seg for seg in path.strip("/").split("/") if seg]
+            if segs and segs[0] not in ("impcat", "proddetail", "city", "search", "aboutus"):
+                return segs[0].replace("-", " ").title()[:100]
+    return ""
+
+
+_GENERIC_B2B_TITLE_PREFIX_RE = re.compile(
+    r"^(?:company\s+(?:overview|profile|information|introduction)|contact\s+(?:information|details|us)|about\s+us|factory\s+tour|product\s+catalog(?:ue)?)\s*[-–|:]\s*",
+    re.IGNORECASE,
+)
+
+_LEGAL_ENTITY_MARKER_RE = re.compile(
+    r"\b(?:co\.?,?\s*ltd\.?|ltd\.?\s*şti\.?|a\.?\s*ş\.?|llc|inc\.?|gmbh|corp\.?|pvt\.?\s*ltd\.?|s\.?r\.?l\.?|s\.?a\.?s\.?|industrial|technology|manufacturing|sanayi|ticaret)\b",
+    re.IGNORECASE,
+)
+
+
 def clean_marketplace_seller_name(raw_title: Any, url: str = "", platform: Optional[Dict[str, Any]] = None) -> str:
     """Extract crisp merchant/seller/brand name from storefront page title, URL slug, or company field."""
     plat = platform or match_marketplace_platform(url)
+    url_slug = _extract_url_store_slug(url, plat)
     title = re.sub(r"\s+", " ", _html.unescape(str(raw_title or ""))).strip()
     if title:
         cleaned = _STORE_SUFFIX_RE.sub("", title).strip(" -–|·:,")
+        cleaned = _GENERIC_B2B_TITLE_PREFIX_RE.sub("", cleaned).strip(" -–|·:,")
+        # For Alibaba / Made-in-China / IndiaMART "<Product> - <Company Co., Ltd.>" titles, extract the company half
+        if " - " in cleaned or " – " in cleaned:
+            parts_dash = [p.strip() for p in re.split(r"\s+[-–]\s+", cleaned) if p.strip()]
+            if len(parts_dash) >= 2:
+                if _LEGAL_ENTITY_MARKER_RE.search(parts_dash[-1]) and not _LEGAL_ENTITY_MARKER_RE.search(parts_dash[0]):
+                    cleaned = parts_dash[-1]
+                elif _LEGAL_ENTITY_MARKER_RE.search(parts_dash[0]) and not _LEGAL_ENTITY_MARKER_RE.search(parts_dash[-1]):
+                    cleaned = parts_dash[0]
+        # Strip trailing "... Manufacturer from <City>" / "Service Provider from ..." when URL slug gives real brand
+        if url_slug and re.search(
+            r"\b(?:manufacturer|supplier|exporter|wholesaler|service\s+provider|custom\s+joine[ry]y?|products?,?\s+china)\b",
+            cleaned,
+            re.I,
+        ) and not _LEGAL_ENTITY_MARKER_RE.search(cleaned):
+            return url_slug
         if cleaned and not is_platform_operator_name(cleaned):
             low_f = _fold(cleaned)
             # Strip generic Sahibinden/search wrappers around actual shop title
@@ -490,25 +573,7 @@ def clean_marketplace_seller_name(raw_title: Any, url: str = "", platform: Optio
             )):
                 return cleaned[:140]
 
-    # Fallback: clean URL storefront slug (/magaza/<slug>, <sub>.sahibinden.com, /shop/<slug>)
-    parsed = urlsplit(str(url or ""))
-    host = (parsed.hostname or "").lower()
-    path = parsed.path or ""
-    if plat:
-        if plat.get("subdomain_store") and host:
-            sub = host.split(".")[0]
-            if sub not in ("www", "m", "tr", "en", "dir", "shop") and len(sub) >= 3:
-                return sub.replace("-", " ").title()[:100]
-        m = re.search(r"/(?:magaza/profil|magaza|satici|shop|store|tienda|uzytkownik|seller|companies|firmalar)/([^/?#]+)", path, re.I)
-        if m:
-            slug = re.sub(r"-(?:m|s)-\d+$", "", m.group(1)).replace("-", " ").replace("_", " ").strip()
-            if slug and not is_platform_operator_name(slug):
-                return slug.title()[:100]
-        if plat["key"] == "indiamart":
-            segs = [seg for seg in path.strip("/").split("/") if seg]
-            if segs and segs[0] not in ("impcat", "proddetail", "city", "search"):
-                return segs[0].replace("-", " ").title()[:100]
-    return ""
+    return url_slug
 
 
 def _extract_balanced_json_object(text: str, key_marker: str) -> Optional[Dict[str, Any]]:
@@ -834,32 +899,20 @@ def build_marketplace_dorks(
         c_hint = ""
         if scope == "country" and country and _fold(country) not in ("turkiye", "turkey", "global", "dunya"):
             c_hint = f" {country}"
-        if not key_filter or any(k in key_filter for k in ("amazon", "ebay", "etsy", "otto", "walmart")):
-            parts = [
-                PLATFORM_BY_KEY[k]["store_dork"]
-                for k in ("amazon", "ebay", "etsy")
-                if not key_filter or k in key_filter
-            ]
+        if not key_filter or "amazon" in key_filter:
+            out.append((PLATFORM_BY_KEY["amazon"], f'{PLATFORM_BY_KEY["amazon"]["store_dork"]} "{q}"{c_hint}{city_part}', "all"))
+        if not key_filter or any(k in key_filter for k in ("ebay", "etsy", "otto", "walmart")):
+            parts = [PLATFORM_BY_KEY[k]["store_dork"] for k in ("ebay", "etsy") if not key_filter or k in key_filter]
             if parts:
-                out.append((PLATFORM_BY_KEY["amazon"], f'({" OR ".join(parts)}) "{q}"{c_hint}{city_part}', "all"))
-
-        if not key_filter or any(k in key_filter for k in ("alibaba", "made_in_china", "globalsources", "aliexpress")):
-            parts = [
-                PLATFORM_BY_KEY[k]["store_dork"]
-                for k in ("alibaba", "made_in_china", "globalsources")
-                if not key_filter or k in key_filter
-            ]
-            if parts:
-                out.append((PLATFORM_BY_KEY["alibaba"], f'({" OR ".join(parts)}) "{q}" manufacturer OR supplier', "all"))
-
-        if not key_filter or any(k in key_filter for k in ("indiamart", "europages", "kompass", "mercadolibre", "allegro", "rakuten")):
-            parts = [
-                PLATFORM_BY_KEY[k]["store_dork"]
-                for k in ("indiamart", "europages", "kompass", "mercadolibre", "allegro")
-                if not key_filter or k in key_filter
-            ]
-            if parts:
-                out.append((PLATFORM_BY_KEY["europages"], f'({" OR ".join(parts)}) "{q}"{c_hint}', "all"))
+                out.append((PLATFORM_BY_KEY["ebay"], f'({" OR ".join(parts)}) "{q}"{c_hint}{city_part}', "all"))
+        if not key_filter or "alibaba" in key_filter:
+            out.append((PLATFORM_BY_KEY["alibaba"], f'(site:en.alibaba.com OR site:alibaba.com/company_profile) "{q}"', "all"))
+        if not key_filter or any(k in key_filter for k in ("made_in_china", "globalsources", "aliexpress")):
+            out.append((PLATFORM_BY_KEY["made_in_china"], f'(site:made-in-china.com OR site:globalsources.com) "{q}" manufacturer', "all"))
+        if not key_filter or "indiamart" in key_filter:
+            out.append((PLATFORM_BY_KEY["indiamart"], f'site:www.indiamart.com "{q}"{c_hint}', "all"))
+        if not key_filter or any(k in key_filter for k in ("europages", "kompass", "mercadolibre", "allegro", "rakuten")):
+            out.append((PLATFORM_BY_KEY["europages"], f'(site:europages.com/companies OR site:europages.co.uk/companies OR site:europages.com.tr/firmalar OR site:kompass.com/c) "{q}"{c_hint}', "all"))
 
     return out
 
@@ -905,6 +958,31 @@ async def _fetch_search_results_async(query: str, searxng_url: str, lang: str = 
     return rows
 
 
+async def _fast_fetch_storefront_html(url: str, _ent: Any = None, timeout: float = 4.5) -> str:
+    """Fetch storefront HTML via native C curl_cffi AsyncSession TLS/HTTP2 first (~0.4s), escalating to Crawl4AI only if needed."""
+    html_out = ""
+    if _curl_requests is not None and hasattr(_curl_requests, "AsyncSession"):
+        try:
+            async with _curl_requests.AsyncSession(impersonate="chrome") as sess:
+                r = await sess.get(
+                    url,
+                    timeout=timeout,
+                    allow_redirects=True,
+                    headers={"Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7"},
+                )
+                if r.status_code == 200 and r.text:
+                    html_out = r.text[:750_000]
+        except Exception:
+            html_out = ""
+        if html_out and not any(sig in html_out[:5000].lower() for sig in _BLOCK_SIGNATURES) and len(html_out) > 2500:
+            return html_out
+    if _ent is not None:
+        c4_html = await _ent._crawl4ai_fetch_html(url, timeout=min(5.5, timeout + 1.2), delay_before_return=0.25)
+        if c4_html:
+            return c4_html
+    return html_out
+
+
 async def fetch_marketplace_merchants_intelligence(
     query: str,
     scope: str = "hybrid",
@@ -933,7 +1011,9 @@ async def fetch_marketplace_merchants_intelligence(
     rds = _ent.get_redis_client() if _ent is not None else None
     reg_norm = ",".join(sorted({str(r).lower() for r in (regions or ("tr", "global"))}))
     plat_norm = ",".join(sorted({k.lower() for k in (platform_keys or ())}))
-    cache_key = "haritalar:mkt:v1:" + hashlib.md5(f"{q.lower()}|{scope}|{country.lower()}|{city.lower()}|{reg_norm}|{plat_norm}".encode()).hexdigest()
+    want_regions = {str(r).lower() for r in (regions or ("tr", "global"))}
+    key_filter = {k.lower() for k in (platform_keys or ())}
+    cache_key = "haritalar:mkt:v7:" + hashlib.md5(f"{q.lower()}|{scope}|{country.lower()}|{city.lower()}|{reg_norm}|{plat_norm}".encode()).hexdigest()
     if rds is not None:
         try:
             cached = rds.get(cache_key)
@@ -998,6 +1078,10 @@ async def fetch_marketplace_merchants_intelligence(
         plat = match_marketplace_platform(u)
         if not plat:
             continue
+        if want_regions and plat.get("region") not in want_regions:
+            continue
+        if key_filter and plat.get("key") not in key_filter:
+            continue
         if not is_valid_storefront_hit(u, plat):
             continue
         # Strip noisy pagination query params on storefronts while preserving seller/store identifiers
@@ -1015,7 +1099,7 @@ async def fetch_marketplace_merchants_intelligence(
             if plat["key"] == "made_in_china" and ".en.made-in-china.com" in u.lower() and "contact-info.html" not in u.lower():
                 parsed_u = urlsplit(u)
                 target_u = f"{parsed_u.scheme}://{parsed_u.netloc}/contact-info.html"
-            if len(direct_crawl_targets) < 6 and any(h in target_u.lower() for h in plat.get("store_path_hints", ())):
+            if len(direct_crawl_targets) < 10 and any(h in target_u.lower() for h in plat.get("store_path_hints", ())):
                 direct_crawl_targets.append((plat, target_u, snip))
 
         if seller_nm:
@@ -1031,54 +1115,53 @@ async def fetch_marketplace_merchants_intelligence(
             _register_merchant(parsed_snip, plat)
 
     # Inject direct N11 search discovery only if few direct store URLs were already discovered
-    want_tr = ("tr" in {str(r).lower() for r in (regions or ("tr", "global"))} and scope != "world")
-    key_filter = {k.lower() for k in (platform_keys or ())}
+    want_tr = ("tr" in want_regions and scope != "world")
     if include_live_storefront and _ent is not None and want_tr and (not key_filter or "n11" in key_filter) and len(direct_crawl_targets) < 3:
         n11_search_u = f"https://www.n11.com/arama?q={quote_plus(q)}"
         direct_crawl_targets.append((PLATFORM_BY_KEY["n11"], n11_search_u, ""))
 
     direct_parsed = 0
-    if include_live_storefront and _ent is not None and direct_crawl_targets:
-        c4_ready = bool(_ent.resolve_service_url("CRAWL4AI_URL", "http://127.0.0.1:11235", "/health", timeout=0.9))
-        if c4_ready:
-            async def _crawl_one(plat_cfg: Dict[str, Any], target_url: str, snip_txt: str) -> Optional[Dict[str, Any]]:
-                html_res = await _ent._crawl4ai_fetch_html(target_url, timeout=5.5, delay_before_return=0.3)
+    if include_live_storefront and direct_crawl_targets:
+        sem_sf = asyncio.Semaphore(6)
+
+        async def _crawl_one(plat_cfg: Dict[str, Any], target_url: str, snip_txt: str) -> Optional[Dict[str, Any]]:
+            async with sem_sf:
+                html_res = await _fast_fetch_storefront_html(target_url, _ent=_ent, timeout=4.2)
                 if not html_res:
                     return None
                 return parse_marketplace_storefront_html(html_res, target_url, plat_cfg, snippet=snip_txt)
 
-            c_tasks = [
-                asyncio.create_task(_crawl_one(p, u, sn))
-                for p, u, sn in direct_crawl_targets[:6]
-            ]
-            await asyncio.wait(c_tasks, timeout=min(6.0, timeout * 0.6))
-            discovered_n11_stores: List[str] = []
-            for tk in c_tasks:
-                if tk.done() and not tk.cancelled() and not tk.exception():
-                    res = tk.result()
-                    if isinstance(res, dict) and not res.get("blocked"):
-                        direct_parsed += 1
-                        if res.get("seller_name"):
-                            _register_merchant(res, PLATFORM_BY_KEY.get(res["platform_key"], {"key": res["platform_key"], "name": res["platform_name"]}))
-                        for su in (res.get("discovered_store_urls") or [])[:3]:
-                            if su not in discovered_n11_stores and len(discovered_n11_stores) < 3:
-                                discovered_n11_stores.append(su)
-                elif not tk.done():
-                    tk.cancel()
+        c_tasks = [
+            asyncio.create_task(_crawl_one(p, u, sn))
+            for p, u, sn in direct_crawl_targets[:10]
+        ]
+        await asyncio.wait(c_tasks, timeout=min(6.0, timeout * 0.6))
+        discovered_n11_stores: List[str] = []
+        for tk in c_tasks:
+            if tk.done() and not tk.cancelled() and not tk.exception():
+                res = tk.result()
+                if isinstance(res, dict) and not res.get("blocked"):
+                    direct_parsed += 1
+                    if res.get("seller_name"):
+                        _register_merchant(res, PLATFORM_BY_KEY.get(res["platform_key"], {"key": res["platform_key"], "name": res["platform_name"]}))
+                    for su in (res.get("discovered_store_urls") or [])[:4]:
+                        if "n11.com" in su.lower() and su not in discovered_n11_stores and len(discovered_n11_stores) < 4:
+                            discovered_n11_stores.append(su)
+            elif not tk.done():
+                tk.cancel()
 
-            # Follow up to 3 freshly discovered N11 seller storefronts to get exact VKN/MERSIS/Unvan
-            if discovered_n11_stores:
-                n11_plat = PLATFORM_BY_KEY["n11"]
-                s_tasks = [asyncio.create_task(_crawl_one(n11_plat, su, "")) for su in discovered_n11_stores[:3]]
-                await asyncio.wait(s_tasks, timeout=4.2)
-                for stk in s_tasks:
-                    if stk.done() and not stk.cancelled() and not stk.exception():
-                        sres = stk.result()
-                        if isinstance(sres, dict) and not sres.get("blocked") and sres.get("seller_name"):
-                            direct_parsed += 1
-                            _register_merchant(sres, n11_plat)
-                    elif not stk.done():
-                        stk.cancel()
+        if discovered_n11_stores:
+            n11_plat = PLATFORM_BY_KEY["n11"]
+            s_tasks = [asyncio.create_task(_crawl_one(n11_plat, su, "")) for su in discovered_n11_stores[:4]]
+            await asyncio.wait(s_tasks, timeout=4.5)
+            for stk in s_tasks:
+                if stk.done() and not stk.cancelled() and not stk.exception():
+                    sres = stk.result()
+                    if isinstance(sres, dict) and not sres.get("blocked") and sres.get("seller_name"):
+                        direct_parsed += 1
+                        _register_merchant(sres, n11_plat)
+                elif not stk.done():
+                    stk.cancel()
 
     merchants_list = list(merchants_by_key.values())[:limit]
     platforms_used = [f"L2:Pazaryeri-{pname} ({cnt})" for pname, cnt in platforms_count.items()]
