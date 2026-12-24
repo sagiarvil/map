@@ -215,7 +215,11 @@ def ensure_gliner_loaded() -> Any:
                 from gliner import GLiNER as _GCls
                 _GLiNER = _GCls
             model_id = os.environ.get("GLINER_MODEL_ID", "urchade/gliner_multi-v2.1")
-            _GLINER_MODEL = _GLiNER.from_pretrained(model_id)
+            try:
+                _GLINER_MODEL = _GLiNER.from_pretrained(model_id, local_files_only=True)
+            except Exception as local_err:
+                logging.getLogger(__name__).debug("gliner local cache miss, downloading: %s", local_err)
+                _GLINER_MODEL = _GLiNER.from_pretrained(model_id)
             return _GLINER_MODEL
         except Exception:
             _GLINER_FAILED = True
@@ -667,22 +671,23 @@ async def fetch_with_crawl4ai_spa(url: str, timeout: float = 11.0) -> str:
             "type": "CrawlerRunConfig",
             "params": {
                 "cache_mode": "bypass",
-                "word_count_threshold": 5,
-                "magic": True,
+                "word_count_threshold": 10,
                 "page_timeout": int(timeout * 1000),
             },
         },
     }
     try:
-        async with httpx.AsyncClient(timeout=timeout + 2.0, headers=hdrs) as client:
+        async with httpx.AsyncClient(timeout=timeout + 3.0, headers=hdrs) as client:
             r = await client.post(f"{c4_url}/crawl", json=payload)
             if r.status_code != 200:
+                logging.getLogger(__name__).warning("crawl4ai non-200: %s %s", r.status_code, r.text[:160])
                 return ""
             data = r.json()
             res_list = data.get("results") or []
             if res_list and isinstance(res_list[0], dict):
                 return str(res_list[0].get("html") or res_list[0].get("cleaned_html") or res_list[0].get("markdown") or "")
-    except Exception:
+    except Exception as exc:
+        logging.getLogger(__name__).debug("crawl4ai exception: %s", exc)
         return ""
     return ""
 

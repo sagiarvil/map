@@ -881,7 +881,7 @@ class Handler(BaseHTTPRequestHandler):
                 offset = 0
                 t_start = time.monotonic()
                 last_ping = time.monotonic()
-                while time.monotonic() - t_start < 120.0:
+                while time.monotonic() - t_start < 180.0:
                     evts, done = _tier0_ent.read_job_events_since(job_id, offset=offset)
                     for ev in evts:
                         offset += 1

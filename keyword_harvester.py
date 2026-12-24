@@ -125,10 +125,11 @@ _USER_AGENT = (
 )
 
 _BAD_EMAIL_DOMAINS = frozenset({
-    "example.com", "example.org", "example.net", "test.com", "domain.com", "email.com",
+    "example.com", "example.org", "example.net", "example.com.tr", "test.com", "domain.com", "email.com",
     "yourdomain.com", "sentry.io", "wixpress.com", "sentry-next.wixpress.com",
     "schema.org", "w3.org", "creativecommons.org", "placeholder.com", "noreply.github.com",
-    "users.noreply.github.com", "company.com", "firma.com", "sirket.com",
+    "users.noreply.github.com", "company.com", "firma.com", "firma.com.tr", "sirket.com",
+    "yilmaz.com", "soyad.com", "isim.com", "ornek.com", "ornekfirma.com",
 })
 
 _BAD_EMAIL_TLDS = frozenset({
@@ -1176,13 +1177,20 @@ async def verify_email_via_sidecars_or_smtp(
 
     if httpx is not None and reacher_url:
         try:
-            async with httpx.AsyncClient(timeout=4.5) as client:
+            async with httpx.AsyncClient(timeout=6.0) as client:
+                # Reacher v0.8.22 uses POST / with {to_emails: [...]}, newer versions expose POST /v0/check_email
                 r = await client.post(
-                    f"{reacher_url}/v0/check_email",
-                    json={"to_email": email, "from_email": from_email, "hello_name": hello_name},
+                    f"{reacher_url}/",
+                    json={"to_emails": [email], "from_email": from_email, "hello_name": hello_name},
                 )
+                if r.status_code == 404:
+                    r = await client.post(
+                        f"{reacher_url}/v0/check_email",
+                        json={"to_email": email, "from_email": from_email, "hello_name": hello_name},
+                    )
                 if r.status_code == 200:
-                    data = r.json()
+                    raw_data = r.json()
+                    data = raw_data[0] if isinstance(raw_data, list) and raw_data else (raw_data if isinstance(raw_data, dict) else {})
                     reach = data.get("is_reachable", "unknown")
                     if reach == "safe":
                         return "deliverable", 0.98, f"reacher-fcrdns ({hello_name})"
@@ -1192,7 +1200,8 @@ async def verify_email_via_sidecars_or_smtp(
                         return "undeliverable", 0.0, "reacher-rust-vps"
                     else:
                         raw_status, raw_conf, raw_eng = "mx_valid", 0.72, "reacher-rust-vps"
-        except Exception:
+        except Exception as exc:
+            logging.getLogger(__name__).debug("reacher probe failed: %s", exc)
             raw_status, raw_conf, raw_eng = "mx_valid", 0.68, "reacher-timeout"
     else:
         port25_open = await asyncio.to_thread(is_outbound_port25_reachable)
@@ -1882,10 +1891,10 @@ async def crawl_site_for_contacts(
         all_jsonld.extend(parser.jsonld_blobs)
         subpages = _rank_subpages(url, parser.links, profile)
 
-    # Headless Chromium SPA Fallback (Crawl4AI :11235) for JS-rendered or challenge-protected sites
-    if _ent is not None and (not html_text or _ent.looks_like_js_spa_or_challenge(html_text)):
+    # Headless Chromium SPA Fallback (Crawl4AI :11235) for JS-rendered or challenge/403 sites
+    if _ent is not None and (status >= 400 or not html_text or _ent.looks_like_js_spa_or_challenge(html_text)):
         spa_html = await _ent.fetch_with_crawl4ai_spa(url, timeout=10.5)
-        if spa_html and len(spa_html) > len(html_text or ""):
+        if spa_html and (status >= 400 or len(spa_html) > len(html_text or "")):
             stages.append("L3:Crawl4AI-SPA")
             all_html.append(spa_html)
             sp_spa = _parse_dom_fast(spa_html, url)
@@ -2785,7 +2794,7 @@ def start_persistent_stream_job(
                         seen_u.add(wh["url"])
                         queue_items.append({"url": wh["url"], "source": wh.get("source_channel") or "Meta-OSINT", "snippet": wh.get("snippet", "")})
 
-            slice_targets = queue_items[:48]
+            slice_targets = queue_items[:36]
             batch_size = 12
             total_batches = max(1, (len(slice_targets) + batch_size - 1) // batch_size) if slice_targets else 0
             for idx in range(total_batches):
