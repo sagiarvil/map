@@ -1057,6 +1057,20 @@ class Handler(BaseHTTPRequestHandler):
                     )
                 self.out(res)
                 return
+            if p == '/api/keyword/maps_search':
+                q_str = str(d.get('query', '') or d.get('keyword', '')).strip()
+                if len(q_str) < 2:
+                    raise ValueError('Canlı harita araması için en az 2 karakter gerekli')
+                res = keyword_harvester.search_live_maps_direct(
+                    query=q_str,
+                    country=str(d.get('country', 'Türkiye')).strip() or 'Türkiye',
+                    city=str(d.get('city', '')).strip()[:100],
+                    include_browser_engines=bool(d.get('include_browser_engines', True)),
+                    crawl_sites=bool(d.get('crawl_sites', True)),
+                    limit=max(5, min(60, int(d.get('limit', 30)))),
+                )
+                self.out(res)
+                return
             if p == '/api/keyword/stop':
                 if _tier0_ent is not None and d.get('job_id'):
                     _tier0_ent.cancel_stream_job(str(d['job_id']).strip())

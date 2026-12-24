@@ -250,6 +250,38 @@ class KeywordHarvesterTests(unittest.TestCase):
 
             stop_res = _req("api/keyword/stop", payload={"job_id": jid}, headers={"X-Local-Token": token})
             self.assertTrue(stop_res["stopped"])
+
+            # Direct Live Maps HTTP endpoint (/api/keyword/maps_search -> Tab 1 + Tab 8 shape)
+            mock_maps_direct = {
+                "merged_pois": [
+                    {
+                        "name": "Canlı Harita Mutfak Ltd.",
+                        "phone": "+90 232 555 77 66",
+                        "phones": ["+90 232 555 77 66"],
+                        "website": "https://haritamutfak.example.com.tr",
+                        "email": "satis@haritamutfak.example.com.tr",
+                        "city": "İzmir",
+                        "district": "Bornova",
+                        "address": "Kazımdirik Mah. İzmir",
+                        "category": "Mutfak",
+                        "lat": 38.4567,
+                        "lon": 27.2134,
+                        "source": "Yandex-Harita",
+                    }
+                ],
+                "engines_used": ["L2:Yandex-Harita (1)"],
+            }
+            with patch("keyword_harvester._query_smart_maps_sync", return_value=mock_maps_direct), \
+                 patch("keyword_harvester._phase1_micro_crawl_async", return_value=[]):
+                m_res = _req(
+                    "api/keyword/maps_search",
+                    payload={"query": "YEŞİLAY MUTFAK", "country": "Türkiye", "city": "İZMİR"},
+                    headers={"X-Local-Token": token},
+                )
+            self.assertEqual(m_res["total"], 1)
+            self.assertEqual(m_res["rows"][0]["name"], "Canlı Harita Mutfak Ltd.")
+            self.assertEqual(m_res["rows"][0]["emails"], ["satis@haritamutfak.example.com.tr"])
+            self.assertAlmostEqual(m_res["rows"][0]["lat"], 38.4567, places=3)
         finally:
             server.shutdown()
             server.server_close()

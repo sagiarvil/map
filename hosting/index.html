@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/style.css?v=11.0.0">
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" defer></script>
   <script src="/xlsx-engine.js?v=7.5.5" defer></script>
-  <script src="/app.js?v=11.2.0" defer></script>
+  <script src="/app.js?v=11.3.0" defer></script>
 </head>
 <body class="flow-home">
   <!-- AppFlow Header Bar -->
@@ -24,6 +24,7 @@
       <button id="flowBackBtn" class="btn btn-secondary sm" type="button" aria-label="Önceki ekrana dön" hidden>← Geri</button>
       <nav class="netsis-menu-ribbon subtle-hide" aria-label="Sistem Menüsü">
         <span data-open-workspace="search" title="Firma &amp; İstihbarat Arama">Firma Arama</span>
+        <span data-open-workspace="maps_harvester" title="Yandex Harita + Bing Maps + OSM Canlı Kazıma">Canlı Harita</span>
         <span data-open-workspace="keyword_harvester" title="Anahtar Kelime ile Telefon &amp; Mail Çıkarma">Anahtar Kelime Avcısı</span>
         <span data-open-workspace="export" title="Toplu Excel İhracatı">Toplu Excel</span>
         <span data-open-workspace="enrich" title="Derin Web &amp; E-Posta Tarama">E-Posta Tara</span>
@@ -126,6 +127,15 @@
             </span>
             <span class="netsis-tile-name">Anahtar Kelime Avcısı</span>
             <small class="netsis-tile-sub">1.73M FTS5 + Canlı Akış</small>
+          </button>
+
+          <!-- 06. Canlı Harita Avcısı (Yandex Harita + Bing Maps + OSM) -->
+          <button type="button" class="netsis-tile" data-open-workspace="maps_harvester" title="Yandex Harita, Bing Maps ve OSM Üzerinden Canlı İşletme Kazıma">
+            <span class="netsis-icon-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+            </span>
+            <span class="netsis-tile-name">Canlı Harita Avcısı</span>
+            <small class="netsis-tile-sub">Yandex · Bing · OSM Kazıma</small>
           </button>
         </div>
       </div>
@@ -428,6 +438,7 @@
         <div class="action-bar">
           <div class="action-group">
             <button id="searchBtn" type="button" class="primary">Firmaları Listele</button>
+            <button id="searchLiveMapsBtn" type="button" class="btn btn-secondary" title="Yandex Harita, Bing Maps ve OSM üzerinden canlı harita verisi çek">📍 Canlı Haritadan Çek</button>
             <button id="toggleSearchMapBtn" type="button" class="btn btn-secondary" title="Bulunan firmaları interaktif açık tema vektör haritada incele">🗺️ Haritada Göster</button>
             <button id="enrichBtn" type="button">Web Sitelerinden E-posta Tara</button>
             <button id="verifySmtpBatchBtn" type="button" class="btn btn-secondary" title="Listedeki kurumsal e-postaları canlı AfterShip Go SMTP/MX motoruyla doğrula">🛡️ SMTP Doğrula</button>
@@ -1089,7 +1100,7 @@
         <div class="netsis-win-titlebar">
           <div class="netsis-win-left">
             <span class="netsis-logo-l">Z</span>
-            <span class="netsis-win-title">B2B Haritalar \ 07. Tier-0 Anahtar Kelime Telefon &amp; Mail İstihbaratı</span>
+            <span id="kwViewTitle" class="netsis-win-title">B2B Haritalar \ 07. Tier-0 Anahtar Kelime Telefon &amp; Mail İstihbaratı</span>
           </div>
           <div class="netsis-win-meta">1.73M FTS5 + Flywheel · GLEIF/Wikidata · Crawl4AI SPA · GLiNER Transformer · Catch-All Çözücü · n8n/Redis SSE</div>
           <div class="netsis-win-controls">

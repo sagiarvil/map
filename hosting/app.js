@@ -2683,6 +2683,10 @@
               );
               return;
             }
+            if (allowRemoteFetch && effectiveSector) {
+              const mappedOk = await runTab1LiveMapsSearch(f, effectiveSector, cityLabel, searchCtrl.signal, mySeq);
+              if (mappedOk || mySeq !== activeSearchSeq) return;
+            }
           } catch (globalErr) {
             if (searchCtrl.signal.aborted && mySeq !== activeSearchSeq) return;
             console.warn('Global turbo search fallback to live browser Overpass:', globalErr);
@@ -2731,6 +2735,11 @@
                 $('districtStrip').replaceChildren();
               }
               return;
+            }
+
+            if (allowRemoteFetch && effectiveSector) {
+              const mappedOk = await runTab1LiveMapsSearch(f, effectiveSector, cityLabel, searchCtrl.signal, mySeq);
+              if (mappedOk || mySeq !== activeSearchSeq) return;
             }
 
             if (f.city === '__all__' || f.city === '__all_country__') {
@@ -4448,6 +4457,7 @@
   const WORKSPACES = {
     launchpad: { id: 'viewLaunchpad', breadcrumb: 'B2B Haritalar', title: 'Kısayollarım', taskbarTitle: 'Masaüstü' },
     search: { id: 'viewSearch', breadcrumb: 'B2B Haritalar / İstihbarat', title: '01. Firma & İstihbarat Arama', taskbarTitle: 'B2B Haritalar \\ Firma Arama' },
+    maps_harvester: { id: 'viewKeywordHarvester', breadcrumb: 'B2B Haritalar / Canlı Harita Avcısı', title: '08. Canlı Harita Avcısı (Yandex · Bing · OSM)', taskbarTitle: 'B2B Haritalar \\ Canlı Harita Avcısı' },
     keyword_harvester: { id: 'viewKeywordHarvester', breadcrumb: 'B2B Haritalar / Anahtar Kelime Avcısı', title: '07. Tier-0 Anahtar Kelime Telefon & Mail Avcısı', taskbarTitle: 'B2B Haritalar \\ Anahtar Kelime Avcısı' },
     export: { id: 'viewExport', breadcrumb: 'B2B Haritalar / Veri İhracatı', title: '02. Toplu Excel & Veri İhracatı', taskbarTitle: 'B2B Haritalar \\ Toplu Excel' },
     enrich: { id: 'viewEnrich', breadcrumb: 'B2B Haritalar / İletişim', title: '03. E-Posta & İletişim Tarama', taskbarTitle: 'B2B Haritalar \\ E-Posta Tarama' },
@@ -4458,6 +4468,46 @@
 
   let activeWorkspace = 'launchpad';
   const workspaceHistory = [];
+
+  async function runTab1LiveMapsSearch(f, queryTerm, cityLabel, signal, seqId) {
+    const cleanQ = String(queryTerm || f.sector || '').trim();
+    if (!turboConnected || cleanQ.length < 2) return false;
+    setStatus(
+      `${cityLabel} için Canlı Harita Motorları (Yandex Harita + Bing Maps + OSM) taranıyor…`,
+      'Canlı Harita',
+      false,
+      58
+    );
+    try {
+      const mRes = await turboApi('keyword/maps_search', {
+        query: cleanQ,
+        country: f.country || 'Türkiye',
+        city: (f.city === '__all__' || f.city === '__all_country__') ? '' : (f.cityDisplay || f.city || ''),
+        include_browser_engines: true,
+        crawl_sites: true,
+        limit: 30,
+      }, 24000, signal);
+      if (seqId !== activeSearchSeq) return false;
+      if (mRes && Array.isArray(mRes.rows) && mRes.rows.length > 0) {
+        activeMode = 'turbo-db';
+        turboPageData = mRes;
+        renderTableRows(mRes.rows, mRes.total || mRes.rows.length, mRes);
+        const engStr = (mRes.sources_used || mRes.engines_used || []).join(' · ') || 'Yandex · Bing · OSM';
+        setStatus(
+          `${cityLabel} · "${cleanQ}" için canlı harita kazıma ile ${fmt(mRes.rows.length)} firma bulundu (${engStr}).`,
+          'Canlı Harita Aktif',
+          false,
+          null
+        );
+        $('districtStrip').replaceChildren();
+        return true;
+      }
+    } catch (mapErr) {
+      if (signal && signal.aborted && seqId !== activeSearchSeq) return false;
+      console.warn('Live maps Tab-1 fallback warning:', mapErr);
+    }
+    return false;
+  }
 
   function openWorkspace(key, pushHistory = true) {
     const ws = WORKSPACES[key];
@@ -4470,7 +4520,20 @@
 
     for (const k of Object.keys(WORKSPACES)) {
       const elSection = $(WORKSPACES[k].id);
-      if (elSection) elSection.hidden = (k !== key);
+      if (elSection) elSection.hidden = true;
+    }
+    const targetSection = $(ws.id);
+    if (targetSection) targetSection.hidden = false;
+
+    const kwWinTitle = $('kwViewTitle');
+    if (kwWinTitle) {
+      kwWinTitle.textContent = key === 'maps_harvester'
+        ? 'B2B Haritalar \\ 08. Canlı Harita Avcısı (Yandex Harita + Bing Maps + OSM)'
+        : 'B2B Haritalar \\ 07. Tier-0 Anahtar Kelime Telefon & Mail İstihbaratı';
+    }
+    if (key === 'maps_harvester') {
+      if ($('kwVecMaps')) $('kwVecMaps').checked = true;
+      setTimeout(() => { if ($('kwInput')) $('kwInput').focus(); }, 60);
     }
 
     if (key === 'launchpad') {
@@ -5001,6 +5064,35 @@
 
     const toggleMapBtn = $('toggleSearchMapBtn');
     if (toggleMapBtn) toggleMapBtn.addEventListener('click', toggleSearchMap);
+
+    const liveMapsBtn = $('searchLiveMapsBtn');
+    if (liveMapsBtn) {
+      liveMapsBtn.addEventListener('click', async () => {
+        if (!turboConnected) await probeTurboBridge(true);
+        const f = currentFilters();
+        const cityLabel = f.cityDisplay || f.city;
+        const qTerm = f.sector || (f.naceCode ? naceToSectorHint(f.naceCode) : '');
+        if (!qTerm || qTerm.length < 2) {
+          setStatus('Canlı haritadan çekmek için Sektör/Firma kutusuna en az 2 karakter yazın.', 'Bilgi', false, null);
+          if ($('sectorInput')) $('sectorInput').focus();
+          return;
+        }
+        hasStartedSearch = true;
+        liveMapsBtn.disabled = true;
+        liveMapsBtn.textContent = '⏳ Harita Taranıyor…';
+        const seqId = ++activeSearchSeq;
+        const ctrl = new AbortController();
+        try {
+          const ok = await runTab1LiveMapsSearch(f, qTerm, cityLabel, ctrl.signal, seqId);
+          if (!ok) {
+            setStatus('Canlı haritalarda bu terim için ek kayıt bulunamadı; Anahtar Kelime Avcısını deneyebilirsiniz.', 'Bilgi', false, null);
+          }
+        } finally {
+          liveMapsBtn.disabled = false;
+          liveMapsBtn.textContent = '📍 Canlı Haritadan Çek';
+        }
+      });
+    }
 
     // Enterprise Suite Navigation & Controls
     const taskbarHome = $('taskbarHomeBtn');

@@ -3371,6 +3371,165 @@ def harvest_contacts_by_keyword(
     return res
 
 
+def search_live_maps_direct(
+    query: str,
+    country: str = "Türkiye",
+    city: str = "",
+    include_browser_engines: bool = True,
+    crawl_sites: bool = True,
+    limit: int = 30,
+) -> Dict[str, Any]:
+    """Dedicated 5-Engine Live Maps Search (Yandex Harita + Bing Maps + OSM Nominatim/Photon + SearXNG-Map)
+    compatible with both Tab 1 (Firma Arama + MapLibre pins) and Tab 7/8 (Harita Avcısı)."""
+    t0 = time.perf_counter()
+    q_clean = str(query or "").strip()[:160]
+    if len(q_clean) < 2:
+        raise ValueError("Canlı harita araması için en az 2 karakterlik terim girin")
+
+    country_clean = str(country or "Türkiye").strip() or "Türkiye"
+    city_clean = "" if city in ("__all__", "__all_country__", "Tüm Şehirler") else str(city or "").strip()[:100]
+    scope_val = "tr" if fold_text(country_clean) in ("turkiye", "turkey") else "country"
+    scope_info = resolve_country_scope(scope_val, country_clean, city_clean)
+    profile = expand_keyword_profile(q_clean)
+    def_iso = scope_info["iso"] if scope_info["iso"] != "WORLD" else "TR"
+
+    map_query = f"{q_clean} {city_clean}".strip()
+    maps_data = _query_smart_maps_sync(
+        map_query,
+        is_tr=scope_info["is_tr"],
+        searxng_url=_resolve_active_searxng_url(),
+        include_browser_engines=include_browser_engines,
+        limit=limit,
+        timeout=11.0,
+    )
+    map_leads, map_q_items = _map_pois_to_leads(maps_data.get("merged_pois") or [], q_clean, scope_info)
+    sources_used = list(maps_data.get("engines_used") or [])
+
+    micro_leads: List[Dict[str, Any]] = []
+    if crawl_sites and map_q_items:
+        try:
+            micro_leads = asyncio.run(_phase1_micro_crawl_async(map_q_items[:6], profile, def_iso))
+        except RuntimeError:
+            loop = asyncio.new_event_loop()
+            try:
+                micro_leads = loop.run_until_complete(_phase1_micro_crawl_async(map_q_items[:6], profile, def_iso))
+            finally:
+                loop.close()
+        except Exception:
+            logging.getLogger(__name__).debug("live maps micro-crawl skip", exc_info=True)
+        if micro_leads:
+            city_disp = _tr_title(city_clean) if city_clean else ""
+            city_f = fold_text(city_clean)
+            for ml in micro_leads:
+                if city_disp and not ml.get("city") and city_f and city_f in fold_text(f"{ml.get('company_name', '')} {ml.get('text_blob', '')}"):
+                    ml["city"] = city_disp
+            sources_used.append(f"L1:Canlı-Mikro-Tarama ({len(micro_leads)})")
+
+    merged = _merge_leads([*micro_leads, *map_leads])
+    scored = [_score_and_enrich_lead(ld, profile, verify_mx=False) for ld in merged]
+    scored = [r for r in scored if r["emails"] or r["phone_numbers"] or r["decision_makers"]]
+    city_sort_f = fold_text(city_clean)
+    scored.sort(
+        key=lambda r: (
+            0 if "Birebir Marka Eşleşmesi" in (r.get("match_reasons") or []) else 1,
+            0 if (city_sort_f and city_sort_f in fold_text(f"{r.get('city', '')} {r.get('address', '')} {r.get('company_name', '')}")) else 1,
+            -r["relevance_score"],
+            -(len(r["emails"]) + len(r["phones"])),
+        )
+    )
+    scored = scored[:limit]
+
+    try:
+        import catalog as _cat_mod
+    except Exception:
+        _cat_mod = None  # type: ignore[assignment]
+
+    tab1_rows: List[Dict[str, Any]] = []
+    w_web = w_em = w_ph = w_both = w_wa = w_efat = 0
+    for idx, r in enumerate(scored, start=1):
+        cids = r.get("corporate_ids") or {}
+        lat_v: Any = None
+        lon_v: Any = None
+        if isinstance(cids.get("gps"), str) and "," in cids["gps"]:
+            parts = cids["gps"].split(",", 1)
+            try:
+                lat_v, lon_v = float(parts[0]), float(parts[1])
+            except ValueError:
+                lat_v = lon_v = None
+        ems = list(r.get("emails") or [])
+        phs = list(r.get("phone_numbers") or [])
+        wa_urls = list(r.get("whatsapp_urls") or [])
+        wa_url = wa_urls[0] if wa_urls else ""
+        wa_num = next((p for p in phs if f"https://wa.me/{p.lstrip('+')}" == wa_url), phs[0] if (wa_url and phs) else "")
+        nace_code = ""
+        nace_title = ""
+        is_efat = False
+        if _cat_mod is not None:
+            nace_code, nace_title = _cat_mod.resolve_nace(r.get("category") or "", r.get("company_name") or "")
+            is_efat = _cat_mod.is_efatura_company(r.get("company_name") or "", ems)
+        if r.get("website"):
+            w_web += 1
+        if ems:
+            w_em += 1
+        if phs:
+            w_ph += 1
+        if ems and phs:
+            w_both += 1
+        if wa_url:
+            w_wa += 1
+        if is_efat:
+            w_efat += 1
+        tab1_rows.append({
+            "id": f"map-{idx}-{r.get('domain') or idx}",
+            "name": r.get("company_name") or q_clean,
+            "category": r.get("category") or q_clean,
+            "city": r.get("city") or city_clean or country_clean,
+            "district": r.get("district") or "",
+            "website": r.get("website") or "",
+            "emails": ems,
+            "phones": phs,
+            "address": r.get("address") or r.get("snippet") or "",
+            "lat": lat_v,
+            "lon": lon_v,
+            "confidence": round(min(1.0, (r.get("relevance_score") or 75) / 100.0), 2),
+            "source": " + ".join(r.get("waterfall_stages") or [r.get("source_channel") or "Canlı Harita"]),
+            "nace_code": nace_code,
+            "nace_title": nace_title,
+            "efatura": is_efat,
+            "whatsapp": wa_url,
+            "whatsapp_num": wa_num,
+            "tech": "",
+            "decision_makers": r.get("decision_makers") or [],
+            "waterfall_stages": r.get("waterfall_stages") or [],
+        })
+
+    if _ent is not None and scored:
+        try:
+            _ent.persist_flywheel_records(scored, q_clean, sqlite_path=ROOT / "data" / "leads.sqlite3")
+        except Exception:
+            logging.getLogger(__name__).debug("live maps flywheel skip", exc_info=True)
+
+    return {
+        "query": q_clean,
+        "country": scope_info["country"],
+        "city": city_clean,
+        "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+        "sources_used": sources_used,
+        "engines_used": maps_data.get("engines_used") or [],
+        "total": len(tab1_rows),
+        "websites": w_web,
+        "with_email": w_em,
+        "with_phone": w_ph,
+        "with_both": w_both,
+        "with_whatsapp": w_wa,
+        "with_efatura": w_efat,
+        "with_tech": w_em,
+        "districts": [],
+        "rows": tab1_rows,
+        "records": scored,
+    }
+
+
 def export_harvest_xlsx(records: List[Dict[str, Any]], keyword: str, dest_path: pathlib.Path | str) -> pathlib.Path:
     dest = pathlib.Path(dest_path)
     if _xlsxwriter is None:
