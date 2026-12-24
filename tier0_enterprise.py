@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 
 import asyncio
+import base64
 import datetime as dt
 import hashlib
 import hmac
@@ -30,7 +31,7 @@ import unicodedata
 import uuid
 import xml.etree.ElementTree as ET
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
-from urllib.parse import quote_plus, urljoin, urlsplit
+from urllib.parse import parse_qs, quote_plus, unquote, urljoin, urlsplit
 
 try:
     import httpx
@@ -51,6 +52,11 @@ try:
     import psycopg as _psycopg
 except Exception:  # pragma: no cover
     _psycopg = None  # type: ignore[assignment]
+
+try:
+    from selectolax.lexbor import LexborHTMLParser as _LexborHTMLParser
+except Exception:  # pragma: no cover
+    _LexborHTMLParser = None  # type: ignore[assignment]
 
 _GLiNER = None  # Lazy-imported inside ensure_gliner_loaded() to avoid slow/fragile Torch import on startup
 _GLINER_SPEC_AVAILABLE = False
@@ -190,6 +196,8 @@ def get_enterprise_capabilities() -> Dict[str, Any]:
         "reacher_fcrdns_host": os.environ.get("REACHER_HELLO_NAME", "").strip(),
         "gliner_package_available": _GLINER_SPEC_AVAILABLE,
         "gliner_model_warm": _GLINER_MODEL is not None or gliner_cached,
+        "maps_engines_active": True,
+        "maps_browser_engines_active": bool(crawl4ai_url),
     }
 
 
@@ -472,6 +480,542 @@ async def fetch_wikidata_executives_and_site(company_or_kw: str, limit: int = 4)
         return []
 
 
+async def fetch_photon_osm_businesses(query: str, limit: int = 8) -> List[Dict[str, Any]]:
+    """Query OpenStreetMap Photon API for real mapped businesses (name, city, street, phone, website)."""
+    q = str(query or "").strip()
+    if len(q) < 3 or httpx is None:
+        return []
+    try:
+        async with httpx.AsyncClient(timeout=3.5, headers={"User-Agent": _USER_AGENT}) as client:
+            r = await client.get("https://photon.komoot.io/api/", params={"q": q, "limit": min(12, max(1, limit))})
+            if r.status_code != 200:
+                return []
+            feats = (r.json().get("features") or [])
+    except Exception as exc:
+        logging.getLogger(__name__).debug("photon osm fetch failed: %s", exc)
+        return []
+
+    out: List[Dict[str, Any]] = []
+    for f in feats:
+        props = f.get("properties") or {}
+        coords = (f.get("geometry") or {}).get("coordinates") or []
+        name = str(props.get("name") or "").strip()
+        if not name:
+            continue
+        ext = props.get("extra") or {}
+        phone = str(props.get("phone") or ext.get("phone") or ext.get("contact:phone") or "").strip()
+        ws = str(props.get("website") or ext.get("website") or ext.get("contact:website") or "").strip()
+        email = str(ext.get("email") or ext.get("contact:email") or "").strip()
+        city = str(props.get("city") or props.get("state") or "").strip()
+        district = str(props.get("district") or props.get("suburb") or "").strip()
+        country = str(props.get("country") or "").strip()
+        street = " ".join(x for x in (props.get("street"), props.get("housenumber")) if x)
+        out.append({
+            "name": name, "phone": phone, "website": ws, "email": email,
+            "phones": [phone] if phone else [],
+            "websites": [ws] if ws else [],
+            "city": city, "district": district, "country": country, "address": street,
+            "lat": float(coords[1]) if len(coords) >= 2 else None,
+            "lon": float(coords[0]) if len(coords) >= 2 else None,
+            "source": "OSM-Photon",
+        })
+    return out
+
+
+async def fetch_nominatim_osm_businesses(query: str, limit: int = 8) -> List[Dict[str, Any]]:
+    """Query official OpenStreetMap Nominatim API with extratags=1 (phone, website, email, address)."""
+    q = str(query or "").strip()
+    if len(q) < 3 or httpx is None:
+        return []
+    try:
+        async with httpx.AsyncClient(timeout=4.0, headers={"User-Agent": "HaritalarTier0/2.0"}) as client:
+            r = await client.get(
+                "https://nominatim.openstreetmap.org/search",
+                params={"q": q, "format": "jsonv2", "extratags": 1, "addressdetails": 1, "limit": min(12, max(1, limit))},
+            )
+            if r.status_code != 200:
+                return []
+            rows = r.json()
+            if not isinstance(rows, list):
+                return []
+    except Exception as exc:
+        logging.getLogger(__name__).debug("nominatim fetch failed: %s", exc)
+        return []
+
+    out: List[Dict[str, Any]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        ext = row.get("extratags") or {}
+        addr = row.get("address") or {}
+        name = str(row.get("name") or "").strip()
+        if not name:
+            continue
+        phone = str(ext.get("phone") or ext.get("contact:phone") or ext.get("mobile") or "").strip()
+        ws = str(ext.get("website") or ext.get("contact:website") or ext.get("url") or "").strip()
+        email = str(ext.get("email") or ext.get("contact:email") or "").strip()
+        if not (phone or ws or email):
+            continue
+        city = str(addr.get("city") or addr.get("province") or addr.get("state") or "").strip()
+        district = str(addr.get("town") or addr.get("suburb") or addr.get("city_district") or "").strip()
+        country = str(addr.get("country") or "").strip()
+        out.append({
+            "name": name,
+            "phone": phone,
+            "phones": [p.strip() for p in re.split(r"[;|]", phone) if p.strip()] if phone else [],
+            "website": ws,
+            "websites": [ws] if ws else [],
+            "email": email,
+            "city": city,
+            "district": district,
+            "country": country,
+            "address": str(row.get("display_name") or "")[:220],
+            "category": str(row.get("type") or row.get("category") or ""),
+            "lat": float(row["lat"]) if row.get("lat") else None,
+            "lon": float(row["lon"]) if row.get("lon") else None,
+            "source": "OSM-Nominatim",
+        })
+    return out
+
+
+async def fetch_searxng_map_pois(query: str, searxng_url: str = "", limit: int = 10) -> List[Dict[str, Any]]:
+    """Query active SearXNG Map category aggregator (<0.5s)."""
+    base = str(searxng_url or "").strip().rstrip("/") or resolve_service_url("SEARXNG_URL", "http://127.0.0.1:8088", "/", timeout=1.2)
+    if not base or not query or httpx is None:
+        return []
+    try:
+        async with httpx.AsyncClient(timeout=3.5) as client:
+            r = await client.get(f"{base}/search", params={"q": query, "format": "json", "categories": "map"})
+            if r.status_code != 200:
+                return []
+            items = (r.json() or {}).get("results") or []
+    except Exception as exc:
+        logging.getLogger(__name__).debug("searxng map failed: %s", exc)
+        return []
+
+    out: List[Dict[str, Any]] = []
+    for it in items[:limit]:
+        name = str(it.get("title") or "").strip()
+        if not name:
+            continue
+        addr_obj = it.get("address") or {}
+        addr_str = ""
+        city_str = ""
+        if isinstance(addr_obj, dict):
+            city_str = str(addr_obj.get("locality") or addr_obj.get("state") or "")
+            addr_str = ", ".join(str(x) for x in (addr_obj.get("road"), addr_obj.get("house_number"), city_str) if x)
+        elif isinstance(addr_obj, str):
+            addr_str = addr_obj
+        ws = str(it.get("url") or "").strip()
+        if "openstreetmap.org" in ws:
+            ws = ""
+        out.append({
+            "name": name,
+            "phone": "",
+            "phones": [],
+            "website": ws,
+            "websites": [ws] if ws else [],
+            "email": "",
+            "city": city_str,
+            "district": "",
+            "country": str(addr_obj.get("country") or "") if isinstance(addr_obj, dict) else "",
+            "address": addr_str[:220],
+            "lat": it.get("latitude"),
+            "lon": it.get("longitude"),
+            "source": "SearXNG-Map",
+        })
+    return out
+
+
+_MAP_PHONE_RX = re.compile(
+    r"(?:\+\d{1,3}|0)\s*\(?\s*\d{2,4}\s*\)?[\s.\-]*\d{2,4}[\s.\-]*\d{2}[\s.\-]*\d{2,4}"
+)
+
+
+def parse_yandex_maps_state_json(html_text: str, limit: int = 20) -> List[Dict[str, Any]]:
+    """Parse Yandex Harita/Maps SSR script.state-view JSON & DOM cards cleanly without network I/O."""
+    if not html_text:
+        return []
+    out: List[Dict[str, Any]] = []
+    seen_keys: Set[str] = set()
+
+    def _add_poi(item: Dict[str, Any]) -> None:
+        if len(out) >= limit or not isinstance(item, dict):
+            return
+        title = str(item.get("title") or item.get("name") or "").strip()
+        if not title:
+            return
+        phones_raw: List[str] = []
+        for ph in (item.get("phones") or []):
+            if isinstance(ph, dict):
+                val = str(ph.get("value") or ph.get("number") or "").strip()
+                if val:
+                    phones_raw.append(val)
+            elif isinstance(ph, str) and ph.strip():
+                phones_raw.append(ph.strip())
+        urls_raw: List[str] = [
+            str(u).strip() for u in (item.get("urls") or [])
+            if isinstance(u, str) and str(u).strip().startswith(("http://", "https://"))
+        ]
+        addr = str(item.get("address") or item.get("shortAddress") or "").strip()
+        if not phones_raw and not urls_raw and not addr:
+            return
+        coords = item.get("coordinates") or []
+        lon_v = float(coords[0]) if isinstance(coords, list) and len(coords) >= 2 and isinstance(coords[0], (int, float)) else None
+        lat_v = float(coords[1]) if isinstance(coords, list) and len(coords) >= 2 and isinstance(coords[1], (int, float)) else None
+        dedup_k = f"{_fold(title)}|{','.join(phones_raw[:2])}|{addr[:40]}"
+        if dedup_k in seen_keys:
+            return
+        seen_keys.add(dedup_k)
+        cats = item.get("categories") or []
+        cat_name = str(cats[0].get("name") or "") if (cats and isinstance(cats[0], dict)) else ""
+        city_guess = ""
+        if "," in addr:
+            city_guess = addr.split(",")[0].strip()
+        out.append({
+            "name": title[:140],
+            "phone": phones_raw[0] if phones_raw else "",
+            "phones": list(dict.fromkeys(phones_raw)),
+            "website": urls_raw[0] if urls_raw else "",
+            "websites": list(dict.fromkeys(urls_raw)),
+            "email": "",
+            "city": city_guess,
+            "district": "",
+            "country": "",
+            "address": addr[:220],
+            "category": cat_name[:80],
+            "lat": lat_v,
+            "lon": lon_v,
+            "source": "Yandex-Harita",
+        })
+
+    def _walk_json(obj: Any, depth: int = 0) -> None:
+        if depth > 7 or len(out) >= limit:
+            return
+        if isinstance(obj, dict):
+            if ("phones" in obj or "urls" in obj or "coordinates" in obj) and ("title" in obj or "name" in obj):
+                _add_poi(obj)
+            for v in obj.values():
+                if isinstance(v, (dict, list)):
+                    _walk_json(v, depth + 1)
+        elif isinstance(obj, list):
+            for el in obj[:40]:
+                if isinstance(el, (dict, list)):
+                    _walk_json(el, depth + 1)
+
+    blobs: List[str] = []
+    if _LexborHTMLParser is not None:
+        try:
+            tree = _LexborHTMLParser(html_text)
+            for sc in tree.css('script.state-view, script[type="application/json"]'):
+                txt = (sc.text() or "").strip()
+                if len(txt) > 200 and txt.startswith("{"):
+                    blobs.append(txt)
+        except Exception as exc:
+            logging.getLogger(__name__).debug("yandex lexbor parse error: %s", exc)
+    else:
+        for m in re.finditer(r'<script[^>]+(?:state-view|application/json)[^>]*>(.*?)</script>', html_text, re.I | re.S):
+            txt = m.group(1).strip()
+            if len(txt) > 200 and txt.startswith("{"):
+                blobs.append(txt)
+
+    for b in blobs[:4]:
+        try:
+            parsed = json.loads(b)
+            # Fast-path direct Yandex search results list before deep AST walk
+            sr = parsed.get("search") if isinstance(parsed, dict) else None
+            if isinstance(sr, dict):
+                items = ((sr.get("results") or {}).get("items")) if isinstance(sr.get("results"), dict) else None
+                if isinstance(items, list):
+                    for it in items:
+                        _add_poi(it)
+            if len(out) < limit:
+                _walk_json(parsed)
+        except Exception as exc:
+            logging.getLogger(__name__).debug("yandex json blob skip: %s", exc)
+
+    # DOM snippet fallback if SSR JSON was stripped
+    if not out and _LexborHTMLParser is not None:
+        try:
+            tree = _LexborHTMLParser(html_text)
+            for node in tree.css(".search-business-snippet-view, .search-snippet-view"):
+                t_node = node.css_first(".search-business-snippet-view__title, .search-snippet-view__title")
+                title = (t_node.text(strip=True) if t_node else "").strip()
+                if not title:
+                    continue
+                txt = node.text(separator=" | ", strip=True)
+                ph_matches = [m.group(0).strip() for m in _MAP_PHONE_RX.finditer(txt)]
+                a_node = node.css_first(".search-business-snippet-view__address, .search-snippet-view__description")
+                addr = (a_node.text(strip=True) if a_node else "").strip()
+                links = [a.attributes.get("href", "") for a in node.css('a[href^="http"]') if "yandex." not in str(a.attributes.get("href", ""))]
+                _add_poi({"title": title, "phones": ph_matches, "urls": links[:2], "address": addr})
+        except Exception as exc:
+            logging.getLogger(__name__).debug("yandex DOM fallback skip: %s", exc)
+
+    return out[:limit]
+
+
+def _decode_bing_ck_link(href: str) -> Tuple[str, Dict[str, Tuple[float, float]]]:
+    """Unmask Bing tracking link (/ck/a?...&u=a1...) into real website URL + ppois GPS map."""
+    website = ""
+    coords_by_name: Dict[str, Tuple[float, float]] = {}
+    if not href or "u=" not in href:
+        return website, coords_by_name
+    try:
+        qs = parse_qs(urlsplit(href).query)
+        u_val = (qs.get("u") or [""])[0]
+        if not u_val.startswith("a1"):
+            return website, coords_by_name
+        b64_payload = u_val[2:]
+        b64_payload += "=" * ((-len(b64_payload)) % 4)
+        decoded = base64.urlsafe_b64decode(b64_payload.encode("ascii", "ignore")).decode("utf-8", "ignore")
+        if "alink/link" in decoded:
+            dec_qs = parse_qs(urlsplit(decoded).query)
+            raw_target = unquote((dec_qs.get("url") or [""])[0]).strip()
+            if raw_target.startswith(("http://", "https://")) and "bing.com" not in raw_target:
+                website = raw_target
+        elif decoded.startswith(("http://", "https://")) and "bing.com" not in decoded:
+            website = decoded
+        if "ppois=" in decoded:
+            m_qs = parse_qs(urlsplit(decoded if "://" in decoded else f"https://www.bing.com{decoded}").query)
+            ppois_raw = (m_qs.get("ppois") or [""])[0]
+            for seg in ppois_raw.split("~"):
+                parts = seg.split("_")
+                if len(parts) >= 3:
+                    try:
+                        lat_v, lon_v = float(parts[0]), float(parts[1])
+                        nm_fold = _fold(unquote("_".join(parts[2:-1]) if len(parts) >= 4 else parts[2]))
+                        if nm_fold:
+                            coords_by_name[nm_fold] = (lat_v, lon_v)
+                    except ValueError:
+                        continue
+    except Exception as exc:
+        logging.getLogger(__name__).debug("bing ck decode skip: %s", exc)
+    return website, coords_by_name
+
+
+def parse_bing_local_cards(html_text: str, limit: int = 20) -> List[Dict[str, Any]]:
+    """Parse Bing Local Pack (.b_maglistcard[data-type='Business'] + .b_entityTP) with CK URL unmasking."""
+    if not html_text or _LexborHTMLParser is None:
+        return []
+    tree = _LexborHTMLParser(html_text)
+    out: List[Dict[str, Any]] = []
+    seen_names: Set[str] = set()
+    global_coords: Dict[str, Tuple[float, float]] = {}
+
+    cards = tree.css('.b_maglistcard[data-type="Business"], .b_maglistcard[data-n], .b_entityTP .b_vList, .lc_content')
+    for card in cards:
+        if len(out) >= limit:
+            break
+        name = str(card.attributes.get("data-n") or "").strip()
+        if not name:
+            h_el = card.css_first("h2, .b_entityTitle, strong, .lc_name")
+            name = (h_el.text(strip=True) if h_el else "").strip()
+        if not name:
+            continue
+
+        website = ""
+        for a in card.css("a[href]"):
+            href = str(a.attributes.get("href") or "").strip()
+            if "/ck/a" in href:
+                dec_ws, c_map = _decode_bing_ck_link(href)
+                global_coords.update(c_map)
+                if dec_ws and not website:
+                    website = dec_ws
+            elif href.startswith(("http://", "https://")) and "bing.com" not in href and not website:
+                website = href
+
+        raw_text = card.text(separator=" · ", strip=True)
+        phones = list(dict.fromkeys(m.group(0).strip() for m in _MAP_PHONE_RX.finditer(raw_text)))
+        if not phones and not website:
+            continue
+
+        # Parse clean address & category from .b_factrow elements
+        fact_rows = [fr.text(separator=" · ", strip=True) for fr in card.css(".b_factrow")]
+        addr = ""
+        cat = ""
+        for fr in fact_rows:
+            fr_clean = _MAP_PHONE_RX.sub("", fr).strip(" ·,")
+            if any(h in fr_clean.lower() for h in ("closed", "opens ", "open ", "kapalı", "açılış", "bugün", "yarın")):
+                if " · " in fr_clean:
+                    first_tok = fr_clean.split(" · ")[0].strip()
+                    if first_tok and not cat:
+                        cat = first_tok[:80]
+                continue
+            if any(k in fr_clean.lower() for k in ("sokak", "cad", "bulvar", "mah", "no:", "street", "ave", "road", ",")) or any(ch.isdigit() for ch in fr_clean):
+                addr = fr_clean[:200]
+            elif not cat and fr_clean and len(fr_clean) < 70:
+                cat = fr_clean[:80]
+
+        n_fold = _fold(name)
+        dedup_k = f"{n_fold}|{'|'.join(phones[:1])}"
+        if dedup_k in seen_names:
+            continue
+        seen_names.add(dedup_k)
+        lat_lon = global_coords.get(n_fold)
+        out.append({
+            "name": name[:140],
+            "phone": phones[0] if phones else "",
+            "phones": phones,
+            "website": website,
+            "websites": [website] if website else [],
+            "email": "",
+            "city": addr.split(",")[-1].strip() if "," in addr else "",
+            "district": "",
+            "country": "",
+            "address": addr,
+            "category": cat,
+            "lat": lat_lon[0] if lat_lon else None,
+            "lon": lat_lon[1] if lat_lon else None,
+            "source": "Bing-Harita",
+        })
+    return out
+
+
+_C4_PROBE_CACHE: Dict[str, Any] = {"ts": 0.0, "url": ""}
+
+
+async def _crawl4ai_fetch_html(url: str, timeout: float = 10.0, delay_before_return: float = 0.0) -> str:
+    """Shared async Chromium fetcher via local Crawl4AI (:11235) with short negative/positive probe cache."""
+    if not _is_public_url(url) or httpx is None:
+        return ""
+    now = time.monotonic()
+    if now - _C4_PROBE_CACHE["ts"] > 12.0:
+        _C4_PROBE_CACHE["url"] = resolve_service_url("CRAWL4AI_URL", "http://127.0.0.1:11235", "/health", timeout=1.0)
+        _C4_PROBE_CACHE["ts"] = now
+    c4_url = str(_C4_PROBE_CACHE["url"] or "")
+    if not c4_url:
+        return ""
+    c4_token = os.environ.get("CRAWL4AI_API_TOKEN", "").strip()
+    hdrs = {"Authorization": f"Bearer {c4_token}"} if c4_token else {}
+    c_params: Dict[str, Any] = {
+        "cache_mode": "bypass",
+        "word_count_threshold": 10,
+        "page_timeout": int(timeout * 1000),
+    }
+    if delay_before_return > 0:
+        c_params["wait_until"] = "domcontentloaded"
+        c_params["delay_before_return_html"] = delay_before_return
+    payload = {
+        "urls": [url],
+        "crawler_config": {"type": "CrawlerRunConfig", "params": c_params},
+    }
+    try:
+        async with httpx.AsyncClient(timeout=timeout + 4.0, headers=hdrs) as client:
+            r = await client.post(f"{c4_url}/crawl", json=payload)
+            if r.status_code != 200:
+                logging.getLogger(__name__).warning("crawl4ai non-200 (%s): %s %s", url[:60], r.status_code, r.text[:120])
+                return ""
+            res_list = (r.json() or {}).get("results") or []
+            if res_list and isinstance(res_list[0], dict):
+                return str(res_list[0].get("html") or res_list[0].get("cleaned_html") or res_list[0].get("markdown") or "")
+    except Exception as exc:
+        logging.getLogger(__name__).debug("crawl4ai fetch failed (%s): %s", url[:60], exc)
+    return ""
+
+
+async def fetch_yandex_maps_pois(query: str, is_tr: bool = True, limit: int = 18, timeout: float = 9.0) -> List[Dict[str, Any]]:
+    """Fetch real business POIs from Yandex Harita/Maps via Chromium SSR hydration + Redis cache."""
+    q = str(query or "").strip()
+    if len(q) < 3:
+        return []
+    rds = get_redis_client()
+    cache_key = f"haritalar:map:yandex:{hashlib.md5(f'{int(is_tr)}:{q.lower()}'.encode()).hexdigest()}"
+    if rds is not None:
+        try:
+            cached = rds.get(cache_key)
+            if cached:
+                return json.loads(cached)[:limit]
+        except Exception as exc:
+            logging.getLogger(__name__).debug("yandex cache read skip: %s", exc)
+    host = "yandex.com.tr/harita" if is_tr else "yandex.com/maps"
+    html = await _crawl4ai_fetch_html(f"https://{host}/?text={quote_plus(q)}", timeout=timeout, delay_before_return=0.8)
+    pois = parse_yandex_maps_state_json(html, limit=limit)
+    if pois and rds is not None:
+        try:
+            rds.setex(cache_key, 1800, json.dumps(pois, ensure_ascii=False))
+        except Exception as exc:
+            logging.getLogger(__name__).debug("yandex cache write skip: %s", exc)
+    return pois
+
+
+async def fetch_bing_local_map_pois(query: str, limit: int = 18, timeout: float = 8.0) -> List[Dict[str, Any]]:
+    """Fetch Bing Local Maps Business cards + decoded CK URLs + GPS via Chromium + Redis cache."""
+    q = str(query or "").strip()
+    if len(q) < 3:
+        return []
+    rds = get_redis_client()
+    cache_key = f"haritalar:map:bing:{hashlib.md5(q.lower().encode()).hexdigest()}"
+    if rds is not None:
+        try:
+            cached = rds.get(cache_key)
+            if cached:
+                return json.loads(cached)[:limit]
+        except Exception as exc:
+            logging.getLogger(__name__).debug("bing map cache read skip: %s", exc)
+    html = await _crawl4ai_fetch_html(f"https://www.bing.com/search?q={quote_plus(q)}", timeout=timeout, delay_before_return=0.5)
+    pois = parse_bing_local_cards(html, limit=limit)
+    if pois and rds is not None:
+        try:
+            rds.setex(cache_key, 1800, json.dumps(pois, ensure_ascii=False))
+        except Exception as exc:
+            logging.getLogger(__name__).debug("bing map cache write skip: %s", exc)
+    return pois
+
+
+async def fetch_smart_multi_map_intelligence(
+    query: str,
+    is_tr: bool = True,
+    searxng_url: str = "",
+    include_browser_engines: bool = True,
+    limit: int = 20,
+    timeout: float = 9.0,
+) -> Dict[str, Any]:
+    """Unified 5-Engine Smart Map Extractor (Yandex Harita + Bing Maps + Nominatim + Photon + SearXNG-Map)."""
+    q = str(query or "").strip()
+    if len(q) < 2:
+        return {"photon": [], "nominatim": [], "searxng_map": [], "bing_maps": [], "yandex_maps": [], "merged_pois": [], "engines_used": []}
+
+    tasks: Dict[str, asyncio.Task[Any]] = {
+        "photon": asyncio.create_task(fetch_photon_osm_businesses(q, limit=min(10, limit))),
+        "nominatim": asyncio.create_task(fetch_nominatim_osm_businesses(q, limit=min(10, limit))),
+        "searxng_map": asyncio.create_task(fetch_searxng_map_pois(q, searxng_url=searxng_url, limit=min(10, limit))),
+    }
+    if include_browser_engines:
+        now = time.monotonic()
+        if now - _C4_PROBE_CACHE["ts"] > 12.0:
+            _C4_PROBE_CACHE["url"] = resolve_service_url("CRAWL4AI_URL", "http://127.0.0.1:11235", "/health", timeout=1.0)
+            _C4_PROBE_CACHE["ts"] = now
+        if _C4_PROBE_CACHE["url"]:
+            tasks["bing_maps"] = asyncio.create_task(fetch_bing_local_map_pois(q, limit=limit, timeout=max(4.5, timeout - 1.5)))
+            tasks["yandex_maps"] = asyncio.create_task(fetch_yandex_maps_pois(q, is_tr=is_tr, limit=limit, timeout=max(5.0, timeout)))
+
+    await asyncio.wait(list(tasks.values()), timeout=timeout)
+    out: Dict[str, Any] = {"engines_used": []}
+    merged: List[Dict[str, Any]] = []
+    label_map = {
+        "yandex_maps": "L2:Yandex-Harita",
+        "bing_maps": "L2:Bing-Harita",
+        "nominatim": "L2:OSM-Nominatim",
+        "photon": "L2:OSM-Photon",
+        "searxng_map": "L2:SearXNG-Map",
+    }
+    for key in ("yandex_maps", "bing_maps", "nominatim", "photon", "searxng_map"):
+        tk = tasks.get(key)
+        res_list: List[Dict[str, Any]] = []
+        if tk is not None:
+            if tk.done() and not tk.cancelled() and not tk.exception() and isinstance(tk.result(), list):
+                res_list = tk.result()
+            elif not tk.done():
+                tk.cancel()
+        out[key] = res_list
+        if res_list:
+            out["engines_used"].append(f"{label_map[key]} ({len(res_list)})")
+            merged.extend(res_list)
+    out["merged_pois"] = merged
+    return out
+
+
 async def fetch_rdap_domain_intel(domain: str) -> Dict[str, Any]:
     """Fetch public RDAP registry telemetry (registrar, org name, abuse/tech contact email, registration age)."""
     dom = str(domain or "").strip().lower().lstrip("www.")
@@ -658,38 +1202,7 @@ def looks_like_js_spa_or_challenge(html_text: str) -> bool:
 
 async def fetch_with_crawl4ai_spa(url: str, timeout: float = 11.0) -> str:
     """Render JavaScript SPA / protected site cleanly using local Crawl4AI Chromium container (:11235)."""
-    if not _is_public_url(url) or httpx is None:
-        return ""
-    c4_url = resolve_service_url("CRAWL4AI_URL", "http://127.0.0.1:11235", "/health", timeout=1.5)
-    if not c4_url:
-        return ""
-    c4_token = os.environ.get("CRAWL4AI_API_TOKEN", "").strip()
-    hdrs = {"Authorization": f"Bearer {c4_token}"} if c4_token else {}
-    payload = {
-        "urls": [url],
-        "crawler_config": {
-            "type": "CrawlerRunConfig",
-            "params": {
-                "cache_mode": "bypass",
-                "word_count_threshold": 10,
-                "page_timeout": int(timeout * 1000),
-            },
-        },
-    }
-    try:
-        async with httpx.AsyncClient(timeout=timeout + 3.0, headers=hdrs) as client:
-            r = await client.post(f"{c4_url}/crawl", json=payload)
-            if r.status_code != 200:
-                logging.getLogger(__name__).warning("crawl4ai non-200: %s %s", r.status_code, r.text[:160])
-                return ""
-            data = r.json()
-            res_list = data.get("results") or []
-            if res_list and isinstance(res_list[0], dict):
-                return str(res_list[0].get("html") or res_list[0].get("cleaned_html") or res_list[0].get("markdown") or "")
-    except Exception as exc:
-        logging.getLogger(__name__).debug("crawl4ai exception: %s", exc)
-        return ""
-    return ""
+    return await _crawl4ai_fetch_html(url, timeout=timeout, delay_before_return=0.0)
 
 
 # ---------------------------------------------------------------------------

@@ -5303,6 +5303,7 @@
       setChip('postgres', Boolean(ent.postgres_active), `Flywheel: ${ent.postgres_active ? fmt(fwCnt) + ' Kurum' : 'SQLite'}`);
       setChip('n8n', Boolean(ent.n8n_active), `n8n DAG: ${ent.n8n_active ? 'Aktif' : 'Yerel'}`);
       setChip('crawl4ai', Boolean(ent.crawl4ai_spa_active), `Crawl4AI SPA: ${ent.crawl4ai_spa_active ? 'Aktif' : 'Kapalı'}`);
+      setChip('maps', ent.maps_engines_active !== false, `Harita Motoru: ${ent.maps_browser_engines_active ? 'Yandex+Bing+OSM' : 'OSM+Nominatim'}`);
       setChip('gliner', Boolean(ent.gliner_model_warm || ent.gliner_package_available), `GLiNER NER: ${ent.gliner_model_warm ? 'Hazır' : (ent.gliner_package_available ? 'Yüklenir' : 'Regex')}`);
       setChip('reacher', Boolean(ent.reacher_smtp_active), `Reacher SMTP: ${ent.reacher_smtp_active ? (ent.reacher_fcrdns_host || 'Açık') : 'DNS MX'}`);
       const dlqN = (dlq && dlq.total) || 0;
@@ -5338,14 +5339,29 @@
     function mergeBatchIntoRecords(newRows) {
       if (!Array.isArray(newRows) || !newRows.length) return 0;
       const map = new Map();
-      for (const r of state.records) map.set(leadKey(r), r);
+      const phoneMap = new Map();
+      const registerPhones = rec => {
+        for (const p of (rec.phone_numbers || [])) {
+          if (p) phoneMap.set(String(p), rec);
+        }
+      };
+      for (const r of state.records) {
+        map.set(leadKey(r), r);
+        registerPhones(r);
+      }
       let addedOrUpdated = 0;
 
       for (const nr of newRows) {
         const k = leadKey(nr);
-        const cur = map.get(k);
+        let cur = map.get(k);
+        if (!cur) {
+          for (const p of (nr.phone_numbers || [])) {
+            if (p && phoneMap.has(String(p))) { cur = phoneMap.get(String(p)); break; }
+          }
+        }
         if (!cur) {
           map.set(k, nr);
+          registerPhones(nr);
           state.records.unshift(nr);
           addedOrUpdated++;
         } else {
@@ -5382,10 +5398,16 @@
           cur.corporate_ids = Object.assign({}, cur.corporate_ids || {}, nr.corporate_ids || {});
           cur.relevance_score = Math.max(Number(cur.relevance_score || 0), Number(nr.relevance_score || 0));
           if (!cur.website && nr.website) cur.website = nr.website;
+          registerPhones(cur);
           addedOrUpdated++;
         }
       }
-      state.records.sort((a, b) => Number(b.relevance_score || 0) - Number(a.relevance_score || 0));
+      state.records.sort((a, b) => {
+        const ea = Array.isArray(a.match_reasons) && a.match_reasons.includes('Birebir Marka Eşleşmesi') ? 0 : 1;
+        const eb = Array.isArray(b.match_reasons) && b.match_reasons.includes('Birebir Marka Eşleşmesi') ? 0 : 1;
+        if (ea !== eb) return ea - eb;
+        return Number(b.relevance_score || 0) - Number(a.relevance_score || 0);
+      });
       return addedOrUpdated;
     }
 
@@ -5692,6 +5714,7 @@
         city: kwCity ? kwCity.value.trim() : '',
         limit: Number(kwLimit ? kwLimit.value : 500) || 500,
         useLocal: $('kwVecLocal') ? $('kwVecLocal').checked : true,
+        useMaps: $('kwVecMaps') ? $('kwVecMaps').checked : true,
         useWeb: $('kwVecWeb') ? $('kwVecWeb').checked : true,
         useGithub: $('kwVecGithub') ? $('kwVecGithub').checked : true,
         usePermSmtp: $('kwVecPermSmtp') ? $('kwVecPermSmtp').checked : true,
@@ -5699,7 +5722,7 @@
         autoStream: $('kwAutoStream') ? $('kwAutoStream').checked : true,
       };
 
-      setUiRunning(true, 18, `Faz 1: "${kw}" için 1.73M FTS5 + Flywheel + GLEIF/Wikidata + SearXNG taranıyor…`);
+      setUiRunning(true, 18, `Faz 1: "${kw}" için 1.73M FTS5 + Canlı Haritalar (Yandex/Bing/OSM) + Web OSINT taranıyor…`);
       if (elapsedTag) {
         elapsedTag.textContent = 'Çalışıyor…';
         elapsedTag.className = 'badge dist';
@@ -5732,6 +5755,7 @@
           city: opts.city,
           target_limit: opts.limit,
           use_local_db: opts.useLocal,
+          use_maps: opts.useMaps,
           use_web: opts.useWeb,
           use_github: opts.useGithub,
           use_permutation_smtp: opts.usePermSmtp,

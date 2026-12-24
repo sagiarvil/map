@@ -318,6 +318,150 @@ class KeywordHarvesterTests(unittest.TestCase):
         self.assertEqual(dlq_ent["status"], "NOT_MEASURED")
         self.assertGreaterEqual(ent.get_dlq_summary()["total"], 1)
 
+    def test_turkish_uppercase_city_brand_search_regression(self) -> None:
+        """Regression for Turkish İ/I/ü case bugs, OSM Photon, unquoted dorks & Phase-1 inline brand crawl."""
+        shard_izmir = {
+            "city": "İzmir",
+            "region": "İzmir, Türkiye",
+            "cats": ["Mutfak Mobilya & Dolap"],
+            "dists": ["Bornova"],
+            "rows": [
+                [
+                    "Ege Mutfak Tasarım A.Ş.",
+                    0,
+                    0,
+                    "https://egemutfak.example.com.tr",
+                    ["info@egemutfak.example.com.tr"],
+                    ["+90 232 555 44 11"],
+                    "Bornova Sanayi Sitesi İzmir",
+                    38.45,
+                    27.20,
+                    91,
+                ]
+            ],
+        }
+        with gzip.open(self.shards_dir / "tr_izmir.json.gz", "wb") as f:
+            f.write(json.dumps(shard_izmir, ensure_ascii=False).encode("utf-8"))
+        build_sqlite_from_shards(self.shards_dir, self.db_path)
+
+        # 1. Turkish uppercase 'İZMİR' + 'Türkiye' + scope='tr' must resolve to TR
+        sc = keyword_harvester.resolve_country_scope("tr", "Türkiye", "İZMİR")
+        self.assertEqual(sc["scope"], "tr")
+        self.assertEqual(sc["iso"], "TR")
+        self.assertTrue(sc["is_tr"])
+        self.assertEqual(sc["country"], "Türkiye")
+
+        # 2. Turkish İ title-casing & folded tokens
+        prof = keyword_harvester.expand_keyword_profile("YEŞİLAY MUTFAK")
+        self.assertIn("yesilay", prof["raw_tokens_folded"])
+        self.assertIn("mutfak", prof["raw_tokens_folded"])
+        self.assertEqual(prof["joined_nospace"], "yesilaymutfak")
+        self.assertNotIn("i\u0307", prof["decision_maker_titles"][0])
+
+        # 3. Placeholder email filtering
+        self.assertIsNone(keyword_harvester.clean_email("ornek@alanadi.com"))
+
+        # 4. SQLite LIKE Unicode İ case insensitivity via search_text
+        local_hits = keyword_harvester.search_local_sqlite_by_keyword(self.db_path, prof, sc, limit=20)
+        self.assertTrue(any(r["company_name"] == "Ege Mutfak Tasarım A.Ş." for r in local_hits))
+
+        # 5. Unquoted brand+city query must come FIRST in OSINT dorks
+        dorks = keyword_harvester.build_osint_dorks(prof, sc)
+        self.assertEqual(dorks[0][1], "YEŞİLAY MUTFAK İZMİR")
+
+        # 6. Smart Map Parsers: Yandex SSR state-view JSON + Bing Local Pack + Base64 CK unmasker
+        import base64
+        import tier0_enterprise as ent
+        yandex_html = (
+            '<html><body><script class="state-view" type="application/json">'
+            + json.dumps({
+                "search": {
+                    "results": {
+                        "items": [
+                            {
+                                "title": "Yeşilay Mutfak",
+                                "phones": [{"number": "+90 532 426 17 88", "value": "+905324261788"}],
+                                "urls": [],
+                                "address": "İzmir, Buca, Yaylacık Mah., Gazi Osman Paşa Cad., 199",
+                                "coordinates": [27.180655, 38.392079],
+                                "categories": [{"name": "Mobilya fabrikaları"}],
+                            }
+                        ]
+                    }
+                }
+            })
+            + '</script></body></html>'
+        )
+        y_pois = ent.parse_yandex_maps_state_json(yandex_html)
+        self.assertEqual(len(y_pois), 1)
+        self.assertEqual(y_pois[0]["phones"], ["+905324261788"])
+        self.assertAlmostEqual(y_pois[0]["lat"], 38.392079, places=4)
+
+        dec_payload = "https://www.bing.com/alink/link?url=https%3A%2F%2Fyesilaymutfak.example.com%2F"
+        b64_u = "a1" + base64.urlsafe_b64encode(dec_payload.encode()).decode().rstrip("=")
+        bing_html = (
+            f'<html><body><div class="b_maglistcard" data-type="Business" data-n="YEŞİLAY MUTFAK">'
+            f'<a href="https://www.bing.com/ck/a?!&&u={b64_u}">Website</a>'
+            f'<div class="b_factrow">Furniture manufacturers</div>'
+            f'<div class="b_factrow">1084/2. Sokak 1, Buca · +90 232 441 10 60</div>'
+            f'</div></body></html>'
+        )
+        b_pois = ent.parse_bing_local_cards(bing_html)
+        self.assertEqual(len(b_pois), 1)
+        self.assertEqual(b_pois[0]["website"], "https://yesilaymutfak.example.com/")
+        self.assertEqual(b_pois[0]["phones"], ["+90 232 441 10 60"])
+
+        # 7. Entity Graph Merger unifies phone-matched Yandex POI + website-matched Bing/Web lead
+        mock_maps = {
+            "merged_pois": [*y_pois, *b_pois],
+            "engines_used": ["L2:Yandex-Harita (1)", "L2:Bing-Harita (1)"],
+        }
+        mock_legal = {"gleif": [], "wikidata": []}
+
+        async def _fake_micro(targets, profile, default_country="TR"):
+            return [
+                {
+                    "company_name": "Yeşilay Mutfak İzmir Özel Ölçü",
+                    "website": "https://yesilaymutfak.example.com",
+                    "domain": "yesilaymutfak.example.com",
+                    "country": "Türkiye",
+                    "city": "",
+                    "district": "",
+                    "address": "",
+                    "category": "YEŞİLAY MUTFAK",
+                    "emails": ["yesilaymutfak@gmail.com"],
+                    "phones": [keyword_harvester.normalize_phone("+905324261788", "TR")],
+                    "whatsapp_urls": ["https://wa.me/905324261788"],
+                    "decision_makers": [],
+                    "corporate_ids": {"vkn": "", "mersis": "", "kep": "", "eu_vat": ""},
+                    "source_channel": "Doğrudan Marka Alan Adı",
+                    "waterfall_stages": ["L1:Canlı-Mikro-Tarama"],
+                    "snippet": "İzmir özel ölçü mutfak dolabı",
+                    "matched_keyword": "YEŞİLAY MUTFAK",
+                    "text_blob": "izmir ozel olcu mutfak dolabi",
+                }
+            ]
+
+        with patch("keyword_harvester.search_web_osint_dorks", return_value=([], [])), \
+             patch("keyword_harvester.search_github_osint", return_value=[]), \
+             patch("keyword_harvester._query_legal_registries_sync", return_value=mock_legal), \
+             patch("keyword_harvester._query_smart_maps_sync", return_value=mock_maps), \
+             patch("keyword_harvester._phase1_micro_crawl_async", side_effect=_fake_micro):
+            res = keyword_harvester.harvest_phase1_instant(
+                "YEŞİLAY MUTFAK", scope="tr", country="Türkiye", city="İZMİR", db_path=self.db_path, target_limit=50
+            )
+
+        recs = res["records"]
+        names = [r["company_name"] for r in recs]
+        self.assertGreaterEqual(len(recs), 2)
+        self.assertEqual(recs[0]["company_name"], "Yeşilay Mutfak İzmir Özel Ölçü")
+        self.assertEqual(recs[0]["city"], "İzmir")
+        self.assertIn("+905324261788", recs[0]["phone_numbers"])
+        self.assertIn("+902324411060", recs[0]["phone_numbers"])
+        self.assertIn("yesilaymutfak@gmail.com", recs[0]["emails"])
+        self.assertIn("Birebir Marka Eşleşmesi", recs[0]["match_reasons"])
+        self.assertIn("Ege Mutfak Tasarım A.Ş.", names)
+
 
 if __name__ == "__main__":
     unittest.main()

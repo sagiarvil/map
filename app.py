@@ -1010,6 +1010,7 @@ class Handler(BaseHTTPRequestHandler):
                 use_web = bool(d.get('use_web', True))
                 use_gh = bool(d.get('use_github', True))
                 use_ct = bool(d.get('use_ct', False))
+                use_maps = bool(d.get('use_maps', True))
                 fast_p1 = bool(d.get('fast_phase1', True))
                 if fast_p1:
                     res = keyword_harvester.harvest_phase1_instant(
@@ -1023,6 +1024,7 @@ class Handler(BaseHTTPRequestHandler):
                         use_web=use_web,
                         use_github=use_gh,
                         use_ct=use_ct,
+                        use_maps=use_maps,
                     )
                     if bool(d.get('start_stream', False)):
                         res['job_id'] = keyword_harvester.start_persistent_stream_job(
@@ -1035,6 +1037,7 @@ class Handler(BaseHTTPRequestHandler):
                             use_web=use_web,
                             use_permutation_smtp=bool(d.get('use_permutation_smtp', True)),
                             verify_mx=bool(d.get('verify_mx', True)),
+                            use_maps=use_maps,
                         )
                 else:
                     res = keyword_harvester.harvest_contacts_by_keyword(
@@ -1050,6 +1053,7 @@ class Handler(BaseHTTPRequestHandler):
                         use_ct=use_ct,
                         use_permutation_smtp=bool(d.get('use_permutation_smtp', True)),
                         verify_mx=bool(d.get('verify_mx', True)),
+                        use_maps=use_maps,
                     )
                 self.out(res)
                 return

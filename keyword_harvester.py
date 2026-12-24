@@ -129,7 +129,9 @@ _BAD_EMAIL_DOMAINS = frozenset({
     "yourdomain.com", "sentry.io", "wixpress.com", "sentry-next.wixpress.com",
     "schema.org", "w3.org", "creativecommons.org", "placeholder.com", "noreply.github.com",
     "users.noreply.github.com", "company.com", "firma.com", "firma.com.tr", "sirket.com",
-    "yilmaz.com", "soyad.com", "isim.com", "ornek.com", "ornekfirma.com",
+    "yilmaz.com", "soyad.com", "isim.com", "ornek.com", "ornek.com.tr", "ornekfirma.com",
+    "alanadi.com", "domain.com.tr", "siteadi.com", "websiteniz.com",
+    "destek.yandex.com.tr", "support.yandex.ru", "yandex-team.ru", "support.google.com",
 })
 
 _BAD_EMAIL_TLDS = frozenset({
@@ -155,6 +157,9 @@ _SKIP_CRAWL_DOMAINS = frozenset({
     "dnb.com", "yellowpages.com", "zoominfo.com", "apollo.io", "lusha.com", "rocketreach.co",
     "lakeb2b.com", "www.lakeb2b.com", "frescodata.com", "www.frescodata.com",
     "contactmetrix.com", "www.contactmetrix.com",
+    "yandex.com.tr", "yandex.com", "harita.yandex.com.tr", "yandex.ru",
+    "google.com", "www.google.com", "maps.google.com", "bing.com", "www.bing.com",
+    "duckduckgo.com", "openstreetmap.org", "www.openstreetmap.org", "foursquare.com",
 })
 
 _GENERIC_ROLE_PREFIXES = frozenset({
@@ -281,7 +286,7 @@ KEYWORD_KNOWLEDGE_GRAPH: Dict[str, Dict[str, Any]] = {
 }
 
 COUNTRY_SPECS: Dict[str, Dict[str, Any]] = {
-    "türkiye": {"iso": "TR", "dial": "+90", "tld": ".com.tr", "cc_tld": "com.tr", "lang": "tr", "ddg_region": "tr-tr", "name": "Türkiye"},
+    "turkiye": {"iso": "TR", "dial": "+90", "tld": ".com.tr", "cc_tld": "com.tr", "lang": "tr", "ddg_region": "tr-tr", "name": "Türkiye"},
     "almanya": {"iso": "DE", "dial": "+49", "tld": ".de", "cc_tld": "de", "lang": "de", "ddg_region": "de-de", "name": "Almanya"},
     "ingiltere": {"iso": "GB", "dial": "+44", "tld": ".co.uk", "cc_tld": "co.uk", "lang": "en", "ddg_region": "uk-en", "name": "İngiltere"},
     "abd": {"iso": "US", "dial": "+1", "tld": ".com", "cc_tld": "com", "lang": "en", "ddg_region": "us-en", "name": "ABD"},
@@ -294,12 +299,12 @@ COUNTRY_SPECS: Dict[str, Dict[str, Any]] = {
     "polonya": {"iso": "PL", "dial": "+48", "tld": ".pl", "cc_tld": "pl", "lang": "pl", "ddg_region": "pl-pl", "name": "Polonya"},
     "romanya": {"iso": "RO", "dial": "+40", "tld": ".ro", "cc_tld": "ro", "lang": "ro", "ddg_region": "ro-ro", "name": "Romanya"},
     "avusturya": {"iso": "AT", "dial": "+43", "tld": ".at", "cc_tld": "at", "lang": "de", "ddg_region": "at-de", "name": "Avusturya"},
-    "isviçre": {"iso": "CH", "dial": "+41", "tld": ".ch", "cc_tld": "ch", "lang": "de", "ddg_region": "ch-de", "name": "İsviçre"},
-    "belçika": {"iso": "BE", "dial": "+32", "tld": ".be", "cc_tld": "be", "lang": "fr", "ddg_region": "be-fr", "name": "Belçika"},
+    "isvicre": {"iso": "CH", "dial": "+41", "tld": ".ch", "cc_tld": "ch", "lang": "de", "ddg_region": "ch-de", "name": "İsviçre"},
+    "belcika": {"iso": "BE", "dial": "+32", "tld": ".be", "cc_tld": "be", "lang": "fr", "ddg_region": "be-fr", "name": "Belçika"},
     "azerbaycan": {"iso": "AZ", "dial": "+994", "tld": ".az", "cc_tld": "az", "lang": "az", "ddg_region": "wt-wt", "name": "Azerbaycan"},
     "kanada": {"iso": "CA", "dial": "+1", "tld": ".ca", "cc_tld": "ca", "lang": "en", "ddg_region": "ca-en", "name": "Kanada"},
     "rusya": {"iso": "RU", "dial": "+7", "tld": ".ru", "cc_tld": "ru", "lang": "ru", "ddg_region": "ru-ru", "name": "Rusya"},
-    "çin": {"iso": "CN", "dial": "+86", "tld": ".cn", "cc_tld": "cn", "lang": "en", "ddg_region": "wt-wt", "name": "Çin"},
+    "cin": {"iso": "CN", "dial": "+86", "tld": ".cn", "cc_tld": "cn", "lang": "en", "ddg_region": "wt-wt", "name": "Çin"},
     "hindistan": {"iso": "IN", "dial": "+91", "tld": ".in", "cc_tld": "in", "lang": "en", "ddg_region": "in-en", "name": "Hindistan"},
 }
 
@@ -720,6 +725,18 @@ def extract_phones_from_html_and_text(
     return results, wa_urls
 
 
+def _tr_title(text: Any) -> str:
+    """Turkish-aware title casing: maps İ->i, I->ı, and capitalizes initial i->İ cleanly."""
+    parts: List[str] = []
+    for word in str(text or "").strip().split():
+        low = word.replace("İ", "i").replace("I", "ı").lower()
+        if not low:
+            continue
+        first = "İ" if low[0] == "i" else ("I" if low[0] == "ı" else low[0].upper())
+        parts.append(first + low[1:])
+    return " ".join(parts)
+
+
 def expand_keyword_profile(keyword: str) -> Dict[str, Any]:
     raw = str(keyword or "").strip()
     folded = fold_text(raw)
@@ -769,13 +786,14 @@ def expand_keyword_profile(keyword: str) -> Dict[str, Any]:
             url_slugs.append(tok)
 
     if not decision_maker_titles and raw:
-        title_cap = raw.title()
+        title_cap = _tr_title(raw)
         decision_maker_titles.extend([f"{title_cap} Müdürü", f"{title_cap} Yöneticisi", "Satın Alma Müdürü", "Genel Müdür"])
 
     for base_slug in ("iletisim", "contact", "contact-us", "ekibimiz", "team", "yonetim", "hakkimizda", "about", "impressum"):
         if base_slug not in url_slugs:
             url_slugs.append(base_slug)
 
+    raw_tokens_folded = [t for t in re.findall(r"[a-z0-9]+", folded) if len(t) >= 3]
     return {
         "keyword": raw,
         "folded": folded,
@@ -786,6 +804,9 @@ def expand_keyword_profile(keyword: str) -> Dict[str, Any]:
         "decision_maker_titles": list(dict.fromkeys(t for t in decision_maker_titles if t)),
         "email_prefixes": list(dict.fromkeys(p.lower() for p in email_prefixes if p)),
         "url_slugs": list(dict.fromkeys(u.lower() for u in url_slugs if u)),
+        "raw_tokens_folded": raw_tokens_folded,
+        "joined_nospace": joined_nospace,
+        "joined_dash": joined_dash,
         "dork_en": dork_en,
         "dork_tr": dork_tr,
     }
@@ -803,7 +824,23 @@ def resolve_country_scope(scope: str = "hybrid", country: str = "Türkiye", city
         return {"scope": "world", "country": "Dünya Geneli", "iso": "WORLD", "dial": "", "cc_tld": "com", "ddg_region": "wt-wt", "city": city_clean, "is_tr": False, "is_world": True}
     if sc in ("hybrid", "tr+world", "tr_world", "all"):
         return {"scope": "hybrid", "country": "Türkiye & Dünya", "iso": "TR", "dial": "+90", "cc_tld": "com.tr", "ddg_region": "wt-wt", "city": city_clean, "is_tr": True, "is_world": True}
-    spec = COUNTRY_SPECS.get(c_fold)
+    if sc in ("tr", "turkiye", "turkey") and c_fold in ("", "turkiye", "turkey"):
+        sp_tr = COUNTRY_SPECS["turkiye"]
+        return {
+            "scope": "tr",
+            "country": sp_tr["name"],
+            "iso": "TR",
+            "dial": sp_tr["dial"],
+            "cc_tld": sp_tr["cc_tld"],
+            "ddg_region": sp_tr["ddg_region"],
+            "city": city_clean,
+            "is_tr": True,
+            "is_world": False,
+        }
+    spec = COUNTRY_SPECS.get(c_fold) or next(
+        (v for k, v in COUNTRY_SPECS.items() if fold_text(k) == c_fold or fold_text(v["name"]) == c_fold),
+        None,
+    )
     if spec:
         return {
             "scope": "tr" if spec["iso"] == "TR" else "country",
@@ -1355,19 +1392,63 @@ def search_local_sqlite_by_keyword(
         has_meta = bool(con.execute("SELECT 1 FROM sqlite_master WHERE name='place_meta'").fetchone())
         if not has_meta:
             return []
+        place_cols = {r[1] for r in con.execute("PRAGMA table_info(places)").fetchall()}
+        has_search_text = "search_text" in place_cols
 
         reg_clause = ""
         reg_params: List[Any] = []
         if scope_info["scope"] == "tr":
-            reg_clause = " AND (p.region LIKE '%Türkiye%' OR p.region LIKE '%Turkey%')"
+            if has_search_text:
+                reg_clause = " AND (p.search_text LIKE '%turkiye%' OR p.region LIKE '%Türkiye%' OR p.region LIKE '%Turkey%')"
+            else:
+                reg_clause = " AND (p.region LIKE '%Türkiye%' OR p.region LIKE '%Turkey%')"
         elif scope_info["scope"] == "country" and scope_info["country"]:
-            reg_clause = " AND p.region LIKE ?"
-            reg_params.append(f"%{scope_info['country']}%")
+            c_fold = fold_text(scope_info["country"])
+            if has_search_text and c_fold:
+                reg_clause = " AND (p.search_text LIKE ? OR p.region LIKE ?)"
+                reg_params.extend([f"%{c_fold}%", f"%{scope_info['country']}%"])
+            else:
+                reg_clause = " AND p.region LIKE ?"
+                reg_params.append(f"%{scope_info['country']}%")
         if scope_info.get("city"):
-            reg_clause += " AND (p.region LIKE ? OR m.province LIKE ?)"
-            reg_params.extend([f"%{scope_info['city']}%", f"%{scope_info['city']}%"])
+            city_raw = scope_info["city"]
+            city_fold = fold_text(city_raw)
+            city_tr_cap = _tr_title(city_raw)
+            if has_search_text and city_fold:
+                reg_clause += " AND (p.search_text LIKE ? OR m.province LIKE ? OR p.region LIKE ?)"
+                reg_params.extend([f"%{city_fold}%", f"%{city_tr_cap}%", f"%{city_tr_cap}%"])
+            else:
+                reg_clause += " AND (m.province LIKE ? OR p.region LIKE ? OR m.province LIKE ? OR p.region LIKE ?)"
+                reg_params.extend([f"%{city_raw}%", f"%{city_raw}%", f"%{city_tr_cap}%", f"%{city_tr_cap}%"])
 
-        # 1. Exact FTS5 Match across Name + Category + Email Tokens + Domain (takes <35ms on 1.73M rows!)
+        city_fts = ""
+        if scope_info.get("city"):
+            c_words = [w for w in re.findall(r"[a-z0-9]+", fold_text(scope_info["city"])) if len(w) >= 2]
+            if c_words and has_search_text:
+                city_fts = " AND ".join(f'"{w}"*' for w in c_words[:3])
+
+        joined_ns = str(profile.get("joined_nospace") or "")
+        if has_fts and not profile.get("matched_profiles") and len(joined_ns) >= 5:
+            brand_expr = f'"{joined_ns}"*'
+            if city_fts:
+                brand_expr = f"({brand_expr}) AND {city_fts}"
+            sql_dom = f"""
+                SELECT p.id, p.name, p.category, p.region, p.address, p.website, p.confidence,
+                       m.province, m.district, m.emails, m.phones
+                FROM places_fts f
+                JOIN places p ON p.rowid = f.rowid
+                JOIN place_meta m ON m.place_id = p.id
+                WHERE places_fts MATCH ?
+                  AND (m.emails != '[]' OR m.phones != '[]')
+                  {reg_clause}
+                LIMIT 25
+            """
+            for row in con.execute(sql_dom, (brand_expr, *reg_params)).fetchall():
+                if row["id"] not in seen_ids:
+                    seen_ids.add(row["id"])
+                    results.append(_sqlite_row_to_lead(row, "1.73M Katalog (Birebir Marka)", profile, scope_info))
+
+        # 1. Exact FTS5 Match across Name + Category + Email Tokens + Domain (<15ms on 1.73M rows!)
         if has_fts:
             fts_tokens: List[str] = []
             for px in prefixes[:8]:
@@ -1383,6 +1464,8 @@ def search_local_sqlite_by_keyword(
 
             if fts_tokens:
                 match_expr = " OR ".join(dict.fromkeys(fts_tokens))
+                if city_fts:
+                    match_expr = f"({match_expr}) AND {city_fts}"
                 sql_fts = f"""
                     SELECT p.id, p.name, p.category, p.region, p.address, p.website, p.confidence,
                            m.province, m.district, m.emails, m.phones
@@ -1398,6 +1481,29 @@ def search_local_sqlite_by_keyword(
                     if row["id"] not in seen_ids:
                         seen_ids.add(row["id"])
                         results.append(_sqlite_row_to_lead(row, "1.73M Katalog (Doğrudan)", profile, scope_info))
+
+            # 1b. Multi-word custom brand/sector fallback (e.g. "YEŞİLAY MUTFAK" -> AND/OR token expansion across İzmir Mutfak)
+            raw_toks = [t for t in (profile.get("raw_tokens_folded") or []) if len(t) >= 3]
+            if not profile.get("matched_profiles") and len(raw_toks) >= 2 and len(results) < limit:
+                tok_or_expr = " OR ".join(f'"{t}"*' for t in dict.fromkeys(raw_toks[:5]))
+                if tok_or_expr:
+                    if city_fts:
+                        tok_or_expr = f"({tok_or_expr}) AND {city_fts}"
+                    sql_tok = f"""
+                        SELECT p.id, p.name, p.category, p.region, p.address, p.website, p.confidence,
+                               m.province, m.district, m.emails, m.phones
+                        FROM places_fts f
+                        JOIN places p ON p.rowid = f.rowid
+                        JOIN place_meta m ON m.place_id = p.id
+                        WHERE places_fts MATCH ?
+                          AND (m.emails != '[]' OR m.phones != '[]')
+                          {reg_clause}
+                        LIMIT ?
+                    """
+                    for row in con.execute(sql_tok, (tok_or_expr, *reg_params, limit - len(results))).fetchall():
+                        if row["id"] not in seen_ids:
+                            seen_ids.add(row["id"])
+                            results.append(_sqlite_row_to_lead(row, "1.73M Katalog (Sektör/Bölge)", profile, scope_info))
 
         # 2. Fallback LIKE on place_meta.emails if FTS wasn't indexed with emails (e.g. older Mac DB)
         if len(results) < min(limit, 80) and prefixes:
@@ -1497,7 +1603,12 @@ def build_osint_dorks(profile: Dict[str, Any], scope_info: Dict[str, Any], inclu
     city_part = f" {city}" if city else ""
     queries: List[Tuple[str, str, str]] = []
 
+    joined_ns = str(profile.get("joined_nospace") or "")
     if scope_info["is_tr"]:
+        queries.append(("web", f"{kw}{city_part}", "tr-tr"))
+        queries.append(("web", f"{kw}{city_part} iletişim telefon", "tr-tr"))
+        if not profile.get("matched_profiles") and len(joined_ns) >= 5:
+            queries.append(("web", f"{joined_ns}.com OR {joined_ns}.com.tr OR {kw}{city_part}", "tr-tr"))
         queries.append(("web", f'"{kw}" iletişim telefon e-posta{city_part}', "tr-tr"))
         queries.append(("web", f'"{tr_pref}@" telefon iletişim{city_part}', "tr-tr"))
         queries.append(("web", f'site:com.tr "{kw}" iletişim telefon{city_part}', "tr-tr"))
@@ -1513,6 +1624,8 @@ def build_osint_dorks(profile: Dict[str, Any], scope_info: Dict[str, Any], inclu
         if c_spec and c_spec["tld"] and scope_info["scope"] == "country":
             tld_hint = f'site:{c_spec["tld"].lstrip(".")} '
         reg = scope_info.get("ddg_region", "wt-wt")
+        if not profile.get("matched_profiles"):
+            queries.append(("web", f"{tld_hint}{en_primary}{c_hint}{city_part} contact phone email", reg))
         queries.append(("web", f'{tld_hint}"{en_primary}" contact email phone{c_hint}{city_part}', reg))
         queries.append(("web", f'{tld_hint}"{en_pref}@" phone contact{c_hint}{city_part}', reg))
         if include_execs and en_titles:
@@ -1568,8 +1681,8 @@ def search_web_osint_dorks(
     seen_urls: Set[str] = set()
 
     tasks_args: List[Tuple[str, str, str, int]] = []
-    for k, q, reg in dorks[:8]:
-        for pg in range(1, max(1, min(3, pages)) + 1):
+    for pg in range(1, max(1, min(3, pages)) + 1):
+        for k, q, reg in dorks[:8]:
             tasks_args.append((k, q, reg, pg))
 
     def _run_one(kind: str, query: str, region: str, pg: int) -> List[Tuple[str, Dict[str, Any]]]:
@@ -1587,7 +1700,7 @@ def search_web_osint_dorks(
                 logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
         return out
 
-    dork_pool = concurrent.futures.ThreadPoolExecutor(max_workers=min(8, max(1, len(tasks_args))))
+    dork_pool = concurrent.futures.ThreadPoolExecutor(max_workers=min(12, max(1, len(tasks_args))))
     try:
         futs = [dork_pool.submit(_run_one, k, q, r, pg) for k, q, r, pg in tasks_args]
         for fut in concurrent.futures.as_completed(futs, timeout=timeout_sec):
@@ -2088,9 +2201,20 @@ def _score_and_enrich_lead(
         score += 10
 
     blob = fold_text(f"{lead.get('company_name', '')} {lead.get('category', '')} {lead.get('snippet', '')} {lead.get('text_blob', '')}")
+    name_dom_blob = fold_text(f"{lead.get('company_name', '')} {lead.get('domain', '')} {lead.get('website', '')}")
+    raw_toks = [t for t in (profile.get("raw_tokens_folded") or []) if len(t) >= 3]
+    joined_ns = str(profile.get("joined_nospace") or "")
+    if (joined_ns and len(joined_ns) >= 5 and joined_ns in name_dom_blob.replace(" ", "")) or (
+        len(raw_toks) >= 2 and all(tk in name_dom_blob for tk in raw_toks)
+    ):
+        score += 32
+        reasons.append("Birebir Marka Eşleşmesi")
+
     if any(s in blob for s in (profile.get("synonyms_folded") or [])):
         score += 14
         reasons.append("Anahtar Kelime")
+    elif raw_toks and any(tk in blob for tk in raw_toks):
+        score += 8
     elif _rapidfuzz is not None and blob and _rapidfuzz.partial_ratio(profile["folded"], blob[:800]) >= 82:
         score += 10
 
@@ -2166,29 +2290,67 @@ def _score_and_enrich_lead(
     return lead
 
 
+def _extract_lead_phone_e164s(phones: Sequence[Any]) -> List[str]:
+    out: List[str] = []
+    for ph in (phones or []):
+        v = ph.get("e164") if isinstance(ph, dict) else str(ph)
+        if v and v not in out:
+            out.append(v)
+    return out
+
+
 def _merge_leads(leads: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Graph-merge leads sharing canonical domain, normalized E.164 phone, or direct email."""
     by_key: Dict[str, Dict[str, Any]] = {}
+    alias_to_key: Dict[str, str] = {}
     order: List[str] = []
+
+    def _dedup_phones(existing: List[Any], incoming: List[Any]) -> List[Any]:
+        merged_p: List[Any] = []
+        seen_e164: Set[str] = set()
+        for ph in [*existing, *incoming]:
+            e164 = ph.get("e164") if isinstance(ph, dict) else str(ph)
+            if e164 and e164 not in seen_e164:
+                seen_e164.add(e164)
+                merged_p.append(ph)
+        return merged_p
+
     for ld in leads:
         dom = str(ld.get("domain") or "").lower().lstrip("www.")
-        emails = ld.get("emails") or []
+        emails = [str(e).strip().lower() for e in (ld.get("emails") or []) if e]
         phones = ld.get("phones") or []
+        phone_e164s = _extract_lead_phone_e164s(phones)
         dms = ld.get("decision_makers") or []
         if not emails and not phones and not dms:
             continue
-        key = dom if (dom and not dom.startswith(("github.com", "linkedin.com"))) else (
-            emails[0] if emails else (
-                (phones[0]["e164"] if isinstance(phones[0], dict) else str(phones[0])) if phones
-                else f"dm:{fold_text(ld.get('company_name', ''))}:{dms[0]['name']}"
+
+        cand_aliases: List[str] = []
+        if dom and not dom.startswith(("github.com", "linkedin.com")):
+            cand_aliases.append(f"dom:{dom}")
+        for ph in phone_e164s:
+            cand_aliases.append(f"ph:{ph}")
+        for em in emails:
+            cand_aliases.append(f"em:{em}")
+
+        canon_key = next((alias_to_key[a] for a in cand_aliases if a in alias_to_key), "")
+        if not canon_key:
+            canon_key = (
+                f"dom:{dom}" if (dom and not dom.startswith(("github.com", "linkedin.com")))
+                else (
+                    f"em:{emails[0]}" if emails
+                    else (f"ph:{phone_e164s[0]}" if phone_e164s else f"dm:{fold_text(ld.get('company_name', ''))}:{dms[0]['name']}")
+                )
             )
-        )
-        if key not in by_key:
-            by_key[key] = dict(ld)
-            order.append(key)
+
+        if canon_key not in by_key:
+            by_key[canon_key] = dict(ld)
+            by_key[canon_key]["phones"] = _dedup_phones([], phones)
+            order.append(canon_key)
         else:
-            ex = by_key[key]
+            ex = by_key[canon_key]
             ex["emails"] = list(dict.fromkeys([*(ex.get("emails") or []), *emails]))
-            ex["phones"] = [*(ex.get("phones") or []), *phones]
+            ex["phones"] = _dedup_phones(ex.get("phones") or [], phones)
+            ex["whatsapp_urls"] = list(dict.fromkeys([*(ex.get("whatsapp_urls") or []), *(ld.get("whatsapp_urls") or [])]))
             ex_dms = ex.get("decision_makers") or []
             seen_dm = {d.get("name") for d in ex_dms}
             for d in dms:
@@ -2202,10 +2364,19 @@ def _merge_leads(leads: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 if iv and not ex_ids.get(ik):
                     ex_ids[ik] = iv
             ex["corporate_ids"] = ex_ids
+            if not ex.get("domain") and dom:
+                ex["domain"] = dom
             if not ex.get("website") and ld.get("website"):
                 ex["website"] = ld["website"]
+            if not ex.get("address") and ld.get("address"):
+                ex["address"] = ld["address"]
+            if not ex.get("city") and ld.get("city"):
+                ex["city"] = ld["city"]
             if ld.get("source_channel") and ld["source_channel"] not in ex.get("source_channel", ""):
                 ex["source_channel"] = f"{ex.get('source_channel', '')} + {ld['source_channel']}".strip(" +")
+
+        for a in cand_aliases:
+            alias_to_key[a] = canon_key
     return [by_key[k] for k in order]
 
 
@@ -2387,6 +2558,98 @@ def load_latest_harvest_run(db_path: pathlib.Path | str, run_id: Optional[int] =
         con.close()
 
 
+def _map_pois_to_leads(
+    pois: Sequence[Dict[str, Any]],
+    keyword: str,
+    scope_info: Dict[str, Any],
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Convert raw Map POIs (Yandex/Bing/Nominatim/Photon/SearXNG) into normalized leads & crawl queue items."""
+    def_iso = scope_info["iso"] if scope_info["iso"] != "WORLD" else "TR"
+    kw_fold = fold_text(keyword)
+    kw_toks = [t for t in re.findall(r"[a-z0-9]+", kw_fold) if len(t) >= 3]
+    is_ngo_query = any(w in kw_fold for w in ("dernek", "vakif", "sivil toplum", "ngo"))
+    leads_out: List[Dict[str, Any]] = []
+    queue_out: List[Dict[str, Any]] = []
+    for row in (pois or []):
+        src = str(row.get("source") or "OSM-Harita").strip()
+        row_cat_fold = fold_text(row.get("category") or "")
+        row_name_fold = fold_text(row.get("name") or "")
+        if not is_ngo_query and any(n in row_cat_fold for n in ("sivil toplum", "non-governmental", "charity", "association")):
+            continue
+        if len(kw_toks) >= 2 and kw_toks[-1] not in row_name_fold and not any(t in row_cat_fold for t in kw_toks):
+            if row_name_fold in kw_toks:
+                continue
+        ws = str(row.get("website") or "").strip()
+        if not ws and (row.get("websites") or []):
+            ws = str((row.get("websites") or [""])[0] or "").strip()
+        dom = (urlsplit(ws).hostname or "").lower().lstrip("www.") if ws else ""
+        raw_phs: List[str] = list(row.get("phones") or [])
+        if row.get("phone") and row.get("phone") not in raw_phs:
+            raw_phs.insert(0, str(row["phone"]))
+        phones_norm = [np_obj for p in raw_phs if p and (np_obj := normalize_phone(p, default_country=def_iso))]
+        raw_ems: List[str] = [str(row.get("email"))] if row.get("email") else []
+        emails_clean = [ce for e in raw_ems if e and (ce := clean_email(e))]
+        addr = str(row.get("address") or "").strip()
+        city_val = str(row.get("city") or "").strip()
+        if not city_val and scope_info.get("city") and fold_text(scope_info["city"]) in fold_text(f"{row.get('name', '')} {addr}"):
+            city_val = _tr_title(scope_info["city"])
+
+        cids: Dict[str, Any] = {"vkn": "", "mersis": "", "kep": "", "eu_vat": ""}
+        if row.get("lat") is not None and row.get("lon") is not None:
+            cids["gps"] = f"{round(float(row['lat']), 5)},{round(float(row['lon']), 5)}"
+
+        if phones_norm or emails_clean:
+            leads_out.append({
+                "company_name": str(row.get("name") or keyword)[:140],
+                "website": ws,
+                "domain": dom,
+                "country": str(row.get("country") or scope_info["country"]),
+                "city": city_val or scope_info.get("city", ""),
+                "district": str(row.get("district") or ""),
+                "address": addr[:220],
+                "category": str(row.get("category") or keyword)[:80],
+                "emails": emails_clean,
+                "phones": phones_norm,
+                "decision_makers": [],
+                "corporate_ids": cids,
+                "source_channel": src,
+                "waterfall_stages": [f"L2:{src}"],
+                "snippet": addr[:220],
+                "matched_keyword": keyword,
+            })
+        if ws and dom and dom not in _SKIP_CRAWL_DOMAINS:
+            queue_out.append({"url": ws, "source": src, "snippet": addr[:180]})
+    return leads_out, queue_out
+
+
+def _query_smart_maps_sync(
+    query: str,
+    is_tr: bool,
+    searxng_url: str = "",
+    include_browser_engines: bool = True,
+    limit: int = 20,
+    timeout: float = 9.0,
+) -> Dict[str, Any]:
+    """Run unified 5-engine Smart Multi-Map Intelligence synchronously across asyncio contexts."""
+    if _ent is None or not query:
+        return {"merged_pois": [], "engines_used": []}
+
+    async def _run() -> Dict[str, Any]:
+        return await _ent.fetch_smart_multi_map_intelligence(
+            query, is_tr=is_tr, searxng_url=searxng_url,
+            include_browser_engines=include_browser_engines, limit=limit, timeout=timeout,
+        )
+
+    try:
+        return asyncio.run(_run())
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        try:
+            return loop.run_until_complete(_run())
+        finally:
+            loop.close()
+
+
 def _query_legal_registries_sync(keyword: str, scope_info: Dict[str, Any]) -> Dict[str, Any]:
     """Query free global legal registries (GLEIF LEI + Wikidata P856/CEO) in parallel (<3.2s)."""
     if _ent is None:
@@ -2411,6 +2674,44 @@ def _query_legal_registries_sync(keyword: str, scope_info: Dict[str, Any]) -> Di
             loop.close()
 
 
+async def _phase1_micro_crawl_async(
+    targets: Sequence[Dict[str, Any]],
+    profile: Dict[str, Any],
+    default_country: str,
+) -> List[Dict[str, Any]]:
+    """Fast bounded synchronous crawl (<4.5s) on top exact-brand URLs when Phase 1 needs direct brand contacts."""
+    sem = asyncio.Semaphore(6)
+
+    async def _one(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        u = str(item.get("url") or "").strip()
+        if not u:
+            return None
+        async with sem:
+            try:
+                res = await asyncio.wait_for(
+                    crawl_site_for_contacts(
+                        u, profile, default_country=default_country,
+                        source_channel=str(item.get("source") or "Faz-1 Canlı Doğrulama"),
+                        snippet=str(item.get("snippet") or ""),
+                    ),
+                    timeout=4.2,
+                )
+                if isinstance(res, dict):
+                    res.setdefault("waterfall_stages", []).insert(0, "L1:Canlı-Mikro-Tarama")
+                return res
+            except Exception:
+                return None
+
+    tasks = [asyncio.create_task(_one(t)) for t in targets[:6]]
+    if tasks:
+        await asyncio.wait(tasks, timeout=4.6)
+    out = [t.result() for t in tasks if t.done() and not t.cancelled() and not t.exception() and isinstance(t.result(), dict)]
+    for t in tasks:
+        if not t.done():
+            t.cancel()
+    return out
+
+
 def harvest_phase1_instant(
     keyword: str,
     scope: str = "hybrid",
@@ -2423,8 +2724,9 @@ def harvest_phase1_instant(
     use_github: bool = True,
     use_ct: bool = False,
     use_registries: bool = True,
+    use_maps: bool = True,
 ) -> Dict[str, Any]:
-    """Phase 1 (<1.5-4s): 1.73M FTS5 + Flywheel + SearXNG Meta + GitHub + GLEIF/Wikidata Legal Spine."""
+    """Phase 1 (<1.5-8s): 1.73M FTS5 + Flywheel + Smart Multi-Map (Yandex/Bing/OSM) + Meta-OSINT + Brand Micro-Crawl."""
     t0 = time.perf_counter()
     kw_clean = str(keyword or "").strip()[:160]
     if len(kw_clean) < 2:
@@ -2441,9 +2743,14 @@ def harvest_phase1_instant(
     github_leads: List[Dict[str, Any]] = []
     ct_urls: List[str] = []
     legal_data: Dict[str, Any] = {"gleif": [], "wikidata": []}
+    maps_data: Dict[str, Any] = {"merged_pois": [], "engines_used": []}
     sources_used: List[str] = []
 
-    pool = concurrent.futures.ThreadPoolExecutor(max_workers=5)
+    use_browser_maps = bool(use_maps and (not profile.get("matched_profiles") or bool(scope_info.get("city"))))
+    map_query = f"{kw_clean} {scope_info.get('city') or ''}".strip()
+    phase1_pool_timeout = 11.2 if use_browser_maps else 4.2
+
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=6)
     try:
         futs: Dict[concurrent.futures.Future[Any], str] = {}
         if use_local_db and effective_db.is_file():
@@ -2456,8 +2763,10 @@ def harvest_phase1_instant(
             futs[pool.submit(search_ct_domains_by_keyword, profile, scope_info, 12)] = "ct"
         if use_registries:
             futs[pool.submit(_query_legal_registries_sync, kw_clean, scope_info)] = "legal"
+        if use_maps:
+            futs[pool.submit(_query_smart_maps_sync, map_query, scope_info["is_tr"], searx_url, use_browser_maps, 20, 10.5 if use_browser_maps else 3.2)] = "maps"
 
-        for fut in concurrent.futures.as_completed(futs, timeout=4.2):
+        for fut in concurrent.futures.as_completed(futs, timeout=phase1_pool_timeout):
             name = futs[fut]
             try:
                 res = fut.result()
@@ -2479,6 +2788,10 @@ def harvest_phase1_instant(
                     cnt_leg = len(res.get("gleif") or []) + len(res.get("wikidata") or [])
                     if cnt_leg:
                         sources_used.append(f"L2:GLEIF/Wikidata ({cnt_leg})")
+                elif name == "maps" and isinstance(res, dict):
+                    maps_data = res
+                    for eng_badge in (res.get("engines_used") or []):
+                        sources_used.append(eng_badge)
             except Exception:
                 continue
     except concurrent.futures.TimeoutError:
@@ -2571,6 +2884,15 @@ def harvest_phase1_instant(
                     ld.setdefault("waterfall_stages", []).append("L2:GLEIF-LEI")
                     break
 
+    # Attach 5-Engine Smart Map POIs (Yandex Harita + Bing Maps + Nominatim + Photon + SearXNG-Map)
+    map_leads, map_q_items = _map_pois_to_leads(maps_data.get("merged_pois") or [], kw_clean, scope_info)
+    snippet_leads.extend(map_leads)
+    for mq in map_q_items:
+        m_dom = (urlsplit(mq["url"]).hostname or "").lower().lstrip("www.")
+        if m_dom and m_dom not in seen_q_hosts:
+            seen_q_hosts.add(m_dom)
+            crawl_queue.append(mq)
+
     # Queue local B2B websites that don't yet have target department email for Phase 2 deep crawling!
     prefixes = profile.get("email_prefixes") or []
     for ld in local_leads[:60]:
@@ -2581,7 +2903,67 @@ def harvest_phase1_instant(
             seen_q_hosts.add(h)
             crawl_queue.append({"url": ws, "source": "1.73M Havuz -> Canlı Tarama", "snippet": ""})
 
+    # Synthesize direct candidate brand domains when user searches a specific company/brand name
+    raw_toks = [t for t in (profile.get("raw_tokens_folded") or []) if len(t) >= 3]
+    joined_ns = str(profile.get("joined_nospace") or "")
+    joined_dash = str(profile.get("joined_dash") or "")
+    if use_web and not profile.get("matched_profiles") and len(joined_ns) >= 5:
+        cand_doms = [f"{joined_ns}.com", f"{joined_ns}.com.tr"]
+        if joined_dash and joined_dash != joined_ns:
+            cand_doms.append(f"{joined_dash}.com")
+        for c_dom in cand_doms:
+            if c_dom not in seen_q_hosts:
+                seen_q_hosts.add(c_dom)
+                crawl_queue.append({"url": f"https://{c_dom}", "source": "Doğrudan Marka Alan Adı", "snippet": ""})
+
+    def _queue_priority(item: Dict[str, Any]) -> Tuple[int, int]:
+        u_fold = fold_text(item.get("url") or "")
+        src = str(item.get("source") or "")
+        is_brand_dom = bool(
+            (joined_ns and len(joined_ns) >= 5 and joined_ns in u_fold.replace("-", ""))
+            or (len(raw_toks) >= 2 and all(tk in u_fold for tk in raw_toks))
+        )
+        p0 = 0 if is_brand_dom else (1 if "1.73M" not in src else 2)
+        p1 = 0 if ("SearXNG" in src or "DDGS" in src or "Meta-OSINT" in src or "Wikidata" in src) else 1
+        return (p0, p1)
+
+    crawl_queue.sort(key=_queue_priority)
+
     merged = _merge_leads([*snippet_leads, *github_leads, *local_leads])
+    exact_brand_hits = [
+        ld for ld in merged
+        if (joined_ns and len(joined_ns) >= 5 and joined_ns in fold_text(f"{ld.get('company_name', '')} {ld.get('domain', '')}").replace(" ", ""))
+        or (len(raw_toks) >= 2 and all(tk in fold_text(f"{ld.get('company_name', '')} {ld.get('domain', '')}") for tk in raw_toks))
+    ]
+    if use_web and crawl_queue and ((not profile.get("matched_profiles") and len(exact_brand_hits) < 3) or len(merged) < 12):
+        try:
+            micro_leads = asyncio.run(_phase1_micro_crawl_async(crawl_queue[:6], profile, def_iso))
+        except RuntimeError:
+            m_loop = asyncio.new_event_loop()
+            try:
+                micro_leads = m_loop.run_until_complete(_phase1_micro_crawl_async(crawl_queue[:6], profile, def_iso))
+            finally:
+                m_loop.close()
+        except Exception:
+            logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
+            micro_leads = []
+        if micro_leads:
+            city_disp = _tr_title(scope_info["city"]) if scope_info.get("city") else ""
+            city_f = fold_text(scope_info.get("city") or "")
+            for ml in micro_leads:
+                if city_disp and not ml.get("city") and city_f and city_f in fold_text(f"{ml.get('company_name', '')} {ml.get('text_blob', '')}"):
+                    ml["city"] = city_disp
+            sources_used.append(f"L1:Canlı-Mikro-Tarama ({len(micro_leads)})")
+            crawled_hosts = {
+                (urlsplit(str(ml.get("website") or "")).hostname or "").lower().lstrip("www.")
+                for ml in micro_leads
+            }
+            crawl_queue = [
+                q for q in crawl_queue
+                if (urlsplit(str(q.get("url") or "")).hostname or "").lower().lstrip("www.") not in crawled_hosts
+            ]
+            merged = _merge_leads([*micro_leads, *merged])
+
     exec_hits = [h for h in web_hits if h.get("kind") == "exec"]
     if exec_hits:
         extra_exec = _match_exec_hits_to_domains(exec_hits, merged, profile)
@@ -2590,7 +2972,16 @@ def harvest_phase1_instant(
 
     scored = [_score_and_enrich_lead(ld, profile, verify_mx=False) for ld in merged]
     scored = [r for r in scored if r["emails"] or r["phone_numbers"] or r["decision_makers"]]
-    scored.sort(key=lambda r: (-r["relevance_score"], -(len(r["emails"]) + len(r["phones"])), r["company_name"]))
+    city_sort_f = fold_text(scope_info.get("city") or "")
+    scored.sort(
+        key=lambda r: (
+            0 if "Birebir Marka Eşleşmesi" in (r.get("match_reasons") or []) else 1,
+            0 if (city_sort_f and city_sort_f in fold_text(f"{r.get('city', '')} {r.get('address', '')} {r.get('company_name', '')}")) else 1,
+            -r["relevance_score"],
+            -(len(r["emails"]) + len(r["phones"])),
+            r["company_name"],
+        )
+    )
     scored = scored[:target_limit]
 
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
@@ -2762,8 +3153,9 @@ def start_persistent_stream_job(
     use_web: bool = True,
     use_permutation_smtp: bool = True,
     verify_mx: bool = True,
+    use_maps: bool = True,
 ) -> str:
-    """Launch durable Redis+n8n background streaming job emitting live SSE events."""
+    """Launch durable Redis+n8n background streaming job emitting live SSE events + Smart Map expansion."""
     if _ent is None:
         return ""
     job_id = _ent.create_stream_job(keyword, scope, country)
@@ -2783,10 +3175,59 @@ def start_persistent_stream_job(
         avg_score_accum = 75.0
         try:
             queue_items = list(phase1_payload.get("crawl_queue") or [])
+            profile = expand_keyword_profile(keyword)
+            scope_info = resolve_country_scope(scope, country, city)
+            searx_u = _resolve_active_searxng_url()
+
+            if use_maps and not _ent.is_job_cancelled(job_id):
+                map_sub_queries: List[str] = []
+                city_clean = scope_info.get("city") or ""
+                if city_clean:
+                    map_sub_queries.append(f"{keyword} {city_clean} iletişim telefon")
+                    if fold_text(city_clean) == "izmir":
+                        map_sub_queries.extend([f"{keyword} Bornova İzmir", f"{keyword} Buca İzmir"])
+                    elif fold_text(city_clean) == "istanbul":
+                        map_sub_queries.extend([f"{keyword} Başakşehir İstanbul", f"{keyword} Tuzla İstanbul"])
+                elif scope_info.get("is_tr"):
+                    map_sub_queries.extend([f"{keyword} İstanbul", f"{keyword} Ankara", f"{keyword} İzmir"])
+                else:
+                    map_sub_queries.append(f"{keyword} {scope_info.get('country') or ''}".strip())
+
+                _ent.emit_job_event(job_id, "progress", {"pct": 22, "message": "Harita Motorları (Yandex Harita + Bing Maps + OSM) akıllı bölgesel kazıma yürütüyor…"})
+                map_leads_all: List[Dict[str, Any]] = []
+                seen_u = {x["url"] for x in queue_items}
+                for mq in map_sub_queries[:2]:
+                    if _ent.is_job_cancelled(job_id):
+                        break
+                    mres = _query_smart_maps_sync(mq, scope_info["is_tr"], searx_u, include_browser_engines=True, limit=18, timeout=9.0)
+                    m_lds, m_qs = _map_pois_to_leads(mres.get("merged_pois") or [], keyword, scope_info)
+                    map_leads_all.extend(m_lds)
+                    for qi in m_qs:
+                        if qi["url"] not in seen_u:
+                            seen_u.add(qi["url"])
+                            queue_items.insert(0, qi)
+
+                if map_leads_all:
+                    merged_maps = _merge_leads(map_leads_all)
+                    scored_maps = [_score_and_enrich_lead(ld, profile, verify_mx=verify_mx) for ld in merged_maps]
+                    scored_maps = [r for r in scored_maps if r["emails"] or r["phone_numbers"]]
+                    if scored_maps:
+                        fw_m = _ent.persist_flywheel_records(scored_maps, keyword, sqlite_path=effective_db)
+                        total_flywheel["sqlite_upserted"] += int(fw_m.get("sqlite_upserted", 0))
+                        total_flywheel["postgres_upserted"] += int(fw_m.get("postgres_upserted", 0))
+                        total_enriched += len(scored_maps)
+                        _ent.emit_job_event(job_id, "batch", {
+                            "batch": 0,
+                            "total_batches": 3,
+                            "count": len(scored_maps),
+                            "elapsed_ms": 0,
+                            "flywheel": total_flywheel,
+                            "dlq": _ent.get_dlq_summary(limit=5),
+                            "records": scored_maps,
+                        })
+
             if len(queue_items) < 24 and use_web and not _ent.is_job_cancelled(job_id):
                 _ent.emit_job_event(job_id, "progress", {"pct": 28, "message": "Ek canlı web, PDF & CT-SSL hedefleri keşfediliyor…"})
-                profile = expand_keyword_profile(keyword)
-                scope_info = resolve_country_scope(scope, country, city)
                 hits, _ = search_web_osint_dorks(profile, scope_info, max_results_per_dork=20, include_execs=True, include_pdfs=True, pages=2, timeout_sec=5.5)
                 seen_u = {x["url"] for x in queue_items}
                 for wh in hits:
@@ -2871,6 +3312,7 @@ def harvest_contacts_by_keyword(
     use_ct: bool = False,
     use_permutation_smtp: bool = True,
     verify_mx: bool = True,
+    use_maps: bool = True,
     **_: Any,
 ) -> Dict[str, Any]:
     """Unified synchronous wrapper combining Phase 1 + 1 fast Phase 2 batch (<10s)."""
@@ -2878,7 +3320,7 @@ def harvest_contacts_by_keyword(
     p1 = harvest_phase1_instant(
         keyword=keyword, scope=scope, country=country, city=city,
         db_path=db_path, target_limit=400,
-        use_local_db=use_local_db, use_web=use_web, use_github=use_github, use_ct=use_ct,
+        use_local_db=use_local_db, use_web=use_web, use_github=use_github, use_ct=use_ct, use_maps=use_maps,
     )
     queue = p1.get("crawl_queue") or []
     records = list(p1.get("records") or [])
