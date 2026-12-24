@@ -122,7 +122,7 @@ MARKETPLACE_PLATFORMS: Tuple[Dict[str, Any], ...] = (
         "country": "Türkiye",
         "iso": "TR",
         "domains": ("sahibinden.com",),
-        "store_dork": "site:sahibinden.com",
+        "store_dork": "site:sahibinden.com -site:www.sahibinden.com -site:banaozel.sahibinden.com -site:yardim.sahibinden.com -site:kurumsal.sahibinden.com -site:s.sahibinden.com",
         "store_path_hints": (".sahibinden.com",),
         "subdomain_store": True,
         "direct_open": False,
@@ -443,6 +443,117 @@ def split_merchant_brand_words(raw_name: str, keyword: str = "") -> Tuple[str, L
     return spaced, toks
 
 
+_SAHIBINDEN_SYSTEM_SUBDOMAINS: frozenset[str] = frozenset({
+    "www", "m", "banaozel", "secure", "yardim", "kurumsal", "s", "st", "i0", "s0",
+    "shbd", "api", "login", "kariyer", "blog", "emlakofisim", "galerim", "ilan",
+})
+
+_TR_CITY_DISPLAY_BY_FOLD: Dict[str, str] = {
+    "adana": "Adana", "adiyaman": "Adıyaman", "afyonkarahisar": "Afyonkarahisar", "agri": "Ağrı",
+    "aksaray": "Aksaray", "amasya": "Amasya", "ankara": "Ankara", "antalya": "Antalya",
+    "ardahan": "Ardahan", "artvin": "Artvin", "aydin": "Aydın", "balikesir": "Balıkesir",
+    "bartin": "Bartın", "batman": "Batman", "bayburt": "Bayburt", "bilecik": "Bilecik",
+    "bingol": "Bingöl", "bitlis": "Bitlis", "bolu": "Bolu", "burdur": "Burdur",
+    "bursa": "Bursa", "canakkale": "Çanakkale", "cankiri": "Çankırı", "corum": "Çorum",
+    "denizli": "Denizli", "diyarbakir": "Diyarbakır", "duzce": "Düzce", "edirne": "Edirne",
+    "elazig": "Elazığ", "erzincan": "Erzincan", "erzurum": "Erzurum", "eskisehir": "Eskişehir",
+    "gaziantep": "Gaziantep", "giresun": "Giresun", "gumushane": "Gümüşhane", "hakkari": "Hakkari",
+    "hatay": "Hatay", "igdir": "Iğdır", "isparta": "Isparta", "istanbul": "İstanbul",
+    "izmir": "İzmir", "kahramanmaras": "Kahramanmaraş", "karabuk": "Karabük", "karaman": "Karaman",
+    "kars": "Kars", "kastamonu": "Kastamonu", "kayseri": "Kayseri", "kilis": "Kilis",
+    "kirikkale": "Kırıkkale", "kirklareli": "Kırklareli", "kirsehir": "Kırşehir", "kocaeli": "Kocaeli",
+    "konya": "Konya", "kutahya": "Kütahya", "malatya": "Malatya", "manisa": "Manisa",
+    "mardin": "Mardin", "mersin": "Mersin", "mugla": "Muğla", "mus": "Muş",
+    "nevsehir": "Nevşehir", "nigde": "Niğde", "ordu": "Ordu", "osmaniye": "Osmaniye",
+    "rize": "Rize", "sakarya": "Sakarya", "samsun": "Samsun", "sanliurfa": "Şanlıurfa",
+    "siirt": "Siirt", "sinop": "Sinop", "sirnak": "Şırnak", "sivas": "Sivas",
+    "tekirdag": "Tekirdağ", "tokat": "Tokat", "trabzon": "Trabzon", "tunceli": "Tunceli",
+    "usak": "Uşak", "van": "Van", "yalova": "Yalova", "yozgat": "Yozgat", "zonguldak": "Zonguldak",
+}
+
+_SAHIBINDEN_CAT_TAIL_RE = re.compile(
+    r"\s+(?:"
+    r"İkinci\s+El\s+ve\s+Sıfır(?:\s+Alışveriş)?|"
+    r"ikinci\s+el\s+ve\s+sıfır(?:\s+alışveriş)?|"
+    r"İş\s+Makineleri\s*(?:&|ve)\s*Sanayi|"
+    r"Yedek\s+Parça,?\s*Aksesuar(?:\s*,?\s*Donanım\s*(?:&|ve)\s*Tuning)?|"
+    r"Vasıta(?:\s+İlanları)?|"
+    r"Emlak(?:\s+İlanları|\s+Ofisi)?|"
+    r"Alışveriş\s+İlanları|"
+    r"Hayvanlar\s+Alemi|"
+    r"Ustalar\s+ve\s+Hizmetler|"
+    r"satılık\s+ve\s+kiralık|"
+    r"ilanları\s+sahibinden"
+    r").*$",
+    re.IGNORECASE,
+)
+
+
+def extract_sahibinden_corporate_profile(raw_title: Any, raw_snippet: Any, url: str) -> Dict[str, str]:
+    """Extract corporate store name, province (İl), district (İlçe), and store subdomain slug from *.sahibinden.com."""
+    parsed = urlsplit(str(url or ""))
+    host = (parsed.hostname or "").lower()
+    sub = host.split(".")[0] if host.endswith(".sahibinden.com") else ""
+    store_slug = sub if sub and sub not in _SAHIBINDEN_SYSTEM_SUBDOMAINS else ""
+
+    t = re.sub(r"\s+", " ", _html.unescape(str(raw_title or ""))).strip()
+    t = re.sub(r"^sahibinden(?:\.com)?\s*[-–|:]\s*", "", t, flags=re.I).strip()
+    t = _STORE_SUFFIX_RE.sub("", t).strip(" -–|·:,.")
+
+    city_out = ""
+    district_out = ""
+    words = t.split()
+    if len(words) >= 3:
+        w0_f = _fold(words[0])
+        if w0_f in _TR_CITY_DISPLAY_BY_FOLD:
+            city_out = _TR_CITY_DISPLAY_BY_FOLD[w0_f]
+            if _fold(words[1]) not in ("ilanlari", "vasita", "emlak", "is", "ikinci"):
+                district_out = words[1].strip(" -–|·:,.")
+                t = " ".join(words[2:]).strip()
+            else:
+                t = " ".join(words[1:]).strip()
+
+    t_name = _SAHIBINDEN_CAT_TAIL_RE.sub("", t).strip(" -–|·:,")
+
+    # Cross-check snippet prefix "<TAM İŞLETME ÜNVANI> - ..." which is never truncated by SERP title ellipsis
+    snip = re.sub(r"\s+", " ", _html.unescape(str(raw_snippet or ""))).strip()
+    snip_name = ""
+    if " - " in snip:
+        cand_s = snip.split(" - ", 1)[0].strip(" -–|·:,")
+        if 3 <= len(cand_s) <= 88 and not cand_s.lower().startswith("sahibinden"):
+            cs_words = cand_s.split()
+            if cs_words and _fold(cs_words[0]) in _TR_CITY_DISPLAY_BY_FOLD and len(cs_words) >= 3:
+                if not city_out:
+                    city_out = _TR_CITY_DISPLAY_BY_FOLD[_fold(cs_words[0])]
+                    district_out = cs_words[1]
+                cand_s = " ".join(cs_words[2:])
+            cand_s = _SAHIBINDEN_CAT_TAIL_RE.sub("", cand_s).strip(" -–|·:,")
+            if cand_s and not is_platform_operator_name(cand_s):
+                snip_name = cand_s
+
+    best_name = t_name
+    if snip_name and (
+        not best_name
+        or "..." in best_name
+        or "…" in best_name
+        or (_LEGAL_ENTITY_MARKER_RE.search(snip_name) and not _LEGAL_ENTITY_MARKER_RE.search(best_name))
+        or (len(snip_name) > len(best_name) and _fold(best_name)[:10] in _fold(snip_name))
+    ):
+        best_name = snip_name
+
+    if not best_name or is_platform_operator_name(best_name):
+        best_name = store_slug.replace("-", " ").title() if store_slug else ""
+
+    legal_nm = best_name if _LEGAL_ENTITY_MARKER_RE.search(best_name) else ""
+    return {
+        "seller_name": best_name[:140],
+        "legal_company_name": legal_nm[:160],
+        "city": city_out,
+        "district": district_out,
+        "store_slug": store_slug,
+    }
+
+
 def is_valid_storefront_hit(url: str, plat: Dict[str, Any]) -> bool:
     """Ensure URL represents an actual seller storefront / manufacturer company profile, not a category directory."""
     parsed = urlsplit(str(url or ""))
@@ -452,7 +563,10 @@ def is_valid_storefront_hit(url: str, plat: Dict[str, Any]) -> bool:
     if re.search(r"/(?:arama|search|impcat|proddetail|products-search|hot-china-products|product-directory|market|c/|b\b)", path):
         return False
     if key == "sahibinden":
-        return host != "sahibinden.com" and host != "www.sahibinden.com" and host.endswith(".sahibinden.com")
+        if not host.endswith(".sahibinden.com"):
+            return False
+        sub = host.split(".")[0]
+        return bool(sub) and sub not in _SAHIBINDEN_SYSTEM_SUBDOMAINS and "/ilan/" not in path
     if key == "made_in_china":
         return ".en.made-in-china.com" in host or "/company-" in path
     if key == "indiamart":
@@ -561,12 +675,9 @@ def clean_marketplace_seller_name(raw_title: Any, url: str = "", platform: Optio
             low_f = _fold(cleaned)
             # Strip generic Sahibinden/search wrappers around actual shop title
             if plat and plat["key"] == "sahibinden":
-                cleaned = re.sub(
-                    r"\s*(?:ilanları|galeri|emlak|mağaza).*$", "", cleaned, flags=re.I
-                ).strip()
-                parts = cleaned.split()
-                if len(parts) >= 3 and parts[0].lower() in _TR_CITIES_FOLDED:
-                    cleaned = " ".join(parts[2:]) if _fold(parts[1]) not in ("ilanlari",) else cleaned
+                sh_prof = extract_sahibinden_corporate_profile(title, "", url)
+                if sh_prof["seller_name"]:
+                    return sh_prof["seller_name"]
             if cleaned and not any(g in low_f for g in (
                 "modelleri ve fiyatlari", "aradigin urun", "online alisveris sitesi",
                 "search results", "products search", "hot china products",
@@ -690,6 +801,8 @@ def parse_marketplace_storefront_html(
         "corporate_ids": {"vkn": "", "mersis": "", "kep": "", "eu_vat": ""},
         "country": plat["country"],
         "city": "",
+        "district": "",
+        "store_slug": "",
         "address": "",
         "blocked": blocked,
         "discovered_store_urls": [],
@@ -884,16 +997,24 @@ def build_marketplace_dorks(
             if parts:
                 out.append((PLATFORM_BY_KEY["n11"], f'({" OR ".join(parts)}) "{q}"{city_part}', "tr-TR"))
 
-        if not key_filter or any(k in key_filter for k in ("sahibinden", "koctas", "teknosa")):
+        if not key_filter or "sahibinden" in key_filter:
+            sh_dork = PLATFORM_BY_KEY["sahibinden"]["store_dork"]
+            out.append((PLATFORM_BY_KEY["sahibinden"], f'({sh_dork}) "{q}"{city_part}', "tr-TR"))
+            if "sahibinden" in key_filter:
+                out.append((
+                    PLATFORM_BY_KEY["sahibinden"],
+                    f'({sh_dork}) {q}{city_part} ("A.Ş" OR "LTD" OR "SANAYİ" OR "TİCARET" OR "OTOMOTİV" OR "EMLAK" OR "MARKET" OR "MOBİLYA" OR "MAKİNA" OR "YAPI")',
+                    "tr-TR",
+                ))
+
+        if not key_filter or any(k in key_filter for k in ("koctas", "teknosa")):
             parts = []
-            if not key_filter or "sahibinden" in key_filter:
-                parts.append("site:sahibinden.com")
             if not key_filter or "koctas" in key_filter:
                 parts.append("site:koctas.com.tr/magaza")
             if not key_filter or "teknosa" in key_filter:
                 parts.append("site:teknosa.com/magaza")
             if parts:
-                out.append((PLATFORM_BY_KEY["sahibinden"], f'({" OR ".join(parts)}) "{q}"{city_part}', "tr-TR"))
+                out.append((PLATFORM_BY_KEY["koctas"], f'({" OR ".join(parts)}) "{q}"{city_part}', "tr-TR"))
 
     if "global" in reg_set and (not key_filter or any(PLATFORM_BY_KEY[k]["region"] == "global" for k in key_filter if k in PLATFORM_BY_KEY)):
         c_hint = ""
@@ -917,7 +1038,7 @@ def build_marketplace_dorks(
     return out
 
 
-async def _fetch_search_results_async(query: str, searxng_url: str, lang: str = "all", max_results: int = 16) -> List[Dict[str, str]]:
+async def _fetch_search_results_async(query: str, searxng_url: str, lang: str = "all", max_results: int = 16, pageno: int = 1) -> List[Dict[str, str]]:
     """Query SearXNG JSON API asynchronously with DDGS fallback."""
     rows: List[Dict[str, str]] = []
     if searxng_url and httpx is not None:
@@ -925,7 +1046,7 @@ async def _fetch_search_results_async(query: str, searxng_url: str, lang: str = 
             async with httpx.AsyncClient(timeout=4.5) as client:
                 r = await client.get(
                     f"{searxng_url.rstrip('/')}/search",
-                    params={"q": query, "format": "json", "categories": "general", "language": lang, "pageno": 1},
+                    params={"q": query, "format": "json", "categories": "general", "language": lang, "pageno": pageno},
                 )
                 if r.status_code == 200:
                     for it in ((r.json() or {}).get("results") or [])[:max_results]:
@@ -938,7 +1059,7 @@ async def _fetch_search_results_async(query: str, searxng_url: str, lang: str = 
                             })
         except Exception as exc:
             logging.getLogger(__name__).debug("marketplace searxng query fail: %s", exc)
-    if not rows and _DDGS is not None:
+    if not rows and pageno == 1 and _DDGS is not None:
         def _ddg_sync() -> List[Dict[str, str]]:
             out_d: List[Dict[str, str]] = []
             try:
@@ -1013,7 +1134,7 @@ async def fetch_marketplace_merchants_intelligence(
     plat_norm = ",".join(sorted({k.lower() for k in (platform_keys or ())}))
     want_regions = {str(r).lower() for r in (regions or ("tr", "global"))}
     key_filter = {k.lower() for k in (platform_keys or ())}
-    cache_key = "haritalar:mkt:v7:" + hashlib.md5(f"{q.lower()}|{scope}|{country.lower()}|{city.lower()}|{reg_norm}|{plat_norm}".encode()).hexdigest()
+    cache_key = "haritalar:mkt:v8:" + hashlib.md5(f"{q.lower()}|{scope}|{country.lower()}|{city.lower()}|{reg_norm}|{plat_norm}".encode()).hexdigest()
     if rds is not None:
         try:
             cached = rds.get(cache_key)
@@ -1023,10 +1144,12 @@ async def fetch_marketplace_merchants_intelligence(
             logging.getLogger(__name__).debug("marketplace cache read skip: %s", exc)
 
     dorks = build_marketplace_dorks(q, scope=scope, country=country, city=city, regions=regions, platform_keys=platform_keys)
-    tasks = [
-        asyncio.create_task(_fetch_search_results_async(d_query, searxng_url, lang=d_lang, max_results=14))
-        for _p, d_query, d_lang in dorks
-    ]
+    tasks = []
+    for _p, d_query, d_lang in dorks:
+        tasks.append(asyncio.create_task(_fetch_search_results_async(d_query, searxng_url, lang=d_lang, max_results=16, pageno=1)))
+        # Multi-page expansion when specific platform(s) like Sahibinden are targeted
+        if key_filter and len(key_filter) <= 3:
+            tasks.append(asyncio.create_task(_fetch_search_results_async(d_query, searxng_url, lang=d_lang, max_results=16, pageno=2)))
     if tasks:
         await asyncio.wait(tasks, timeout=min(5.2, timeout * 0.58))
 
@@ -1086,12 +1209,21 @@ async def fetch_marketplace_merchants_intelligence(
             continue
         # Strip noisy pagination query params on storefronts while preserving seller/store identifiers
         parsed_clean = urlsplit(u)
-        if parsed_clean.query and not any(k in parsed_clean.query.lower() for k in ("seller=", "sellername=", "merchant")):
+        if plat["key"] == "sahibinden":
+            u = f"{parsed_clean.scheme or 'https'}://{parsed_clean.netloc}/"
+        elif parsed_clean.query and not any(k in parsed_clean.query.lower() for k in ("seller=", "sellername=", "merchant")):
             u = f"{parsed_clean.scheme}://{parsed_clean.netloc}{parsed_clean.path}"
         title = hit.get("title") or ""
         snip = hit.get("snippet") or ""
-        seller_nm = clean_marketplace_seller_name(title, u, plat)
+        sh_info: Dict[str, str] = {}
+        if plat["key"] == "sahibinden":
+            sh_info = extract_sahibinden_corporate_profile(title, snip, u)
+            seller_nm = sh_info["seller_name"]
+        else:
+            seller_nm = clean_marketplace_seller_name(title, u, plat)
         ctry, cty = _infer_country_city_for_marketplace(u, f"{title} {snip}", plat, country)
+        if sh_info.get("city"):
+            cty = sh_info["city"]
 
         # Queue open storefront URLs (N11 stores, Made-in-China contacts, non-blocked pages) for live extraction
         if include_live_storefront and plat.get("direct_open"):
@@ -1106,12 +1238,20 @@ async def fetch_marketplace_merchants_intelligence(
             # Extract inline phones/emails from snippet (ignoring marketplace boilerplate)
             parsed_snip = parse_marketplace_storefront_html(f"<html><title>{_html.escape(title)}</title><body>{_html.escape(snip)}</body></html>", u, plat, snippet=snip)
             parsed_snip["seller_name"] = seller_nm
+            if sh_info.get("legal_company_name"):
+                parsed_snip["legal_company_name"] = sh_info["legal_company_name"]
+            if sh_info.get("district"):
+                parsed_snip["district"] = sh_info["district"]
+            if sh_info.get("store_slug"):
+                parsed_snip["store_slug"] = sh_info["store_slug"]
             if city and not parsed_snip["city"] and _fold(city) in _fold(f"{title} {snip}"):
                 parsed_snip["city"] = city
+            if sh_info.get("city"):
+                parsed_snip["city"] = sh_info["city"]
+            elif not parsed_snip["city"] and cty:
+                parsed_snip["city"] = cty
             if not parsed_snip["country"]:
                 parsed_snip["country"] = ctry
-            if not parsed_snip["city"] and cty:
-                parsed_snip["city"] = cty
             _register_merchant(parsed_snip, plat)
 
     # Inject direct N11 search discovery only if few direct store URLs were already discovered

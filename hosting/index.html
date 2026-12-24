@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/style.css?v=11.2.0">
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" defer></script>
   <script src="/xlsx-engine.js?v=7.5.5" defer></script>
-  <script src="/app.js?v=11.6.0" defer></script>
+  <script src="/app.js?v=11.7.0" defer></script>
 </head>
 <body class="flow-home">
   <!-- AppFlow Header Bar -->
@@ -138,7 +138,7 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
             </span>
             <span class="netsis-tile-name">Pazaryerleri Avcısı</span>
-            <small class="netsis-tile-sub">Trendyol · HB · N11 · Amazon · Alibaba</small>
+            <small class="netsis-tile-sub">Sahibinden · Trendyol · HB · N11 · Amazon · Alibaba</small>
           </button>
         </div>
       </div>
@@ -902,14 +902,28 @@
           <input id="kwAutoStream" type="checkbox" checked>
         </div>
 
-        <div id="kwMarketplaceBar" style="margin-top:14px; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px">
-          <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center">
-            <span style="font-size:12px; font-weight:600; color:var(--muted); margin-right:2px">Pazaryerleri:</span>
-            <button type="button" class="kw-kpi-pill is-active" data-mkt-region="both">🇹🇷 TR + 🌍 Global</button>
-            <button type="button" class="kw-kpi-pill" data-mkt-region="tr">🇹🇷 Sadece Türkiye</button>
-            <button type="button" class="kw-kpi-pill" data-mkt-region="global">🌍 Sadece Global</button>
+        <div id="kwMarketplaceBar" style="margin-top:14px; display:flex; flex-direction:column; gap:8px">
+          <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px">
+            <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center">
+              <span style="font-size:12px; font-weight:600; color:var(--muted); margin-right:2px">Bölge:</span>
+              <button type="button" class="kw-kpi-pill is-active" data-mkt-region="both">🇹🇷 TR + 🌍 Global</button>
+              <button type="button" class="kw-kpi-pill" data-mkt-region="tr">🇹🇷 Sadece Türkiye</button>
+              <button type="button" class="kw-kpi-pill" data-mkt-region="global">🌍 Sadece Global</button>
+            </div>
+            <button id="kwMarketplaceDirectBtn" type="button" class="btn btn-secondary sm" title="Yalnızca seçili pazaryerlerindeki kurumsal işletmeleri ve mağazaları doğrudan tara">🛒 Sadece Pazaryerlerini Tara</button>
           </div>
-          <button id="kwMarketplaceDirectBtn" type="button" class="btn btn-secondary sm" title="Yalnızca pazaryeri satıcıları ve mağazalarını doğrudan tara">🛒 Sadece Pazaryerlerini Tara</button>
+          <div id="kwMarketplacePlatformsRow" style="display:flex; flex-wrap:wrap; gap:6px; align-items:center">
+            <span style="font-size:12px; font-weight:600; color:var(--muted); margin-right:2px">Platformlar:</span>
+            <button type="button" class="kw-kpi-pill is-active" data-mkt-platform="all">Tümü (25)</button>
+            <button type="button" class="kw-kpi-pill" data-mkt-platform="sahibinden" data-mkt-plat-region="tr" title="Sahibinden.com Kurumsal Mağaza &amp; İşletmeleri (*.sahibinden.com)">🏪 Sahibinden (İşletme)</button>
+            <button type="button" class="kw-kpi-pill" data-mkt-platform="trendyol" data-mkt-plat-region="tr">Trendyol</button>
+            <button type="button" class="kw-kpi-pill" data-mkt-platform="hepsiburada" data-mkt-plat-region="tr">Hepsiburada</button>
+            <button type="button" class="kw-kpi-pill" data-mkt-platform="n11" data-mkt-plat-region="tr">N11</button>
+            <button type="button" class="kw-kpi-pill" data-mkt-platform="pttavm,pazarama,ciceksepeti,idefix,koctas,teknosa" data-mkt-plat-region="tr">PTTAVM · Pazarama · ÇiçekSepeti</button>
+            <button type="button" class="kw-kpi-pill" data-mkt-platform="amazon" data-mkt-plat-region="global">Amazon</button>
+            <button type="button" class="kw-kpi-pill" data-mkt-platform="alibaba,made_in_china,globalsources,aliexpress" data-mkt-plat-region="global">Alibaba · Made-in-China</button>
+            <button type="button" class="kw-kpi-pill" data-mkt-platform="indiamart,ebay,etsy,europages,kompass" data-mkt-plat-region="global">IndiaMART · eBay · Europages</button>
+          </div>
         </div>
 
         <div class="kw-actions-bar" style="margin-top:14px">

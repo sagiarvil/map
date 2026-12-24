@@ -373,6 +373,38 @@ class MarketplaceHarvesterTests(unittest.TestCase):
         self.assertTrue(keyword_harvester._is_directory_aggregator_host("www.bizapedia.com"))
         self.assertFalse(keyword_harvester._is_directory_aggregator_host("hanendemutfak.com"))
 
+    def test_sahibinden_corporate_store_extraction_and_dorks(self) -> None:
+        plat_sh = marketplace_engine.PLATFORM_BY_KEY["sahibinden"]
+        # Individual classifieds & system subdomains must be rejected; corporate stores accepted
+        self.assertFalse(marketplace_engine.is_valid_storefront_hit("https://www.sahibinden.com/ilan/emlak-konut-12345/detay", plat_sh))
+        self.assertFalse(marketplace_engine.is_valid_storefront_hit("https://banaozel.sahibinden.com/", plat_sh))
+        self.assertTrue(marketplace_engine.is_valid_storefront_hit("https://temmakina.sahibinden.com/", plat_sh))
+
+        prof1 = marketplace_engine.extract_sahibinden_corporate_profile(
+            "İstanbul Maltepe TEMEL MAKİNA A.Ş. İş Makineleri & Sanayi ilanları sahibinden.com'da!",
+            "TEMEL MAKİNA A.Ş. - Sahibinden ve seçkin mağazalardan ikinci el iş makinaları",
+            "https://temmakina.sahibinden.com/",
+        )
+        self.assertEqual(prof1["seller_name"], "TEMEL MAKİNA A.Ş.")
+        self.assertEqual(prof1["legal_company_name"], "TEMEL MAKİNA A.Ş.")
+        self.assertEqual(prof1["city"], "İstanbul")
+        self.assertEqual(prof1["district"], "Maltepe")
+        self.assertEqual(prof1["store_slug"], "temmakina")
+
+        prof2 = marketplace_engine.extract_sahibinden_corporate_profile(
+            "sahibinden.com - İstanbul Bağcılar GALERİ DOĞAN OTO CENTER Vasıta İlanları",
+            "İstanbul Bağcılar GALERİ DOĞAN OTO CENTER satılık ve kiralık en güncel Vasıta ilanları",
+            "https://galeridoganotocenter.sahibinden.com/",
+        )
+        self.assertEqual(prof2["seller_name"], "GALERİ DOĞAN OTO CENTER")
+        self.assertEqual(prof2["city"], "İstanbul")
+        self.assertEqual(prof2["district"], "Bağcılar")
+        self.assertEqual(prof2["store_slug"], "galeridoganotocenter")
+
+        dorks = marketplace_engine.build_marketplace_dorks("makina", scope="tr", platform_keys=["sahibinden"])
+        self.assertGreaterEqual(len(dorks), 2)
+        self.assertTrue(all("-site:www.sahibinden.com" in q for _p, q, _l in dorks))
+
 
 if __name__ == "__main__":
     unittest.main()

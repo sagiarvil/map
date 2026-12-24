@@ -4546,11 +4546,15 @@
     }
     if (key === 'maps_harvester') {
       if ($('kwVecMaps')) $('kwVecMaps').checked = true;
+      if ($('kwHarvestBtn')) $('kwHarvestBtn').textContent = '⚡ Hızlı Tara + Canlı Akış';
       setTimeout(() => { if ($('kwInput')) $('kwInput').focus(); }, 60);
     } else if (key === 'marketplace_harvester') {
       if ($('kwVecMarketplaces')) $('kwVecMarketplaces').checked = true;
       if ($('kwMarketplaceBar')) $('kwMarketplaceBar').hidden = false;
+      if ($('kwHarvestBtn')) $('kwHarvestBtn').textContent = '🛒 Pazaryeri İşletmelerini Tara';
       setTimeout(() => { if ($('kwInput')) $('kwInput').focus(); }, 60);
+    } else if (key === 'keyword_harvester') {
+      if ($('kwHarvestBtn')) $('kwHarvestBtn').textContent = '⚡ Hızlı Tara + Canlı Akış';
     }
 
     if (key === 'launchpad') {
@@ -5444,6 +5448,7 @@
       sourcesUsed: [],
       kpiFilter: 'all',
       mktRegion: 'both',
+      mktPlatforms: [],
       textFilter: '',
       page: 0,
       abortCtrl: null,
@@ -5708,19 +5713,21 @@
         const wsUrl = safeHttpUrl(r.website);
         const wsHtml = wsUrl ? `<a href="${esc(wsUrl)}" target="_blank" rel="noopener">${esc(r.domain || wsUrl)}</a>` : '';
         const storeUrl = safeHttpUrl(r.storefront_url);
+        const mktIcon = r.marketplace_platform === 'Sahibinden' ? '🏪 Sahibinden İşletme' : `🛒 ${r.marketplace_platform || 'Mağaza'}`;
         const mktHtml = (r.marketplace_platform || storeUrl)
-          ? `<div style="margin-top:4px">${storeUrl ? `<a class="kw-stage-chip" href="${esc(storeUrl)}" target="_blank" rel="noopener">🛒 ${esc(r.marketplace_platform || 'Mağaza')}</a>` : `<span class="kw-stage-chip">🛒 ${esc(r.marketplace_platform)}</span>`}</div>`
+          ? `<div style="margin-top:4px">${storeUrl ? `<a class="kw-stage-chip" href="${esc(storeUrl)}" target="_blank" rel="noopener">${esc(mktIcon)}</a>` : `<span class="kw-stage-chip">${esc(mktIcon)}</span>`}</div>`
           : '';
         const cids = r.corporate_ids || {};
         const cidParts = ['vkn', 'mersis', 'eu_vat', 'lei', 'wikidata_qid'].filter(k => cids[k]).map(k => `${k.toUpperCase()}: ${esc(cids[k])}`);
         const cidHtml = cidParts.length ? `<div style="margin-top:4px; font-size:11px; color:var(--muted)">${cidParts.join(' · ')}</div>` : '';
+        const locLabel = [r.district, r.city, r.country].filter(Boolean).join(', ') || '—';
 
         return `<tr>
           <td>${start + i + 1}</td>
           <td><strong>${esc(r.company_name)}</strong>${r.category ? `<div><small style="color:var(--muted)">${esc(r.category)}</small></div>` : ''}</td>
           <td><span class="badge">${esc(r.relevance_score || 0)}</span><div style="margin-top:4px">${stages}</div></td>
           <td>${dms || '<span style="color:var(--muted)">—</span>'}</td>
-          <td>${esc([r.city, r.country].filter(Boolean).join(', ') || '—')}</td>
+          <td>${esc(locLabel)}</td>
           <td>${phones || '<span style="color:var(--muted)">—</span>'}<div style="margin-top:4px">${was}</div></td>
           <td>${emails || '<span style="color:var(--muted)">—</span>'}</td>
           <td>${wsHtml || (mktHtml ? '' : '<span style="color:var(--muted)">—</span>')}${mktHtml}${cidHtml}</td>
@@ -5730,10 +5737,28 @@
       resultsBody.innerHTML = rowsHtml;
     }
 
+    function getEffectiveMktSelection() {
+      const plats = Array.isArray(state.mktPlatforms) && state.mktPlatforms.length ? state.mktPlatforms.slice() : null;
+      if (!plats) {
+        const regs = state.mktRegion === 'tr' ? ['tr'] : (state.mktRegion === 'global' ? ['global'] : ['tr', 'global']);
+        return { regions: regs, platforms: null };
+      }
+      const regSet = new Set();
+      document.querySelectorAll('[data-mkt-platform].is-active').forEach(el => {
+        const rg = el.getAttribute('data-mkt-plat-region');
+        if (rg === 'tr' || rg === 'global') regSet.add(rg);
+      });
+      const regs = regSet.size ? Array.from(regSet) : (state.mktRegion === 'tr' ? ['tr'] : (state.mktRegion === 'global' ? ['global'] : ['tr', 'global']));
+      return { regions: regs, platforms: plats };
+    }
+
     function setUiRunning(running, pct = 0, msg = '') {
       state.running = running;
       harvestBtn.disabled = running;
-      harvestBtn.textContent = running ? '⏳ Taranıyor…' : '⚡ Hızlı Tara + Canlı Akış';
+      const idleLabel = activeWorkspace === 'marketplace_harvester'
+        ? '🛒 Pazaryeri İşletmelerini Tara'
+        : '⚡ Hızlı Tara + Canlı Akış';
+      harvestBtn.textContent = running ? '⏳ Taranıyor…' : idleLabel;
       if (stopBtn) stopBtn.hidden = !running;
       if (progressFill) progressFill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
       if (msg && streamStatus) streamStatus.textContent = msg;
@@ -5885,6 +5910,7 @@
       state.keyword = kw;
       state.page = 0;
 
+      const mktSel = getEffectiveMktSelection();
       const opts = {
         scope: kwScope ? kwScope.value : 'hybrid',
         country: kwCountry ? kwCountry.value : 'Türkiye',
@@ -5893,7 +5919,8 @@
         useLocal: $('kwVecLocal') ? $('kwVecLocal').checked : true,
         useMaps: $('kwVecMaps') ? $('kwVecMaps').checked : true,
         useMarketplaces: $('kwVecMarketplaces') ? $('kwVecMarketplaces').checked : true,
-        marketplaceRegions: state.mktRegion === 'tr' ? ['tr'] : (state.mktRegion === 'global' ? ['global'] : ['tr', 'global']),
+        marketplaceRegions: mktSel.regions,
+        marketplacePlatforms: mktSel.platforms,
         useWeb: $('kwVecWeb') ? $('kwVecWeb').checked : true,
         useGithub: $('kwVecGithub') ? $('kwVecGithub').checked : true,
         usePermSmtp: $('kwVecPermSmtp') ? $('kwVecPermSmtp').checked : true,
@@ -5937,6 +5964,7 @@
           use_maps: opts.useMaps,
           use_marketplaces: opts.useMarketplaces,
           marketplace_regions: opts.marketplaceRegions,
+          marketplace_platforms: opts.marketplacePlatforms,
           use_web: opts.useWeb,
           use_github: opts.useGithub,
           use_permutation_smtp: opts.usePermSmtp,
@@ -6016,8 +6044,12 @@
       state.keyword = kw;
       state.page = 0;
 
-      const regs = state.mktRegion === 'tr' ? ['tr'] : (state.mktRegion === 'global' ? ['global'] : ['tr', 'global']);
-      setUiRunning(true, 28, `"${kw}" için Türkiye & Global Pazaryerleri (Trendyol · HB · N11 · Sahibinden · Amazon · Alibaba · Made-in-China · IndiaMART · eBay) taranıyor…`);
+      const mktSel = getEffectiveMktSelection();
+      const regs = mktSel.regions;
+      const platDesc = mktSel.platforms
+        ? mktSel.platforms.map(p => p === 'sahibinden' ? 'Sahibinden Kurumsal İşletmeler' : p).join(' · ')
+        : 'Sahibinden · Trendyol · HB · N11 · Amazon · Alibaba · Made-in-China · IndiaMART · eBay';
+      setUiRunning(true, 28, `"${kw}" için Pazaryeri İşletmeleri (${platDesc}) taranıyor…`);
       if (elapsedTag) {
         elapsedTag.textContent = 'Pazaryerleri…';
         elapsedTag.className = 'badge dist';
@@ -6034,10 +6066,11 @@
           country: kwCountry ? kwCountry.value : 'Türkiye',
           city: kwCity ? kwCity.value.trim() : '',
           regions: regs,
+          platforms: mktSel.platforms,
           include_live_storefront: true,
           crawl_sites: true,
           limit: 40,
-        }, 24000, ctrl.signal);
+        }, 45000, ctrl.signal);
 
         state.records = (Array.isArray(res.records) ? res.records : []).map(rec => ({
           ...rec,
@@ -6178,8 +6211,16 @@
       a.remove();
     }
 
-    harvestBtn.addEventListener('click', runHarvest);
-    kwInput.addEventListener('keydown', e => { if (e.key === 'Enter') runHarvest(); });
+    function runPrimaryAction() {
+      if (activeWorkspace === 'marketplace_harvester') {
+        runMarketplaceDirectSearch();
+      } else {
+        runHarvest();
+      }
+    }
+
+    harvestBtn.addEventListener('click', runPrimaryAction);
+    kwInput.addEventListener('keydown', e => { if (e.key === 'Enter') runPrimaryAction(); });
     if (stopBtn) {
       stopBtn.addEventListener('click', () => {
         if (state.activeJobId && turboConnected) {
@@ -6195,6 +6236,35 @@
         document.querySelectorAll('[data-mkt-region]').forEach(x => x.classList.remove('is-active'));
         pill.classList.add('is-active');
         state.mktRegion = pill.getAttribute('data-mkt-region') || 'both';
+        if ($('kwVecMarketplaces')) $('kwVecMarketplaces').checked = true;
+      });
+    });
+    const syncPlatformStateFromDom = () => {
+      const selected = [];
+      document.querySelectorAll('[data-mkt-platform].is-active').forEach(el => {
+        const raw = el.getAttribute('data-mkt-platform') || '';
+        if (raw && raw !== 'all') {
+          raw.split(',').map(s => s.trim()).filter(Boolean).forEach(k => {
+            if (!selected.includes(k)) selected.push(k);
+          });
+        }
+      });
+      state.mktPlatforms = selected;
+    };
+    document.querySelectorAll('[data-mkt-platform]').forEach(pill => {
+      pill.addEventListener('click', () => {
+        const val = pill.getAttribute('data-mkt-platform') || 'all';
+        const allBtn = document.querySelector('[data-mkt-platform="all"]');
+        if (val === 'all') {
+          document.querySelectorAll('[data-mkt-platform]').forEach(x => x.classList.remove('is-active'));
+          pill.classList.add('is-active');
+        } else {
+          if (allBtn) allBtn.classList.remove('is-active');
+          pill.classList.toggle('is-active');
+          const anyActive = document.querySelectorAll('[data-mkt-platform]:not([data-mkt-platform="all"]).is-active').length > 0;
+          if (!anyActive && allBtn) allBtn.classList.add('is-active');
+        }
+        syncPlatformStateFromDom();
         if ($('kwVecMarketplaces')) $('kwVecMarketplaces').checked = true;
       });
     });

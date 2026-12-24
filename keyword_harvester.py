@@ -2732,6 +2732,8 @@ def _merge_leads(leads: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 ex["address"] = ld["address"]
             if not ex.get("city") and ld.get("city"):
                 ex["city"] = ld["city"]
+            if not ex.get("district") and ld.get("district"):
+                ex["district"] = ld["district"]
             if ld.get("source_channel") and ld["source_channel"] not in ex.get("source_channel", ""):
                 ex["source_channel"] = f"{ex.get('source_channel', '')} + {ld['source_channel']}".strip(" +")
 
@@ -3058,6 +3060,8 @@ _DIRECTORY_AGGREGATOR_SUFFIXES: Tuple[str, ...] = (
     "madeinchina.com", "importgenius.com", "panjiva.com", "volza.com", "zauba.com",
     "trademap.org", "tradeindia.com", "thomasnet.com", "manta.com", "globalsources.com",
     "ec21.com", "diytrade.com", "verif.com", "cnverify.com", "freshdi.com", "tendata.com",
+    "tumisyeri.com", "gunaydingazetesi.com.tr", "hurriyet.com.tr", "milliyet.com.tr",
+    "sabah.com.tr", "sozcu.com.tr", "haberturk.com", "yenisafak.com",
 )
 
 
@@ -3073,8 +3077,10 @@ def _resolve_brand_website_for_merchant(
     scope_info: Dict[str, Any],
     keyword: str = "",
     country_hint: str = "",
+    city_hint: str = "",
+    store_slug: str = "",
 ) -> Dict[str, Any]:
-    """4-Vector Waterfall resolving a marketplace seller/brand name to official website + contacts."""
+    """5-Vector Waterfall resolving a marketplace/Sahibinden business name to official website + contacts."""
     out: Dict[str, Any] = {"website": "", "domain": "", "emails": [], "phones": []}
     if _mkt is not None:
         spaced_name, raw_split_toks = _mkt.split_merchant_brand_words(seller_name, keyword=keyword)
@@ -3082,13 +3088,20 @@ def _resolve_brand_website_for_merchant(
         spaced_name = seller_name
         raw_split_toks = re.findall(r"[a-z0-9]{2,}", fold_text(seller_name))
 
+    slug_clean = re.sub(r"[^a-z0-9]", "", fold_text(store_slug))
     kw_toks = set(re.findall(r"[a-z0-9]{3,}", fold_text(keyword)))
     clean_toks = [t for t in raw_split_toks if len(t) >= 3 and t not in _BRAND_STOP_WORDS]
     distinctive_toks = [t for t in clean_toks if t not in _GENERIC_BRAND_STEM_WORDS and t not in kw_toks]
+    if not distinctive_toks and len(slug_clean) >= 5 and slug_clean not in _GENERIC_BRAND_STEM_WORDS:
+        distinctive_toks = [slug_clean]
+        if not clean_toks:
+            clean_toks = [slug_clean]
     if not clean_toks or not distinctive_toks:
         return out
 
-    # Vector 1: Fast L1 1.73M SQLite FTS5 match (zero network latency)
+    city_f = fold_text(city_hint or scope_info.get("city") or "")
+
+    # Vector 1: Fast L1 1.73M SQLite FTS5 match with province/city preference (zero network latency)
     if effective_db is not None and effective_db.is_file():
         try:
             con = sqlite3.connect(str(effective_db), timeout=2.0)
@@ -3098,18 +3111,22 @@ def _resolve_brand_website_for_merchant(
                 if has_fts:
                     fts_toks = (distinctive_toks + [t for t in clean_toks if t not in distinctive_toks])[:3]
                     fts_expr = " AND ".join(f'"{t}"*' for t in fts_toks)
-                    rows = con.execute(
+                    rows = list(con.execute(
                         """
-                        SELECT p.name, p.website, m.emails, m.phones
+                        SELECT p.name, p.website, m.province, m.emails, m.phones
                         FROM places_fts f
                         JOIN places p ON p.rowid = f.rowid
                         JOIN place_meta m ON m.place_id = p.id
                         WHERE places_fts MATCH ? AND (p.website != '' OR m.phones != '[]' OR m.emails != '[]')
-                        LIMIT 8
+                        LIMIT 14
                         """,
                         (fts_expr,),
-                    ).fetchall()
+                    ).fetchall())
+                    if city_f and rows:
+                        rows.sort(key=lambda r: 0 if city_f in fold_text(r["province"] or "") else 1)
                     for rw in rows:
+                        if city_f and rw["province"] and city_f not in fold_text(rw["province"] or "") and len(clean_toks) < 3:
+                            continue
                         ws = str(rw["website"] or "").strip()
                         dom = (urlsplit(ws).hostname or "").lower().lstrip("www.") if ws else ""
                         if dom and (_is_skipped_crawl_host(dom) or _is_directory_aggregator_host(dom)):
@@ -3145,10 +3162,11 @@ def _resolve_brand_website_for_merchant(
         (scope_info.get("iso") if scope_info.get("iso") not in ("WORLD", "TR", None) else "US")
     )
 
-    # Vector 2: Live SearXNG brand-to-official-website + inline contact snippet extraction
+    # Vector 2: City-aware Live SearXNG brand-to-official-website + inline contact snippet extraction
     if searxng_url:
         brand_q = " ".join(clean_toks[:3])
-        hint = "iletişim telefon" if is_tr else "official website contact email phone"
+        city_q = f" {city_hint.strip()}" if (is_tr and city_hint and city_hint.strip()) else ""
+        hint = f"{city_q} iletişim telefon".strip() if is_tr else "official website contact email phone"
         q_str = (
             f'"{brand_q}" {hint} '
             "-site:trendyol.com -site:hepsiburada.com -site:n11.com -site:sahibinden.com "
@@ -3165,7 +3183,7 @@ def _resolve_brand_website_for_merchant(
             body_s = item.get("body", "")
             snip_txt = f"{title_s} {body_s}"
             is_dir = _is_directory_aggregator_host(dom)
-            dom_stem_f = fold_text(dom.split(".")[0])
+            dom_stem_f = fold_text(dom.split(".")[0]).replace("-", "")
             title_f = fold_text(title_s)
             # Extract inline contacts even from business directory snippets if the snippet mentions the distinctive brand
             if any(dt in title_f or dt in fold_text(body_s) for dt in distinctive_toks[:2]):
@@ -3178,7 +3196,8 @@ def _resolve_brand_website_for_merchant(
                         out["phones"].append(p["e164"])
             # Official corporate domain requires non-directory host whose domain stem or multi-token brand matches distinctive token
             if not is_dir and (
-                any(dt in dom_stem_f for dt in distinctive_toks[:2])
+                (slug_clean and len(slug_clean) >= 5 and (slug_clean in dom_stem_f or dom_stem_f in slug_clean))
+                or any(dt in dom_stem_f for dt in distinctive_toks[:2])
                 or (len(clean_toks) >= 2 and all(t in title_f for t in clean_toks[:2]) and distinctive_toks[0] in title_f)
             ):
                 if not out["website"]:
@@ -3187,13 +3206,15 @@ def _resolve_brand_website_for_merchant(
                 if out["website"]:
                     return out
 
-    # Vector 3: Direct Brand Slug DNS Probe (<brand>.com.tr / <brand>.com / <brand>.de / <brand>.co.uk / <brand>.cn)
+    # Vector 3: Subdomain Store Slug (<sahibinden_slug>.com.tr/.com) + Brand Stem Direct DNS Probe
     joined_all = "".join(clean_toks[:3])
     joined_two = "".join(clean_toks[:2]) if len(clean_toks) >= 2 else ""
     dist_first = distinctive_toks[0] if len(distinctive_toks[0]) >= 6 else ""
+    raw_stems = [slug_clean] if (len(slug_clean) >= 5 and slug_clean not in _GENERIC_BRAND_STEM_WORDS) else []
+    raw_stems.extend([joined_all, joined_two, dist_first])
     stems = [
-        s for s in dict.fromkeys([joined_all, joined_two, dist_first])
-        if len(s) >= 5 and s not in _GENERIC_BRAND_STEM_WORDS and any(dt in s for dt in distinctive_toks)
+        s for s in dict.fromkeys(raw_stems)
+        if len(s) >= 5 and s not in _GENERIC_BRAND_STEM_WORDS and (s == slug_clean or any(dt in s for dt in distinctive_toks))
     ]
     tlds = (
         (".com.tr", ".com") if is_tr else
@@ -3203,7 +3224,7 @@ def _resolve_brand_website_for_merchant(
         (".com", ".in") if "hindistan" in c_low else
         (".com",)
     )
-    for st in stems[:2]:
+    for st in stems[:3]:
         for tld in tlds:
             cand_dom = st + tld
             if not _is_skipped_crawl_host(cand_dom) and not _is_directory_aggregator_host(cand_dom) and _domain_resolves_fast(cand_dom):
@@ -3246,6 +3267,8 @@ def _marketplace_merchants_to_leads(
                         scope_info,
                         keyword,
                         str(m.get("country") or ""),
+                        str(m.get("city") or ""),
+                        str(m.get("store_slug") or ""),
                     ): i
                     for i, m in to_resolve
                 }
@@ -3289,9 +3312,9 @@ def _marketplace_merchants_to_leads(
             "marketplace_region": str(m.get("marketplace_region") or "tr"),
             "country": country_val,
             "city": str(m.get("city") or scope_info.get("city") or ""),
-            "district": "",
+            "district": str(m.get("district") or ""),
             "address": str(m.get("address") or "")[:200],
-            "category": f"{pname} Satıcısı · {keyword}"[:80],
+            "category": (f"Sahibinden Kurumsal İşletme · {keyword}" if pname == "Sahibinden" else f"{pname} Satıcısı · {keyword}")[:80],
             "emails": emails_clean,
             "phones": phones_norm,
             "decision_makers": [],
@@ -4216,7 +4239,7 @@ def search_live_marketplaces_direct(
         if micro_leads:
             sources_used.append(f"L2:Resmi-Marka-Tarama ({len(micro_leads)})")
 
-    merged = _merge_leads([*micro_leads, *mkt_leads])
+    merged = _merge_leads([*mkt_leads, *micro_leads])
     scored = [_score_and_enrich_lead(ld, profile, verify_mx=False) for ld in merged]
     scored = [
         r for r in scored
