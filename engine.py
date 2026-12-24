@@ -141,16 +141,78 @@ BLOCK = (
 )
 
 BAD_EMAIL_TLDS = (
-    'png', 'jpg', 'jpeg', 'svg', 'css', 'js', 'webp', 'gif', 'ico', 'woff', 'woff2',
-    'ttf', 'eot', 'mp4', 'mp3', 'pdf', 'zip', 'example', 'invalid', 'test', 'local', 'sentry',
+    'png', 'jpg', 'jpeg', 'svg', 'css', 'js', 'mjs', 'cjs', 'webp', 'gif', 'ico',
+    'woff', 'woff2', 'ttf', 'eot', 'map', 'mp4', 'mp3', 'webm', 'avif', 'pdf', 'zip',
+    'php', 'html', 'htm', 'asp', 'aspx', 'jsp', 'py', 'ts', 'tsx', 'jsx', 'vue',
+    'json', 'xml', 'yaml', 'yml', 'txt', 'csv', 'log', 'sql', 'bak', 'min',
+    'exe', 'dll', 'apk', 'dmg', 'sh', 'env',
+    'example', 'invalid', 'test', 'local', 'sentry', 'localhost',
 )
 BAD_EMAIL_DOMAINS = (
-    'example.com', 'example.org', 'example.net', 'domain.com', 'email.com',
-    'yoursite.com', 'yourdomain.com', 'websiteniz.com', 'ornek.com',
-    'wixpress.com', 'sentry-next.wixpress.com', 'sentry.io', 'sentry.wixpress.com',
+    'example.com', 'example.org', 'example.net', 'example.com.tr', 'test.com',
+    'domain.com', 'domain.com.tr', 'email.com', 'alanadi.com', 'alanadi.com.tr',
+    'siteadi.com', 'yoursite.com', 'yourdomain.com', 'websiteniz.com',
+    'yilmaz.com', 'soyad.com', 'isim.com', 'ornek.com', 'ornek.com.tr', 'ornekfirma.com', 'placeholder.com',
+    'wixpress.com', 'wix.com', 'sentry-next.wixpress.com', 'sentry.io', 'sentry.wixpress.com', 'squarespace.com',
     'latofonts.com', 'indiantypefoundry.com', 'typemade.mx', 'fonts.googleapis.com',
-    'wordpress.org', 'w3.org', 'schema.org', 'cloudflare.com', 'godaddy.com', 'gravatar.com',
+    'wordpress.org', 'w3.org', 'schema.org', 'creativecommons.org', 'cloudflare.com', 'godaddy.com', 'gravatar.com',
+    'cpanel.net', 'plesk.com', 'noreply.github.com', 'users.noreply.github.com',
+    'kep.tr', 'destek.yandex.com.tr', 'support.yandex.ru', 'yandex-team.ru', 'support.google.com',
+    'mailinator.com', 'tempmail.com', 'guerrillamail.com', '10minutemail.com', 'yopmail.com',
 )
+BAD_EMAIL_SUBDOMAIN_ROOTS = (
+    'kep.tr', 'sentry.io', 'wixpress.com', 'mailinator.com', 'tempmail.com',
+    'guerrillamail.com', '10minutemail.com', 'yopmail.com',
+    'destek.yandex.com.tr', 'support.yandex.ru', 'yandex-team.ru', 'support.google.com',
+)
+BAD_EMAIL_LOCALS = frozenset({
+    'noreply', 'no-reply', 'no_reply', 'donotreply', 'do-not-reply', 'do_not_reply',
+    'mailer-daemon', 'postmaster', 'hostmaster', 'bounce', 'bounces', 'unsubscribe',
+    'notifications', 'notification', 'alerts', 'alert', 'automated', 'auto-reply', 'autoreply',
+    'daemon', 'devnull', 'null', 'root', 'nobody', 'abuse', 'spam', 'webmaster',
+    'test', 'testing', 'demo', 'sample', 'example', 'ornek', 'deneme', 'placeholder',
+    'user', 'username', 'yourname', 'your.email', 'youremail', 'email', 'mail',
+    'isim', 'soyisim', 'adiniz', 'eposta', 'e-posta', 'kullanici', 'name', 'firstname', 'lastname',
+    'john.doe', 'jane.doe', 'foo', 'bar', 'asdf', 'qwerty',
+})
+_HEX_HASH_LOCAL_RE = re.compile(r'^[0-9a-f]{16,}$')
+_BAD_LOCAL_PREFIX_RE = re.compile(r'^(?:noreply|no-reply|donotreply|do-not-reply|mailer-daemon|bounce\+|unsubscribe\+|u003[ce]|u002[27]|x3[ce])')
+
+
+def is_usable_commercial_email(raw_email: Any) -> bool:
+    """Reject .kep.tr legal relays, system no-reply bots, placeholder dummies, and malformed/asset addresses."""
+    if not isinstance(raw_email, str):
+        return False
+    s = raw_email.strip().strip(".,;:/'\"<>()[]{}")
+    if s.lower().startswith('mailto:'):
+        s = s[7:].split('?')[0].strip()
+    s = s.lower()
+    if not s or '@' not in s or len(s) > 120:
+        return False
+    local, _, domain = s.rpartition('@')
+    if not local or not domain or '.' not in domain or '..' in s:
+        return False
+    if len(local) < 2 or local.isdigit():
+        return False
+    if local.startswith('.') or local.endswith('.') or domain.startswith('-') or domain.endswith('-'):
+        return False
+    if not re.fullmatch(r'[a-z0-9._%+\-]+', local) or not re.fullmatch(r'[a-z0-9.\-]+', domain):
+        return False
+    if local in BAD_EMAIL_LOCALS or _BAD_LOCAL_PREFIX_RE.match(local) or _HEX_HASH_LOCAL_RE.match(local):
+        return False
+    if domain in BAD_EMAIL_DOMAINS or any(domain.endswith('.' + bd) for bd in BAD_EMAIL_SUBDOMAIN_ROOTS):
+        return False
+    dom_parts = domain.split('.')
+    if len(dom_parts) < 2 or any(not p for p in dom_parts):
+        return False
+    tld = dom_parts[-1]
+    if tld in BAD_EMAIL_TLDS or len(tld) < 2 or not tld.isalpha():
+        return False
+    if len(domain) <= 5 and len(dom_parts[0]) < 2:
+        return False
+    if local in ('mail', 'email', 'test', 'ornek', 'demo') and local == dom_parts[0]:
+        return False
+    return True
 
 
 class ScanError(Exception):
@@ -1010,12 +1072,9 @@ class Page:
         result: set[str] = set()
         for m in EMAIL.finditer(alltext):
             e = m.group().lower()
-            local, _, domain = e.partition('@')
-            if len(e) > 254 or local.startswith('.') or '..' in local:
+            if not is_usable_commercial_email(e):
                 continue
-            tld = domain.rsplit('.', 1)[-1]
-            if tld in BAD_EMAIL_TLDS or domain in BAD_EMAIL_DOMAINS or any(domain.endswith('.' + bd) for bd in BAD_EMAIL_DOMAINS):
-                continue
+            local, _, _ = e.partition('@')
             clean_local = re.sub(r'[^a-z0-9]', '', local)
             is_brand_box = bool(stem and (clean_local == stem or (clean_local.startswith(stem) and len(clean_local) <= len(stem) + 4)))
             if ROLE.fullmatch(local) or is_brand_box:

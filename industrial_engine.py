@@ -839,6 +839,8 @@ def validate_and_normalize_email(raw_email: Any) -> Optional[str]:
     try:
         v = validate_email(s, check_deliverability=False)
         norm = v.normalized.lower()
+        if not core_engine.is_usable_commercial_email(norm):
+            return None
         dom = norm.split("@", 1)[1]
         if dom in _JUNK_EMAIL_DOMAINS:
             return None
@@ -1982,9 +1984,6 @@ def extract_corporate_html_intelligence(html: str, url: str = "https://example.c
             title = tree.root.css_first("title").text(strip=True)
 
     identifiers = extract_corporate_identifiers(html + "\n" + md_text)
-    for kep in identifiers.get("kep_addresses", []):
-        if kep not in clean_emails:
-            clean_emails.append(kep)
 
     executives = extract_decision_makers(html)
     email_pattern = infer_email_pattern(clean_emails, domain)

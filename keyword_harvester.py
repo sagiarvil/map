@@ -435,20 +435,32 @@ def clean_email(raw: Any) -> Optional[str]:
     if not s or "@" not in s or len(s) > 120:
         return None
     local, _, dom = s.rpartition("@")
-    if not local or not dom or "." not in dom or ".." in s:
+    if dom == "kep.tr" or dom.endswith(".kep.tr"):
         return None
-    if local.startswith(".") or local.endswith(".") or dom.startswith("-") or dom.endswith("-"):
+    if not engine_mod_usable_email(s):
         return None
-    if dom in _BAD_EMAIL_DOMAINS:
+    if dom in _BAD_EMAIL_DOMAINS or dom == "kep.tr" or dom.endswith(".kep.tr"):
         return None
     tld = dom.rsplit(".", 1)[-1]
-    if tld in _BAD_EMAIL_TLDS or len(tld) < 2 or not tld.isalpha():
-        return None
-    if not re.fullmatch(r"[a-zA-Z0-9._%+\-]+", local) or not re.fullmatch(r"[a-zA-Z0-9.\-]+", dom):
-        return None
-    if re.fullmatch(r"[0-9a-f]{24,}", local):
+    if tld in _BAD_EMAIL_TLDS:
         return None
     return s
+
+
+def engine_mod_usable_email(s: str) -> bool:
+    """Apply unified commercial email gate (with engine.is_usable_commercial_email when importable)."""
+    try:
+        from engine import is_usable_commercial_email as _eng_usable
+        return _eng_usable(s)
+    except Exception:
+        local, _, dom = s.rpartition("@")
+        if not local or not dom or "." not in dom or ".." in s or len(local) < 2 or local.isdigit():
+            return False
+        if local.startswith(".") or local.endswith(".") or dom.startswith("-") or dom.endswith("-"):
+            return False
+        if not re.fullmatch(r"[a-zA-Z0-9._%+\-]+", local) or not re.fullmatch(r"[a-zA-Z0-9.\-]+", dom):
+            return False
+        return not re.fullmatch(r"[0-9a-f]{16,}", local)
 
 
 def extract_emails_from_text(raw_text: str, domain_hint: str = "") -> List[str]:
@@ -1892,8 +1904,6 @@ def extract_contacts_from_pdf_bytes(
         return None
     dms = extract_decision_makers_tier0(full_text, profile=profile, source_label=f"PDF ({engine_used})")
     ids = extract_corporate_tax_and_kep(full_text)
-    if ids["kep"] and ids["kep"] not in emails:
-        emails.append(ids["kep"])
     first_line = next((ln.strip() for ln in full_text.splitlines() if len(ln.strip()) >= 4), "")
     return {
         "company_name": (first_line[:100] if first_line else host) or "PDF Katalog",
@@ -2077,8 +2087,6 @@ async def crawl_site_for_contacts(
     if dms:
         stages.append("L5:NER-Kişi")
     corp_ids = extract_corporate_tax_and_kep(combined_text)
-    if corp_ids["kep"] and corp_ids["kep"] not in emails:
-        emails.append(corp_ids["kep"])
 
     # RDAP Domain Registry Intelligence
     if _ent is not None:
@@ -2171,7 +2179,7 @@ def _score_and_enrich_lead(
 ) -> Dict[str, Any]:
     score = 0
     reasons: List[str] = []
-    emails: List[str] = list(dict.fromkeys(e for e in (lead.get("emails") or []) if e))
+    emails: List[str] = list(dict.fromkeys(ce for e in (lead.get("emails") or []) if (ce := clean_email(e))))
     phones_raw: List[Any] = lead.get("phones") or []
     dms: List[Dict[str, Any]] = lead.get("decision_makers") or []
     perm_list: List[Dict[str, Any]] = lead.get("permuted_emails") or []
@@ -2219,6 +2227,7 @@ def _score_and_enrich_lead(
         score += 10
 
     email_details: List[Dict[str, Any]] = []
+    usable_emails: List[str] = []
     has_dept_or_exec_email = False
     has_smtp_deliverable = False
     has_active_mx = False
@@ -2227,10 +2236,8 @@ def _score_and_enrich_lead(
         role = classify_email_role(em, profile, permuted_map=perm_map)
         pm = perm_map.get(em.lower()) or prev_ed_map.get(em.lower())
         smtp_st = pm.get("smtp_status", "") if pm else ""
-        if role.startswith(("🎯", "👤")):
-            has_dept_or_exec_email = True
-        if smtp_st in ("deliverable", "resolved_verified"):
-            has_smtp_deliverable = True
+        if smtp_st in ("invalid", "undeliverable", "bounce"):
+            continue
         dom = em.partition("@")[2]
         mx_info = {"has_mx": None, "provider": "", "mx_host": ""}
         if verify_mx and dom:
@@ -2242,8 +2249,15 @@ def _score_and_enrich_lead(
                     mx_info.update(_ent.inspect_domain_auth_hygiene(dom))
                 if mx_cache is not None:
                     mx_cache[dom] = mx_info
+            if mx_info.get("has_mx") is False:
+                continue
             if mx_info.get("has_mx"):
                 has_active_mx = True
+        if role.startswith(("🎯", "👤")):
+            has_dept_or_exec_email = True
+        if smtp_st in ("deliverable", "resolved_verified"):
+            has_smtp_deliverable = True
+        usable_emails.append(em)
         email_details.append({
             "email": em,
             "role": role,
@@ -2254,6 +2268,12 @@ def _score_and_enrich_lead(
             "provider": mx_info.get("provider", ""),
             "auth_grade": mx_info.get("auth_grade", ""),
         })
+    emails = usable_emails
+    if not emails and any("E-posta" == r for r in reasons):
+        score = max(0, score - 22)
+        reasons = [r for r in reasons if r != "E-posta"]
+        if phones:
+            score = max(0, score - 10)
 
     if dms:
         score += 12
@@ -3375,13 +3395,14 @@ def export_harvest_xlsx(records: List[Dict[str, Any]], keyword: str, dest_path: 
         provs = ", ".join(dict.fromkeys(str(ed.get("provider", "")) for ed in ed_list if ed.get("provider")))
         dms = "; ".join(f"{d.get('name', '')} ({d.get('title', '')})" for d in (r.get("decision_makers") or []))
         cids = r.get("corporate_ids") or {}
-        cid_str = " | ".join(f"{k.upper()}:{v}" for k, v in cids.items() if v)
+        cid_str = " | ".join(f"{k.upper()}:{v}" for k, v in cids.items() if v and k != "kep")
+        clean_ems = [ce for em in (r.get("emails") or []) if (ce := clean_email(em))]
         stages = " -> ".join(r.get("waterfall_stages") or [r.get("source_channel", "")])
         vals = [
             csv_safe(r.get("company_name", "")), csv_safe(r.get("matched_keyword", keyword)),
             r.get("relevance_score", 0), csv_safe(dms), csv_safe(r.get("country", "")),
             csv_safe(r.get("city", "")), csv_safe("; ".join(r.get("phone_numbers") or [])),
-            csv_safe("; ".join(r.get("whatsapp_urls") or [])), csv_safe("; ".join(r.get("emails") or [])),
+            csv_safe("; ".join(r.get("whatsapp_urls") or [])), csv_safe("; ".join(clean_ems)),
             csv_safe(roles), csv_safe(provs), csv_safe(cid_str), csv_safe(r.get("website", "")), csv_safe(stages),
         ]
         for col, val in enumerate(vals):
@@ -3401,12 +3422,13 @@ def export_harvest_csv_bytes(records: List[Dict[str, Any]], keyword: str) -> byt
     for r in records:
         dms = "; ".join(f"{d.get('name', '')} ({d.get('title', '')})" for d in (r.get("decision_makers") or []))
         cids = r.get("corporate_ids") or {}
-        cid_str = " | ".join(f"{k.upper()}:{v}" for k, v in cids.items() if v)
+        cid_str = " | ".join(f"{k.upper()}:{v}" for k, v in cids.items() if v and k != "kep")
+        clean_ems = [ce for em in (r.get("emails") or []) if (ce := clean_email(em))]
         writer.writerow([
             csv_safe(r.get("company_name", "")), csv_safe(r.get("matched_keyword", keyword)),
             r.get("relevance_score", 0), csv_safe(dms), csv_safe(r.get("country", "")),
             csv_safe(r.get("city", "")), csv_safe("; ".join(r.get("phone_numbers") or [])),
-            csv_safe("; ".join(r.get("whatsapp_urls") or [])), csv_safe("; ".join(r.get("emails") or [])),
+            csv_safe("; ".join(r.get("whatsapp_urls") or [])), csv_safe("; ".join(clean_ems)),
             csv_safe(cid_str), csv_safe(r.get("website", "")), csv_safe(" -> ".join(r.get("waterfall_stages") or [r.get("source_channel", "")])),
         ])
     return buf.getvalue().encode("utf-8")

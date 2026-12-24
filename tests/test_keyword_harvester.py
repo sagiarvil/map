@@ -462,6 +462,105 @@ class KeywordHarvesterTests(unittest.TestCase):
         self.assertIn("Birebir Marka Eşleşmesi", recs[0]["match_reasons"])
         self.assertIn("Ege Mutfak Tasarım A.Ş.", names)
 
+    def test_commercial_email_quality_and_kep_filtering(self) -> None:
+        """Strictly strip .kep.tr legal relays, system bots, broken/corrupted, dummy, and dead-MX emails."""
+        import engine
+        import catalog
+
+        bad_emails = [
+            "ibb@hs01.kep.tr",
+            "bekir.oncel.1@hs01.kep.tr",
+            "resmi@hs02.kep.tr",
+            "merkez@kep.tr",
+            "noreply@firma.com.tr",
+            "no-reply@sirket.com",
+            "donotreply@xcorp.com",
+            "mailer-daemon@domain.net",
+            "postmaster@company.org",
+            "bounce+id12@mailer.com",
+            "abuse@hosting.com",
+            "ornek@alanadi.com",
+            "test@test.com",
+            "deneme@firma.com",
+            "123456@gmail.com",
+            "a@b.com",
+            "u003einfo@sirket.com.tr",
+            "style@index.php",
+            "logo@2x.png",
+            "9f86d081884c7d659a2feaa0@sentry.io",
+            "user@mailinator.com",
+        ]
+        good_emails = [
+            "satinalma@anadolumakine.com.tr",
+            "yesilaymutfak@gmail.com",
+            "export@rheinwerk.de",
+            "ahmet.yilmaz@egeplastik.com.tr",
+            "info@kut-si.com.tr",
+        ]
+        for bad in bad_emails:
+            self.assertFalse(engine.is_usable_commercial_email(bad), f"engine accepted bad email: {bad}")
+            self.assertIsNone(keyword_harvester.clean_email(bad), f"harvester accepted bad email: {bad}")
+        for good in good_emails:
+            self.assertTrue(engine.is_usable_commercial_email(good), f"engine rejected good email: {good}")
+            self.assertEqual(keyword_harvester.clean_email(good), good, f"harvester rejected good email: {good}")
+
+        # _score_and_enrich_lead drops dead-MX (has_mx=False) & invalid SMTP while keeping usable emails
+        prof = keyword_harvester.expand_keyword_profile("mutfak")
+        lead = {
+            "company_name": "Örnek Makine A.Ş.",
+            "website": "https://ornek.com.tr",
+            "domain": "ornek.com.tr",
+            "emails": ["info@canli.com.tr", "olu@bozukdomain.tr", "iptal@canli.com.tr", "resmi@hs01.kep.tr"],
+            "permuted_emails": [{"email": "iptal@canli.com.tr", "smtp_status": "invalid"}],
+            "phones": ["+902325551122"],
+            "decision_makers": [],
+            "corporate_ids": {"vkn": "", "mersis": "", "kep": "resmi@hs01.kep.tr", "eu_vat": ""},
+        }
+
+        def _mock_mx(dom: str, timeout: float = 1.5):
+            if dom == "bozukdomain.tr":
+                return {"has_mx": False, "provider": "", "mx_host": ""}
+            return {"has_mx": True, "provider": "Kurumsal MX", "mx_host": "mail.canli.com.tr"}
+
+        with patch("keyword_harvester.verify_domain_mx_fast", side_effect=_mock_mx):
+            scored = keyword_harvester._score_and_enrich_lead(lead, prof, verify_mx=True)
+        self.assertEqual(scored["emails"], ["info@canli.com.tr"])
+
+        # catalog.portfolio_listing excludes .kep.tr and junk emails from SQLite output rows
+        shard_kep = {
+            "city": "İstanbul",
+            "region": "İstanbul, Türkiye",
+            "cats": ["Belediye & Kurum"],
+            "dists": ["Fatih"],
+            "rows": [
+                [
+                    "İstanbul Test Kurum A.Ş.",
+                    0,
+                    0,
+                    "https://kurumtest.com.tr",
+                    ["ibb@hs01.kep.tr", "noreply@kurumtest.com.tr", "satinalma@kurumtest.com.tr"],
+                    ["+90 212 555 99 88"],
+                    "Fatih İstanbul",
+                    41.01,
+                    28.95,
+                    90,
+                ]
+            ],
+        }
+        with gzip.open(self.shards_dir / "tr_kep_filter.json.gz", "wb") as f:
+            f.write(json.dumps(shard_kep, ensure_ascii=False).encode("utf-8"))
+        build_sqlite_from_shards(self.shards_dir, self.db_path)
+
+        import app as app_mod
+        store = app_mod.Store(self.db_path)
+        try:
+            listing = catalog.portfolio_listing(store, region="İstanbul, Türkiye", sector="")
+            kurum_row = next(r for r in listing["rows"] if r["name"] == "İstanbul Test Kurum A.Ş.")
+            self.assertEqual(kurum_row["emails"], ["satinalma@kurumtest.com.tr"])
+            self.assertTrue(kurum_row["efatura"])
+        finally:
+            store.close()
+
 
 if __name__ == "__main__":
     unittest.main()

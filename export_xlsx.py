@@ -142,7 +142,8 @@ def generate(
             )
             for p in cursor:
                 pid = p['id']
-                email = set(json.loads(p['emails'] or '[]')) | place_emails.get(pid, set())
+                raw_em_set = set(json.loads(p['emails'] or '[]')) | place_emails.get(pid, set())
+                email = {e for e in raw_em_set if engine.is_usable_commercial_email(e)}
                 phone = set(json.loads(p['phones'] or '[]')) | place_phones.get(pid, set())
                 w_prov, w_dist, w_addr = place_web_meta.get(pid, ('', '', ''))
                 city = (
@@ -409,7 +410,8 @@ def generate_csv(
             )
             for p in cursor:
                 pid = p['id']
-                email = set(json.loads(p['emails'] or '[]')) | place_emails.get(pid, set())
+                raw_em_set = set(json.loads(p['emails'] or '[]')) | place_emails.get(pid, set())
+                email = {e for e in raw_em_set if engine.is_usable_commercial_email(e)}
                 phone = set(json.loads(p['phones'] or '[]')) | place_phones.get(pid, set())
                 w_prov, w_dist, w_addr = place_web_meta.get(pid, ('', '', ''))
                 city = (

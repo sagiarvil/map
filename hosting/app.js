@@ -550,6 +550,57 @@
     'gmail.com', 'hotmail.com', 'yahoo.com', 'outlook.com', 'yandex.com', 'yandex.com.tr',
     'mynet.com', 'mail.ru', 'icloud.com', 'live.com', 'msn.com', 'aol.com'
   ]);
+  const JUNK_EMAIL_LOCALS = new Set([
+    'noreply', 'no-reply', 'no_reply', 'donotreply', 'do-not-reply', 'do_not_reply',
+    'mailer-daemon', 'postmaster', 'hostmaster', 'bounce', 'bounces', 'unsubscribe',
+    'notifications', 'notification', 'alerts', 'alert', 'automated', 'auto-reply', 'autoreply',
+    'daemon', 'devnull', 'null', 'root', 'nobody', 'abuse', 'spam', 'webmaster',
+    'test', 'testing', 'demo', 'sample', 'example', 'ornek', 'deneme', 'placeholder',
+    'user', 'username', 'yourname', 'your.email', 'youremail', 'email', 'mail',
+    'isim', 'soyisim', 'adiniz', 'eposta', 'e-posta', 'kullanici', 'name', 'firstname', 'lastname',
+    'john.doe', 'jane.doe', 'foo', 'bar', 'asdf', 'qwerty'
+  ]);
+  const JUNK_EMAIL_DOMAINS = new Set([
+    'kep.tr', 'example.com', 'example.org', 'example.net', 'example.com.tr', 'test.com',
+    'domain.com', 'domain.com.tr', 'email.com', 'alanadi.com', 'alanadi.com.tr',
+    'siteadi.com', 'yoursite.com', 'yourdomain.com', 'websiteniz.com',
+    'yilmaz.com', 'soyad.com', 'isim.com', 'ornek.com', 'ornek.com.tr', 'ornekfirma.com', 'placeholder.com',
+    'wixpress.com', 'wix.com', 'sentry.io', 'sentry.wixpress.com', 'sentry-next.wixpress.com', 'squarespace.com',
+    'wordpress.org', 'w3.org', 'schema.org', 'creativecommons.org', 'cloudflare.com', 'gravatar.com',
+    'destek.yandex.com.tr', 'support.yandex.ru', 'yandex-team.ru', 'support.google.com',
+    'noreply.github.com', 'users.noreply.github.com', 'mailinator.com', 'tempmail.com', 'guerrillamail.com', 'yopmail.com'
+  ]);
+  const JUNK_EMAIL_SUBDOMAIN_ROOTS = [
+    'kep.tr', 'sentry.io', 'wixpress.com', 'mailinator.com', 'tempmail.com',
+    'guerrillamail.com', '10minutemail.com', 'yopmail.com',
+    'destek.yandex.com.tr', 'support.yandex.ru', 'yandex-team.ru', 'support.google.com'
+  ];
+  const JUNK_EMAIL_TLDS = new Set([
+    'png', 'jpg', 'jpeg', 'svg', 'css', 'js', 'mjs', 'webp', 'gif', 'ico',
+    'woff', 'woff2', 'ttf', 'eot', 'map', 'pdf', 'zip', 'mp4', 'mp3',
+    'php', 'html', 'htm', 'asp', 'aspx', 'py', 'ts', 'tsx', 'jsx', 'vue',
+    'json', 'xml', 'txt', 'csv', 'log', 'sql', 'bak', 'min', 'exe', 'env',
+    'example', 'invalid', 'test', 'local', 'sentry', 'localhost'
+  ]);
+  function isUsableCommercialEmail(raw) {
+    if (typeof raw !== 'string') return false;
+    let s = raw.trim().replace(/^[.,;:/'"<>()\[\]{}]+|[.,;:/'"<>()\[\]{}]+$/g, '');
+    s = s.replace(/^mailto:/i, '').split('?')[0].trim().toLowerCase();
+    const at = s.indexOf('@');
+    if (!s || at < 2 || at !== s.lastIndexOf('@') || s.length > 120 || s.includes('..')) return false;
+    const local = s.slice(0, at);
+    const dom = s.slice(at + 1);
+    if (!local || !dom || !dom.includes('.') || /^\d+$/.test(local)) return false;
+    if (local.startsWith('.') || local.endsWith('.') || dom.startsWith('-') || dom.endsWith('-')) return false;
+    if (!/^[a-z0-9._%+\-]+$/.test(local) || !/^[a-z0-9.\-]+$/.test(dom)) return false;
+    if (JUNK_EMAIL_LOCALS.has(local) || /^(?:noreply|no-reply|donotreply|do-not-reply|mailer-daemon|bounce\+|unsubscribe\+|u003[ce]|u002[27]|x3[ce])/.test(local) || /^[0-9a-f]{16,}$/.test(local)) return false;
+    if (JUNK_EMAIL_DOMAINS.has(dom) || JUNK_EMAIL_SUBDOMAIN_ROOTS.some(bd => dom.endsWith('.' + bd))) return false;
+    const parts = dom.split('.');
+    const tld = parts[parts.length - 1] || '';
+    if (parts.length < 2 || parts.some(p => !p) || !/^[a-z]{2,}$/.test(tld) || JUNK_EMAIL_TLDS.has(tld)) return false;
+    if (['mail', 'email', 'test', 'ornek', 'demo'].includes(local) && local === parts[0]) return false;
+    return true;
+  }
 
   const NACE_RULES = [
     { re: /yatak|baza|ev tekstil/i, code: '47.59.01', title: 'Yatak, baza ve ev tekstili perakende satışı' },
@@ -1113,7 +1164,8 @@
     const city = dataset.city;
     const district = dataset.dists[r[2]] || '';
     const website = r[3] || '';
-    const emails = Array.isArray(r[4]) ? r[4] : [];
+    const rawEmails = Array.isArray(r[4]) ? r[4] : [];
+    const emails = rawEmails.filter(isUsableCommercialEmail);
     const phones = Array.isArray(r[5]) ? r[5] : [];
     const address = r[6] || '';
     const lat = r[7];
@@ -1121,7 +1173,7 @@
     const conf = r[9] || 75;
 
     const wa = detectWhatsapp(phones);
-    const isEfatura = detectEfatura(name, emails);
+    const isEfatura = detectEfatura(name, rawEmails);
     const isEnterpriseMail = detectEnterpriseMail(emails);
     const nace = resolveNaceClient(category, name);
 
@@ -1682,9 +1734,9 @@
 
       const search = ` ${fold(name)} ${fold(category)} ${fold(tags.product || '')} ${fold(tags.description || '')} `;
       const quickBlob = fold(`${name} ${recCity} ${district} ${website} ${emails.join(' ')} ${phones.join(' ')} ${address}`);
-      const cleanEmails = Array.from(new Set(emails));
+      const cleanEmails = Array.from(new Set(emails.filter(isUsableCommercialEmail)));
       const wa = detectWhatsapp(phones);
-      const isEfatura = detectEfatura(name, cleanEmails);
+      const isEfatura = detectEfatura(name, emails);
       const isEnterpriseMail = detectEnterpriseMail(cleanEmails);
       const nace = resolveNaceClient(category, name);
 
@@ -2168,7 +2220,7 @@
 
       // 4. E-posta & Altyapı
       const tdEmail = el('td');
-      const emails = r.emails || [];
+      const emails = (r.emails || []).filter(isUsableCommercialEmail);
       const smtpMap = r.email_deliverability_map || {};
       if (emails.length) {
         const list = el('div', null, 'contact-list');
@@ -5365,12 +5417,15 @@
           state.records.unshift(nr);
           addedOrUpdated++;
         } else {
-          const emailSet = new Set(cur.emails || []);
-          for (const e of (nr.emails || [])) emailSet.add(e);
+          const emailSet = new Set((cur.emails || []).filter(isUsableCommercialEmail));
+          for (const e of (nr.emails || [])) {
+            if (isUsableCommercialEmail(e)) emailSet.add(e);
+          }
           cur.emails = Array.from(emailSet);
 
-          const edMap = new Map((cur.email_details || []).map(x => [x.email, x]));
+          const edMap = new Map((cur.email_details || []).filter(x => isUsableCommercialEmail(x.email)).map(x => [x.email, x]));
           for (const ed of (nr.email_details || [])) {
+            if (!isUsableCommercialEmail(ed.email)) continue;
             const old = edMap.get(ed.email);
             if (!old || ed.smtp_status === 'deliverable' || !old.mx_provider) edMap.set(ed.email, ed);
           }
@@ -5518,7 +5573,7 @@
         }).join(' ');
         const eds = r.email_details || [];
         const edMap = new Map(eds.map(x => [x.email, x]));
-        const emails = (r.emails || []).slice(0, 6).map(em => {
+        const emails = (r.emails || []).filter(isUsableCommercialEmail).slice(0, 6).map(em => {
           const meta = edMap.get(em) || {};
           const mxOk = meta.has_mx || meta.mx_valid || meta.smtp_status === 'mx_valid';
           const smtpTag = meta.smtp_status === 'deliverable'
@@ -5535,7 +5590,7 @@
         const wsUrl = safeHttpUrl(r.website);
         const wsHtml = wsUrl ? `<a href="${esc(wsUrl)}" target="_blank" rel="noopener">${esc(r.domain || wsUrl)}</a>` : '';
         const cids = r.corporate_ids || {};
-        const cidParts = ['vkn', 'mersis', 'kep', 'eu_vat', 'lei', 'wikidata_qid'].filter(k => cids[k]).map(k => `${k.toUpperCase()}: ${esc(cids[k])}`);
+        const cidParts = ['vkn', 'mersis', 'eu_vat', 'lei', 'wikidata_qid'].filter(k => cids[k]).map(k => `${k.toUpperCase()}: ${esc(cids[k])}`);
         const cidHtml = cidParts.length ? `<div style="margin-top:4px; font-size:11px; color:var(--muted)">${cidParts.join(' · ')}</div>` : '';
 
         return `<tr>
@@ -5764,7 +5819,11 @@
           start_stream: opts.autoStream,
         }, 16000, ctrl.signal);
 
-        state.records = Array.isArray(p1.records) ? p1.records : [];
+        state.records = (Array.isArray(p1.records) ? p1.records : []).map(rec => ({
+          ...rec,
+          emails: (rec.emails || []).filter(isUsableCommercialEmail),
+          email_details: (rec.email_details || []).filter(ed => isUsableCommercialEmail(ed.email)),
+        }));
         state.crawlQueue = Array.isArray(p1.crawl_queue) ? p1.crawl_queue : [];
         state.sourcesUsed = Array.isArray(p1.sources_used) ? p1.sources_used : [];
         state.lastElapsedMs = Number(p1.elapsed_ms || 0);
@@ -5863,7 +5922,9 @@
     }
 
     async function copyList(field, btnEl, origText) {
-      const items = Array.from(new Set(getFilteredRecords().flatMap(r => r[field] || [])));
+      const items = Array.from(new Set(
+        getFilteredRecords().flatMap(r => (r[field] || []).filter(x => field !== 'emails' || isUsableCommercialEmail(x)))
+      ));
       if (!items.length) return;
       try {
         await navigator.clipboard.writeText(items.join('\n'));

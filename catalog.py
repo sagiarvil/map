@@ -36,6 +36,7 @@ from engine import (
     ScanError,
     detect_tech_stack,
     domain_key,
+    is_usable_commercial_email,
     is_whatsapp_phone,
     normalize,
     now,
@@ -1977,10 +1978,11 @@ def portfolio_listing(
                 fast_page: list[dict[str, Any]] = []
                 for r in fast_rows:
                     pid = r['id']
-                    ems = (set(_loads_list(r['emails'])) - excluded) if r['emails'] else set()
+                    raw_ems = (set(_loads_list(r['emails'])) - excluded) if r['emails'] else set()
+                    is_efat = is_efatura_company(r['name'], raw_ems)
+                    ems = {e for e in raw_ems if is_usable_commercial_email(e)}
                     phs = set(_loads_list(r['phones'])) if r['phones'] else set()
                     wa_num = next((p for p in phs if is_whatsapp_phone(p)), '') if phs else ''
-                    is_efat = is_efatura_company(r['name'], ems)
                     tech = ''
                     if ems:
                         first_em = next((e for e in ems if '@' in e), '')
@@ -2080,11 +2082,12 @@ def portfolio_listing(
 
                 extra_em = place_emails.get(pid)
                 if raw_em and raw_em != '[]':
-                    ems = (set(_loads_list(raw_em)) - excluded) if excluded else set(_loads_list(raw_em))
+                    raw_ems_set = (set(_loads_list(raw_em)) - excluded) if excluded else set(_loads_list(raw_em))
                     if extra_em:
-                        ems |= extra_em
+                        raw_ems_set |= extra_em
                 else:
-                    ems = set(extra_em) if extra_em else set()
+                    raw_ems_set = set(extra_em) if extra_em else set()
+                ems = {e for e in raw_ems_set if is_usable_commercial_email(e)}
 
                 extra_ph = place_phones.get(pid)
                 if raw_ph and raw_ph != '[]':
@@ -2097,7 +2100,7 @@ def portfolio_listing(
                 he, hp = bool(ems), bool(phs)
                 wa_num = next((p for p in phs if is_whatsapp_phone(p)), '') if hp else ''
                 has_wa = bool(wa_num)
-                is_efat = is_efatura_company(name, ems)
+                is_efat = is_efatura_company(name, raw_ems_set)
 
                 tech = ''
                 has_ent_mail = False
