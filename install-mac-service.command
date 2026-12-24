@@ -35,6 +35,10 @@ cat > "$PLIST" <<EOF
     <string>1</string>
     <key>APEX_AFTERSHIP_URL</key>
     <string>http://127.0.0.1:8089</string>
+    <key>SEARXNG_URL</key>
+    <string>http://127.0.0.1:8088</string>
+    <key>REACHER_URL</key>
+    <string>http://127.0.0.1:18080</string>
   </dict>
   <key>RunAtLoad</key>
   <true/>

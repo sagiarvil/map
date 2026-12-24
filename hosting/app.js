@@ -4,7 +4,7 @@
   const $ = id => document.getElementById(id);
   const fmt = n => Number(n || 0).toLocaleString('tr-TR');
   const PAGE_SIZE = 100;
-  const LOCAL_API = (
+  let LOCAL_API = (
     typeof window !== 'undefined' &&
     window.location &&
     (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost')
@@ -862,28 +862,43 @@
     }
   }
 
-  // Local Desktop Turbo Bridge Check (skips auto-loopback probe on iOS/Android mobile unless manually triggered)
+  // Local Desktop Turbo + Same-Origin VPS Tier-0 Bridge Check
   async function probeTurboBridge(manualTrigger = false) {
     const isMobileUa = /(?:iPhone|iPad|iPod|Android)/i.test(navigator.userAgent || '');
-    if (!isMobileUa || manualTrigger || window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost') {
+    const isLocalHost = window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
+    const candidates = [];
+    if (isLocalHost) {
+      candidates.push({ url: window.location.origin, mode: 'local', timeout: 1800 });
+    } else {
+      if (!isMobileUa || manualTrigger) {
+        candidates.push({ url: 'http://127.0.0.1:8765', mode: 'local', timeout: 750 });
+      }
+      if (window.location.origin && window.location.origin.startsWith('http')) {
+        candidates.push({ url: window.location.origin, mode: 'vps', timeout: 1800 });
+      }
+    }
+
+    for (const cand of candidates) {
       try {
         const ctrl = new AbortController();
-        const t = setTimeout(() => ctrl.abort(), 1800);
-        const res = await fetch(`${LOCAL_API}/api/session`, { signal: ctrl.signal });
+        const t = setTimeout(() => ctrl.abort(), cand.timeout);
+        const res = await fetch(`${cand.url}/api/session`, { signal: ctrl.signal });
         clearTimeout(t);
-        if (!res.ok) throw new Error('status ' + res.status);
+        if (!res.ok) continue;
         const data = await res.json();
         if (data && data.token) {
+          LOCAL_API = cand.url;
           turboConnected = true;
           turboToken = data.token;
           const badge = $('engineBadge');
           if (badge) badge.className = 'engine-badge turbo';
-          $('engineText').textContent = 'Hızlı Tarama Aktif';
-          $('enrichBtn').textContent = 'Web Sitelerinden E-posta Tara';
+          $('engineText').textContent = cand.mode === 'vps' ? 'VPS Tier-0 Aktif' : 'Hızlı Tarama Aktif';
+          if ($('enrichBtn')) $('enrichBtn').textContent = 'Web Sitelerinden E-posta Tara';
 
-          // Check Industrial Engine matrix with physical self-test verification
-          try {
-            const indRes = await turboApi('industrial/status?selftest=1', undefined, 12000);
+          // Check Industrial & V8 Engine matrix when local V8 desktop engine is active
+          if (data.engine === 'v8-apex') {
+            try {
+              const indRes = await turboApi('industrial/status?selftest=1', undefined, 9000);
             if (indRes && (indRes.status === 'active' || indRes.status === 'degraded')) {
               const indBadge = $('industrialBadge');
               if (indBadge) indBadge.style.display = 'inline-flex';
@@ -921,10 +936,12 @@
               }
             }
           } catch {}
+          }
 
           // Probe live V8 open-source engines health telemetry (AfterShip, Crawl4AI, Scrapling, FastEmbed, libpostal, Docling, ProjectDiscovery, MLX)
-          try {
-            const v8h = await turboApi('v8/health', undefined, 5000);
+          if (data.engine === 'v8-apex') {
+            try {
+              const v8h = await turboApi('v8/health', undefined, 5000);
             if (v8h && typeof v8h === 'object') {
               const setV8Badge = (key, ok, labelOk, labelFail) => {
                 const elBadge = document.querySelector(`[data-engine-badge="${key}"]`);
@@ -979,6 +996,7 @@
               );
             }
           } catch {}
+          }
 
           try {
             const st = await turboApi('status', undefined, 4000);
@@ -4377,6 +4395,7 @@
   const WORKSPACES = {
     launchpad: { id: 'viewLaunchpad', breadcrumb: 'B2B Haritalar', title: 'Kısayollarım', taskbarTitle: 'Masaüstü' },
     search: { id: 'viewSearch', breadcrumb: 'B2B Haritalar / İstihbarat', title: '01. Firma & İstihbarat Arama', taskbarTitle: 'B2B Haritalar \\ Firma Arama' },
+    keyword_harvester: { id: 'viewKeywordHarvester', breadcrumb: 'B2B Haritalar / Anahtar Kelime Avcısı', title: '07. Tier-0 Anahtar Kelime Telefon & Mail Avcısı', taskbarTitle: 'B2B Haritalar \\ Anahtar Kelime Avcısı' },
     export: { id: 'viewExport', breadcrumb: 'B2B Haritalar / Veri İhracatı', title: '02. Toplu Excel & Veri İhracatı', taskbarTitle: 'B2B Haritalar \\ Toplu Excel' },
     enrich: { id: 'viewEnrich', breadcrumb: 'B2B Haritalar / İletişim', title: '03. E-Posta & İletişim Tarama', taskbarTitle: 'B2B Haritalar \\ E-Posta Tarama' },
     ct_logs: { id: 'viewCtLogs', breadcrumb: 'B2B Haritalar / CT Günlükleri', title: '04. Sertifika Günlükleri (CT Logs)', taskbarTitle: 'B2B Haritalar \\ CT Günlükleri' },
@@ -5223,6 +5242,619 @@
       currentOffset += PAGE_SIZE;
       executeSearch(false);
     });
+
+    initKeywordHarvester();
+  }
+
+  // =========================================================================
+  // Tier-0 Streaming Keyword Contact Harvester (Phase 1 Instant + Phase 2 Live)
+  // =========================================================================
+  function initKeywordHarvester() {
+    const kwInput = $('kwInput');
+    const harvestBtn = $('kwHarvestBtn');
+    if (!kwInput || !harvestBtn) return;
+
+    const kwScope = $('kwScopeSelect');
+    const kwCountry = $('kwCountrySelect');
+    const kwCity = $('kwCityInput');
+    const kwLimit = $('kwLimitSelect');
+    const stopBtn = $('kwStopStreamBtn');
+    const discoverMoreBtn = $('kwDiscoverMoreBtn');
+    const copyEmailsBtn = $('kwCopyEmailsBtn');
+    const copyPhonesBtn = $('kwCopyPhonesBtn');
+    const exportXlsxBtn = $('kwExportXlsxBtn');
+    const exportCsvBtn = $('kwExportCsvBtn');
+    const quickFilter = $('kwQuickFilter');
+    const prevBtn = $('kwPrevPageBtn');
+    const nextBtn = $('kwNextPageBtn');
+    const pageInfo = $('kwPageInfo');
+    const resultsBody = $('kwResultsBody');
+    const progressFill = $('kwProgressFill');
+    const streamStatus = $('kwStreamStatus');
+    const elapsedTag = $('kwElapsedTag');
+    const sourcesTag = $('kwSourcesTag');
+
+    const KW_PAGE_SIZE = 100;
+    const state = {
+      keyword: '',
+      records: [],
+      crawlQueue: [],
+      sourcesUsed: [],
+      kpiFilter: 'all',
+      textFilter: '',
+      page: 0,
+      abortCtrl: null,
+      running: false,
+      lastElapsedMs: 0,
+    };
+
+    const esc = s => String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+    const safeHttpUrl = u => {
+      const s = String(u || '').trim();
+      return /^https?:\/\//i.test(s) ? s : '';
+    };
+
+    function leadKey(rec) {
+      const dom = String(rec.domain || '').toLowerCase().replace(/^www\./, '').trim();
+      if (dom && dom !== 'linkedin.com' && dom !== 'github.com') return 'dom:' + dom;
+      return 'name:' + fold(rec.company_name || '').slice(0, 64);
+    }
+
+    function mergeBatchIntoRecords(newRows) {
+      if (!Array.isArray(newRows) || !newRows.length) return 0;
+      const map = new Map();
+      for (const r of state.records) map.set(leadKey(r), r);
+      let addedOrUpdated = 0;
+
+      for (const nr of newRows) {
+        const k = leadKey(nr);
+        const cur = map.get(k);
+        if (!cur) {
+          map.set(k, nr);
+          state.records.unshift(nr);
+          addedOrUpdated++;
+        } else {
+          const emailSet = new Set(cur.emails || []);
+          for (const e of (nr.emails || [])) emailSet.add(e);
+          cur.emails = Array.from(emailSet);
+
+          const edMap = new Map((cur.email_details || []).map(x => [x.email, x]));
+          for (const ed of (nr.email_details || [])) {
+            const old = edMap.get(ed.email);
+            if (!old || ed.smtp_status === 'deliverable' || !old.mx_provider) edMap.set(ed.email, ed);
+          }
+          cur.email_details = Array.from(edMap.values());
+
+          const phSet = new Set(cur.phone_numbers || []);
+          for (const p of (nr.phone_numbers || [])) phSet.add(p);
+          cur.phone_numbers = Array.from(phSet);
+
+          const waSet = new Set(cur.whatsapp_urls || []);
+          for (const w of (nr.whatsapp_urls || [])) waSet.add(w);
+          cur.whatsapp_urls = Array.from(waSet);
+
+          const dmMap = new Map((cur.decision_makers || []).map(d => [String(d.name || '').toLowerCase(), d]));
+          for (const dm of (nr.decision_makers || [])) {
+            const dk = String(dm.name || '').toLowerCase();
+            if (dk && !dmMap.has(dk)) dmMap.set(dk, dm);
+          }
+          cur.decision_makers = Array.from(dmMap.values());
+
+          const stSet = new Set(cur.waterfall_stages || []);
+          for (const st of (nr.waterfall_stages || [])) stSet.add(st);
+          cur.waterfall_stages = Array.from(stSet);
+
+          cur.corporate_ids = Object.assign({}, cur.corporate_ids || {}, nr.corporate_ids || {});
+          cur.relevance_score = Math.max(Number(cur.relevance_score || 0), Number(nr.relevance_score || 0));
+          if (!cur.website && nr.website) cur.website = nr.website;
+          addedOrUpdated++;
+        }
+      }
+      state.records.sort((a, b) => Number(b.relevance_score || 0) - Number(a.relevance_score || 0));
+      return addedOrUpdated;
+    }
+
+    function getFilteredRecords() {
+      const q = fold(state.textFilter);
+      return state.records.filter(r => {
+        const hasPh = (r.phone_numbers || []).length > 0;
+        const hasEm = (r.emails || []).length > 0;
+        const hasDm = (r.decision_makers || []).length > 0;
+        const hasWa = (r.whatsapp_urls || []).length > 0;
+        const eds = r.email_details || [];
+        const hasSmtp = eds.some(ed => ed.smtp_status === 'deliverable');
+        const hasDept = eds.some(ed => String(ed.role || '').startsWith('🎯') || String(ed.role || '').startsWith('👤'));
+        const isTr = String(r.country || '').toLowerCase().includes('türkiye') || (r.phone_numbers || []).some(p => String(p).startsWith('+90'));
+
+        if (state.kpiFilter === 'has_phone' && !hasPh) return false;
+        if (state.kpiFilter === 'has_email' && !hasEm) return false;
+        if (state.kpiFilter === 'has_both' && !(hasPh && hasEm)) return false;
+        if (state.kpiFilter === 'has_wa' && !hasWa) return false;
+        if (state.kpiFilter === 'has_dm' && !hasDm) return false;
+        if (state.kpiFilter === 'smtp_ok' && !hasSmtp) return false;
+        if (state.kpiFilter === 'dept_email' && !hasDept) return false;
+        if (state.kpiFilter === 'tr_only' && !isTr) return false;
+        if (state.kpiFilter === 'intl_only' && isTr) return false;
+
+        if (q) {
+          const blob = fold([
+            r.company_name,
+            r.city,
+            r.country,
+            r.website,
+            (r.emails || []).join(' '),
+            (r.phone_numbers || []).join(' '),
+            (r.decision_makers || []).map(d => `${d.name} ${d.title}`).join(' '),
+          ].join(' '));
+          if (!blob.includes(q)) return false;
+        }
+        return true;
+      });
+    }
+
+    function updateKpis() {
+      const emSet = new Set();
+      const phSet = new Set();
+      let both = 0;
+      let wa = 0;
+      let dm = 0;
+      let dept = 0;
+      let smtp = 0;
+      let tr = 0;
+
+      for (const r of state.records) {
+        const rsEm = r.emails || [];
+        const rsPh = r.phone_numbers || [];
+        for (const e of rsEm) emSet.add(e);
+        for (const p of rsPh) phSet.add(p);
+        if (rsEm.length && rsPh.length) both++;
+        if ((r.whatsapp_urls || []).length) wa++;
+        if ((r.decision_makers || []).length) dm += r.decision_makers.length;
+        const eds = r.email_details || [];
+        if (eds.some(ed => ed.smtp_status === 'deliverable')) smtp++;
+        if (eds.some(ed => String(ed.role || '').startsWith('🎯') || String(ed.role || '').startsWith('👤'))) dept++;
+        if (String(r.country || '').toLowerCase().includes('türkiye') || rsPh.some(p => String(p).startsWith('+90'))) tr++;
+      }
+
+      if ($('kwKpiTotal')) $('kwKpiTotal').textContent = fmt(state.records.length);
+      if ($('kwKpiPhones')) $('kwKpiPhones').textContent = fmt(phSet.size);
+      if ($('kwKpiEmails')) $('kwKpiEmails').textContent = fmt(emSet.size);
+      if ($('kwKpiBoth')) $('kwKpiBoth').textContent = fmt(both);
+      if ($('kwKpiWhatsapp')) $('kwKpiWhatsapp').textContent = fmt(wa);
+      if ($('kwKpiExecs')) $('kwKpiExecs').textContent = fmt(dm);
+      if ($('kwKpiDeptEmails')) $('kwKpiDeptEmails').textContent = fmt(dept);
+      if ($('kwKpiSmtp')) $('kwKpiSmtp').textContent = fmt(smtp);
+      if ($('kwKpiTr')) $('kwKpiTr').textContent = fmt(tr);
+      if ($('kwKpiIntl')) $('kwKpiIntl').textContent = fmt(Math.max(0, state.records.length - tr));
+    }
+
+    function renderTable() {
+      const filtered = getFilteredRecords();
+      const totalPages = Math.max(1, Math.ceil(filtered.length / KW_PAGE_SIZE));
+      if (state.page >= totalPages) state.page = totalPages - 1;
+      if (state.page < 0) state.page = 0;
+
+      const start = state.page * KW_PAGE_SIZE;
+      const slice = filtered.slice(start, start + KW_PAGE_SIZE);
+      if (pageInfo) pageInfo.textContent = `Sayfa ${state.page + 1} / ${totalPages} (${fmt(filtered.length)} kayıt)`;
+      if (prevBtn) prevBtn.disabled = state.page <= 0;
+      if (nextBtn) nextBtn.disabled = state.page >= totalPages - 1;
+
+      if (!slice.length) {
+        resultsBody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:26px; color:var(--muted)">Eşleşen kayıt bulunamadı. Filtreyi temizleyin veya farklı anahtar kelime deneyin.</td></tr>';
+        return;
+      }
+
+      const rowsHtml = slice.map((r, i) => {
+        const dms = (r.decision_makers || []).slice(0, 4).map(d =>
+          `<div class="kw-dm-chip">${esc(d.name)} · <small>${esc(d.title)}</small></div>`
+        ).join('');
+        const phones = (r.phone_numbers || []).slice(0, 5).map(p =>
+          `<div><a href="tel:${esc(p)}">${esc(p)}</a></div>`
+        ).join('');
+        const was = (r.whatsapp_urls || []).slice(0, 2).map(w => {
+          const sw = safeHttpUrl(w);
+          return sw ? `<a class="badge mx-ok" href="${esc(sw)}" target="_blank" rel="noopener">WhatsApp</a>` : '';
+        }).join(' ');
+        const eds = r.email_details || [];
+        const edMap = new Map(eds.map(x => [x.email, x]));
+        const emails = (r.emails || []).slice(0, 6).map(em => {
+          const meta = edMap.get(em) || {};
+          const mxOk = meta.has_mx || meta.mx_valid || meta.smtp_status === 'mx_valid';
+          const smtpTag = meta.smtp_status === 'deliverable' ? ' <span class="badge mx-ok">✓ SMTP</span>' : (mxOk ? ' <span class="badge">MX</span>' : '');
+          const roleTag = meta.role ? ` <small style="color:var(--muted)">(${esc(meta.role)})</small>` : '';
+          return `<div><a href="mailto:${esc(em)}">${esc(em)}</a>${smtpTag}${roleTag}</div>`;
+        }).join('');
+        const stages = (r.waterfall_stages || [r.source_channel || '']).filter(Boolean).slice(0, 3).map(st =>
+          `<span class="kw-stage-chip">${esc(st)}</span>`
+        ).join('');
+        const wsUrl = safeHttpUrl(r.website);
+        const wsHtml = wsUrl ? `<a href="${esc(wsUrl)}" target="_blank" rel="noopener">${esc(r.domain || wsUrl)}</a>` : '';
+        const cids = r.corporate_ids || {};
+        const cidParts = ['vkn', 'mersis', 'kep', 'eu_vat'].filter(k => cids[k]).map(k => `${k.toUpperCase()}: ${esc(cids[k])}`);
+        const cidHtml = cidParts.length ? `<div style="margin-top:4px; font-size:11px; color:var(--muted)">${cidParts.join(' · ')}</div>` : '';
+
+        return `<tr>
+          <td>${start + i + 1}</td>
+          <td><strong>${esc(r.company_name)}</strong>${r.category ? `<div><small style="color:var(--muted)">${esc(r.category)}</small></div>` : ''}</td>
+          <td><span class="badge">${esc(r.relevance_score || 0)}</span><div style="margin-top:4px">${stages}</div></td>
+          <td>${dms || '<span style="color:var(--muted)">—</span>'}</td>
+          <td>${esc([r.city, r.country].filter(Boolean).join(', ') || '—')}</td>
+          <td>${phones || '<span style="color:var(--muted)">—</span>'}<div style="margin-top:4px">${was}</div></td>
+          <td>${emails || '<span style="color:var(--muted)">—</span>'}</td>
+          <td>${wsHtml || '<span style="color:var(--muted)">—</span>'}${cidHtml}</td>
+        </tr>`;
+      }).join('');
+
+      resultsBody.innerHTML = rowsHtml;
+    }
+
+    function setUiRunning(running, pct = 0, msg = '') {
+      state.running = running;
+      harvestBtn.disabled = running;
+      harvestBtn.textContent = running ? '⏳ Taranıyor…' : '⚡ Hızlı Tara + Canlı Akış';
+      if (stopBtn) stopBtn.hidden = !running;
+      if (progressFill) progressFill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+      if (msg && streamStatus) streamStatus.textContent = msg;
+    }
+
+    async function clientFallbackShardSearch(kw) {
+      await ensureManifestLoaded();
+      const shardsObj = (manifest && manifest.shards) || {};
+      const slugs = Object.keys(shardsObj);
+      const qFold = fold(kw);
+      const tokens = qFold.split(/\s+/).filter(t => t.length >= 2);
+      const found = [];
+      for (const slug of slugs.slice(0, 35)) {
+        if (state.abortCtrl && state.abortCtrl.signal.aborted) break;
+        try {
+          const ds = await loadCdnShard(slug, state.abortCtrl ? state.abortCtrl.signal : null);
+          const rows = ds.rawRows || [];
+          for (let i = 0; i < rows.length; i++) {
+            const rec = materializeTuple(ds, rows[i]);
+            const blob = fold(`${rec.name} ${rec.category} ${(rec.emails || []).join(' ')} ${rec.website}`);
+            if (tokens.some(tk => blob.includes(tk)) && ((rec.emails || []).length || (rec.phones || []).length)) {
+              found.push({
+                company_name: rec.name,
+                website: rec.website || '',
+                domain: String(rec.website || '').replace(/^https?:\/\/(www\.)?/i, '').split('/')[0],
+                country: ds.country || 'Türkiye',
+                city: ds.city || '',
+                category: rec.category || kw,
+                phone_numbers: rec.phones || [],
+                whatsapp_urls: detectWhatsapp(rec.phones || []),
+                emails: rec.emails || [],
+                email_details: (rec.emails || []).map(e => ({ email: e, role: 'Kurumsal', provider: 'CDN Parça', mx_valid: true, smtp_status: 'unknown' })),
+                decision_makers: [],
+                corporate_ids: {},
+                waterfall_stages: ['CDN İstemci Yedeği'],
+                relevance_score: 70,
+                matched_keyword: kw,
+              });
+              if (found.length >= 400) break;
+            }
+          }
+          if (found.length >= 400) break;
+        } catch {
+          // Ignore single shard error
+        }
+      }
+      return found;
+    }
+
+    async function streamEnrichQueue(queueItems, opts, signal) {
+      if (!queueItems.length || !turboConnected) return;
+      const batchSize = 16;
+      const totalBatches = Math.min(4, Math.ceil(queueItems.length / batchSize));
+      let processed = 0;
+
+      for (let b = 0; b < totalBatches; b++) {
+        if (signal.aborted) break;
+        const slice = queueItems.slice(b * batchSize, (b + 1) * batchSize);
+        if (!slice.length) break;
+        const pct = 35 + Math.round(((b + 0.5) / totalBatches) * 60);
+        setUiRunning(true, pct, `Faz 2 Canlı Web + PDF + SMTP Akışı: Parti ${b + 1}/${totalBatches} (${slice.length} kurumsal site taranıyor)…`);
+
+        try {
+          const res = await turboApi('keyword/enrich_batch', {
+            keyword: state.keyword,
+            targets: slice,
+            scope: opts.scope,
+            country: opts.country,
+            use_permutation_smtp: opts.usePermSmtp,
+            verify_mx: opts.verifyMx,
+          }, 16000, signal);
+
+          processed += slice.length;
+          if (res && Array.isArray(res.records) && res.records.length) {
+            mergeBatchIntoRecords(res.records);
+            updateKpis();
+            renderTable();
+          }
+        } catch (err) {
+          if (signal.aborted || err.name === 'AbortError') break;
+        }
+      }
+      return processed;
+    }
+
+    async function runHarvest() {
+      const kw = (kwInput.value || '').trim();
+      if (kw.length < 2) {
+        streamStatus.textContent = 'En az 2 karakterlik anahtar kelime girin (ör. satın alma).';
+        return;
+      }
+
+      if (state.abortCtrl) state.abortCtrl.abort();
+      const ctrl = new AbortController();
+      state.abortCtrl = ctrl;
+      state.keyword = kw;
+      state.page = 0;
+
+      const opts = {
+        scope: kwScope ? kwScope.value : 'hybrid',
+        country: kwCountry ? kwCountry.value : 'Türkiye',
+        city: kwCity ? kwCity.value.trim() : '',
+        limit: Number(kwLimit ? kwLimit.value : 500) || 500,
+        useLocal: $('kwVecLocal') ? $('kwVecLocal').checked : true,
+        useWeb: $('kwVecWeb') ? $('kwVecWeb').checked : true,
+        useGithub: $('kwVecGithub') ? $('kwVecGithub').checked : true,
+        usePermSmtp: $('kwVecPermSmtp') ? $('kwVecPermSmtp').checked : true,
+        verifyMx: $('kwVecMx') ? $('kwVecMx').checked : true,
+        autoStream: $('kwAutoStream') ? $('kwAutoStream').checked : true,
+      };
+
+      setUiRunning(true, 18, `Faz 1: "${kw}" için 1.73M FTS5 Havuzu + Canlı Arama taranıyor…`);
+      if (elapsedTag) {
+        elapsedTag.textContent = 'Çalışıyor…';
+        elapsedTag.className = 'badge dist';
+      }
+
+      if (!turboConnected) await probeTurboBridge(true);
+
+      if (!turboConnected) {
+        try {
+          const fallbackRows = await clientFallbackShardSearch(kw);
+          state.records = fallbackRows;
+          updateKpis();
+          renderTable();
+          if (elapsedTag) {
+            elapsedTag.textContent = `${fmt(fallbackRows.length)} CDN Kaydı`;
+            elapsedTag.className = 'badge mx-ok';
+          }
+          setUiRunning(false, 100, `Sunucu API bağlantısı olmadan CDN yedek taraması tamamlandı (${fmt(fallbackRows.length)} kayıt).`);
+        } catch (err) {
+          setUiRunning(false, 0, `Hata: ${err.message || err}`);
+        }
+        return;
+      }
+
+      try {
+        const p1 = await turboApi('keyword/harvest', {
+          keyword: kw,
+          scope: opts.scope,
+          country: opts.country,
+          city: opts.city,
+          target_limit: opts.limit,
+          use_local_db: opts.useLocal,
+          use_web: opts.useWeb,
+          use_github: opts.useGithub,
+          fast_phase1: true,
+        }, 14000, ctrl.signal);
+
+        state.records = Array.isArray(p1.records) ? p1.records : [];
+        state.crawlQueue = Array.isArray(p1.crawl_queue) ? p1.crawl_queue : [];
+        state.sourcesUsed = Array.isArray(p1.sources_used) ? p1.sources_used : [];
+        state.lastElapsedMs = Number(p1.elapsed_ms || 0);
+
+        updateKpis();
+        renderTable();
+
+        if (elapsedTag) {
+          elapsedTag.textContent = `${Math.round(state.lastElapsedMs)} ms · Faz 1`;
+          elapsedTag.className = 'badge mx-ok';
+        }
+        if (sourcesTag) sourcesTag.textContent = state.sourcesUsed.join(' · ');
+
+        if (opts.autoStream && !ctrl.signal.aborted) {
+          if (state.crawlQueue.length < 24 && opts.useWeb) {
+            setUiRunning(true, 30, `Faz 1 hazır (${fmt(state.records.length)} firma). Ek canlı kurumsal web siteleri keşfediliyor…`);
+            try {
+              const disc = await turboApi('keyword/discover_more', {
+                keyword: kw,
+                scope: opts.scope,
+                country: opts.country,
+                city: opts.city,
+                pages: 2,
+              }, 12000, ctrl.signal);
+              if (disc && Array.isArray(disc.snippet_leads) && disc.snippet_leads.length) {
+                mergeBatchIntoRecords(disc.snippet_leads);
+                updateKpis();
+                renderTable();
+              }
+              if (disc && Array.isArray(disc.targets)) {
+                const seenU = new Set(state.crawlQueue.map(x => x.url));
+                for (const t of disc.targets) {
+                  if (!seenU.has(t.url)) {
+                    seenU.add(t.url);
+                    state.crawlQueue.push(t);
+                  }
+                }
+              }
+            } catch {
+              // Proceed with existing queue
+            }
+          }
+
+          if (state.crawlQueue.length) {
+            const batchSlice = state.crawlQueue.splice(0, 48);
+            await streamEnrichQueue(batchSlice, opts, ctrl.signal);
+          }
+        }
+
+        const finMsg = ctrl.signal.aborted
+          ? `Akış kullanıcı tarafından durduruldu. Ekranda ${fmt(state.records.length)} şirket korunuyor.`
+          : `Tamamlandı: "${kw}" için ${fmt(state.records.length)} şirket · ${$('kwKpiPhones').textContent} telefon · ${$('kwKpiEmails').textContent} e-posta hazır.`;
+        if (elapsedTag) {
+          elapsedTag.textContent = `${Math.round(state.lastElapsedMs)} ms + Akış`;
+          elapsedTag.className = 'badge mx-ok';
+        }
+        setUiRunning(false, 100, finMsg);
+      } catch (err) {
+        if (err.name === 'AbortError') {
+          setUiRunning(false, 100, `İşlem durduruldu (${fmt(state.records.length)} kayıt ekranda).`);
+        } else {
+          if (elapsedTag) {
+            elapsedTag.textContent = 'Hata';
+            elapsedTag.className = 'badge dist';
+          }
+          setUiRunning(false, 0, `Tarama hatası: ${err.message || err}`);
+        }
+      }
+    }
+
+    async function discoverAndStreamMore() {
+      const kw = (kwInput.value || state.keyword || '').trim();
+      if (kw.length < 2 || !turboConnected) return;
+      if (state.abortCtrl) state.abortCtrl.abort();
+      const ctrl = new AbortController();
+      state.abortCtrl = ctrl;
+      state.keyword = kw;
+      const opts = {
+        scope: kwScope ? kwScope.value : 'hybrid',
+        country: kwCountry ? kwCountry.value : 'Türkiye',
+        city: kwCity ? kwCity.value.trim() : '',
+        usePermSmtp: $('kwVecPermSmtp') ? $('kwVecPermSmtp').checked : true,
+        verifyMx: $('kwVecMx') ? $('kwVecMx').checked : true,
+      };
+      setUiRunning(true, 20, `"${kw}" için SearXNG + DDGS + CT-SSL üzerinden yeni canlı siteler aranıyor…`);
+      try {
+        const disc = await turboApi('keyword/discover_more', {
+          keyword: kw,
+          scope: opts.scope,
+          country: opts.country,
+          city: opts.city,
+          pages: 3,
+          use_ct: true,
+        }, 14000, ctrl.signal);
+        if (disc && Array.isArray(disc.snippet_leads) && disc.snippet_leads.length) {
+          mergeBatchIntoRecords(disc.snippet_leads);
+          updateKpis();
+          renderTable();
+        }
+        const targets = (disc && Array.isArray(disc.targets)) ? disc.targets : [];
+        if (targets.length) {
+          await streamEnrichQueue(targets.slice(0, 48), opts, ctrl.signal);
+        }
+        setUiRunning(false, 100, `Ek tarama tamamlandı: toplam ${fmt(state.records.length)} şirket.`);
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          setUiRunning(false, 0, `Ek tarama hatası: ${err.message || err}`);
+        } else {
+          setUiRunning(false, 100, 'Ek tarama durduruldu.');
+        }
+      }
+    }
+
+    async function copyList(field, btnEl, origText) {
+      const items = Array.from(new Set(getFilteredRecords().flatMap(r => r[field] || [])));
+      if (!items.length) return;
+      try {
+        await navigator.clipboard.writeText(items.join('\n'));
+        btnEl.textContent = `✓ ${fmt(items.length)} Adet Kopyalandı`;
+        setTimeout(() => { btnEl.textContent = origText; }, 1800);
+      } catch {
+        // Ignore clipboard failure
+      }
+    }
+
+    async function triggerExport(kind) {
+      const rows = getFilteredRecords();
+      if (!rows.length) return;
+      const slug = (state.keyword || 'cikti').replace(/\s+/g, '-').toLowerCase().slice(0, 40);
+      if (turboConnected) {
+        try {
+          const res = await fetch(`${LOCAL_API}/api/keyword/export.${kind}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Local-Token': turboToken },
+            body: JSON.stringify({ keyword: state.keyword, records: rows }),
+          });
+          if (res.ok) {
+            const blob = await res.blob();
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `tier0-${slug}.${kind}`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+            return;
+          }
+        } catch {
+          // Fall back to client CSV below
+        }
+      }
+      const hdr = ['Firma', 'Anahtar Kelime', 'Skor', 'Karar Verici', 'Ülke', 'Şehir', 'Telefonlar', 'E-postalar', 'Web Sitesi'];
+      const lines = [hdr.join(';')];
+      for (const r of rows) {
+        const dms = (r.decision_makers || []).map(d => `${d.name} (${d.title})`).join(' / ');
+        lines.push([
+          r.company_name, r.matched_keyword || state.keyword, r.relevance_score || 0,
+          dms, r.country, r.city, (r.phone_numbers || []).join(', '), (r.emails || []).join(', '), r.website || ''
+        ].map(v => `"${String(v || '').replace(/"/g, '""')}"`).join(';'));
+      }
+      const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `tier0-${slug}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+
+    harvestBtn.addEventListener('click', runHarvest);
+    kwInput.addEventListener('keydown', e => { if (e.key === 'Enter') runHarvest(); });
+    if (stopBtn) stopBtn.addEventListener('click', () => { if (state.abortCtrl) state.abortCtrl.abort(); });
+    if (discoverMoreBtn) discoverMoreBtn.addEventListener('click', discoverAndStreamMore);
+    if (kwCountry) {
+      kwCountry.addEventListener('change', () => {
+        if (kwScope && kwCountry.value !== 'Türkiye') kwScope.value = 'country';
+      });
+    }
+    document.querySelectorAll('.kw-preset-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        kwInput.value = btn.getAttribute('data-kw') || '';
+        runHarvest();
+      });
+    });
+    document.querySelectorAll('[data-kw-filter]').forEach(pill => {
+      pill.addEventListener('click', () => {
+        document.querySelectorAll('[data-kw-filter]').forEach(x => x.classList.remove('is-active'));
+        pill.classList.add('is-active');
+        state.kpiFilter = pill.getAttribute('data-kw-filter') || 'all';
+        state.page = 0;
+        renderTable();
+      });
+    });
+    if (quickFilter) {
+      quickFilter.addEventListener('input', () => {
+        state.textFilter = quickFilter.value || '';
+        state.page = 0;
+        renderTable();
+      });
+    }
+    if (prevBtn) prevBtn.addEventListener('click', () => { state.page--; renderTable(); });
+    if (nextBtn) nextBtn.addEventListener('click', () => { state.page++; renderTable(); });
+    if (copyEmailsBtn) copyEmailsBtn.addEventListener('click', () => copyList('emails', copyEmailsBtn, '✉ Tüm Mailleri Kopyala'));
+    if (copyPhonesBtn) copyPhonesBtn.addEventListener('click', () => copyList('phone_numbers', copyPhonesBtn, '📞 Tüm Telefonları Kopyala'));
+    if (exportXlsxBtn) exportXlsxBtn.addEventListener('click', () => triggerExport('xlsx'));
+    if (exportCsvBtn) exportCsvBtn.addEventListener('click', () => triggerExport('csv'));
   }
 
   // Bootstrap Application (Synchronous UI init first so controls are never blank or unresponsive)

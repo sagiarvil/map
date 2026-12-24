@@ -31,7 +31,11 @@ from urllib.parse import parse_qs, urlsplit
 
 import catalog
 import engine
-import industrial_engine
+try:
+    import industrial_engine
+except ImportError:  # pragma: no cover
+    industrial_engine = None  # type: ignore[assignment]
+import keyword_harvester
 try:
     import orjson as _orjson
 except ImportError:  # pragma: no cover
@@ -541,7 +545,11 @@ class Workers:
 
 class Handler(BaseHTTPRequestHandler):
     server_version = 'LeadLocal/3.0'
-    CLOUD_ORIGINS = ('https://haritalar.web.app', 'https://haritalar.firebaseapp.com')
+    CLOUD_ORIGINS = (
+        'https://haritalar.web.app',
+        'https://haritalar.firebaseapp.com',
+        'https://haritalar.77.216.202.133.sslip.io',
+    )
 
     def _allowed_origins(self) -> tuple[str, ...]:
         port = self.server.server_port  # type: ignore[attr-defined]
@@ -727,6 +735,9 @@ class Handler(BaseHTTPRequestHandler):
                     )
                 )
                 return
+            if p.path.startswith('/api/industrial/') and industrial_engine is None:
+                self.out({'error': 'Endüstriyel modül bu sunucuda devre dışı', 'module': 'industrial_engine'}, 503)
+                return
             if p.path == '/api/industrial/status':
                 force_st = q.get('selftest', ['0'])[0] in ('1', 'true', 'yes')
                 self.out(industrial_engine.get_engine_status(force_selftest=force_st))
@@ -834,6 +845,49 @@ class Handler(BaseHTTPRequestHandler):
                     with dest.open('rb') as f:
                         shutil.copyfileobj(f, self.wfile)
                 return
+            if p.path == '/api/keyword/latest':
+                kw_db = getattr(s, 'path', DATA / 'leads.sqlite3')
+                rid_raw = q.get('run_id', [''])[0].strip()
+                rid = int(rid_raw) if rid_raw.isdigit() else None
+                saved = keyword_harvester.load_latest_harvest_run(kw_db, run_id=rid)
+                self.out(saved or {'empty': True, 'records': []})
+                return
+            if p.path == '/api/keyword/export.xlsx':
+                kw_db = getattr(s, 'path', DATA / 'leads.sqlite3')
+                rid_raw = q.get('run_id', [''])[0].strip()
+                rid = int(rid_raw) if rid_raw.isdigit() else None
+                saved = keyword_harvester.load_latest_harvest_run(kw_db, run_id=rid)
+                if not saved or not saved.get('records'):
+                    self.out({'error': 'Dışa aktarılacak anahtar kelime sonucu bulunamadı'}, 404)
+                    return
+                with tempfile.NamedTemporaryFile(prefix='kw_export_', suffix='.xlsx', delete=False) as tf:
+                    tmp_xlsx = Path(tf.name)
+                try:
+                    keyword_harvester.export_harvest_xlsx(saved['records'], str(saved.get('keyword', '')), tmp_xlsx)
+                    xlsx_bytes = tmp_xlsx.read_bytes()
+                finally:
+                    tmp_xlsx.unlink(missing_ok=True)
+                self.send_data(
+                    xlsx_bytes,
+                    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    extra={'Content-Disposition': 'attachment; filename="anahtar-kelime-cikti.xlsx"'},
+                )
+                return
+            if p.path == '/api/keyword/export.csv':
+                kw_db = getattr(s, 'path', DATA / 'leads.sqlite3')
+                rid_raw = q.get('run_id', [''])[0].strip()
+                rid = int(rid_raw) if rid_raw.isdigit() else None
+                saved = keyword_harvester.load_latest_harvest_run(kw_db, run_id=rid)
+                if not saved or not saved.get('records'):
+                    self.out({'error': 'Dışa aktarılacak anahtar kelime sonucu bulunamadı'}, 404)
+                    return
+                csv_bytes = keyword_harvester.export_harvest_csv_bytes(saved['records'], str(saved.get('keyword', '')))
+                self.send_data(
+                    csv_bytes,
+                    'text/csv; charset=utf-8',
+                    extra={'Content-Disposition': 'attachment; filename="anahtar-kelime-cikti.csv"'},
+                )
+                return
             if p.path == '/api/export':
                 self.send_data(
                     s.export(),
@@ -880,6 +934,188 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get('Content-Type', '').split(';')[0] != 'application/json':
                 raise ValueError('JSON gerekli')
             d = json.loads(self.rfile.read(size))
+            if p.startswith('/api/industrial/') and industrial_engine is None:
+                self.out({'error': 'Endüstriyel modül bu sunucuda devre dışı', 'module': 'industrial_engine'}, 503)
+                return
+            if p == '/api/keyword/harvest':
+                kw = str(d.get('keyword', '')).strip()
+                if len(kw) < 2:
+                    raise ValueError('En az 2 karakterlik bir anahtar kelime girin')
+                kw_db = getattr(s, 'path', DATA / 'leads.sqlite3')
+                scope_v = str(d.get('scope', 'hybrid')).strip().lower() or 'hybrid'
+                country_v = str(d.get('country', 'Türkiye')).strip() or 'Türkiye'
+                city_v = str(d.get('city', '')).strip()[:100]
+                t_limit = max(50, min(2500, int(d.get('target_limit', 500))))
+                m_sites = max(0, min(100, int(d.get('max_sites', 16))))
+                use_local = bool(d.get('use_local_db', True))
+                use_web = bool(d.get('use_web', True))
+                use_gh = bool(d.get('use_github', True))
+                use_ct = bool(d.get('use_ct', False))
+                fast_p1 = bool(d.get('fast_phase1', True))
+                if fast_p1:
+                    res = keyword_harvester.harvest_phase1_instant(
+                        keyword=kw,
+                        scope=scope_v,
+                        country=country_v,
+                        city=city_v,
+                        db_path=kw_db,
+                        target_limit=t_limit,
+                        use_local_db=use_local,
+                        use_web=use_web,
+                        use_github=use_gh,
+                        use_ct=use_ct,
+                    )
+                else:
+                    res = keyword_harvester.harvest_contacts_by_keyword(
+                        keyword=kw,
+                        scope=scope_v,
+                        country=country_v,
+                        city=city_v,
+                        db_path=kw_db,
+                        max_sites=m_sites,
+                        use_local_db=use_local,
+                        use_web=use_web,
+                        use_github=use_gh,
+                        use_ct=use_ct,
+                        use_permutation_smtp=bool(d.get('use_permutation_smtp', True)),
+                        verify_mx=bool(d.get('verify_mx', True)),
+                    )
+                self.out(res)
+                return
+            if p == '/api/keyword/discover_more':
+                kw = str(d.get('keyword', '')).strip()
+                if len(kw) < 2:
+                    raise ValueError('Anahtar kelime gerekli')
+                t0 = time.perf_counter()
+                profile = keyword_harvester.expand_keyword_profile(kw)
+                scope_info = keyword_harvester.resolve_country_scope(
+                    str(d.get('scope', 'hybrid')),
+                    str(d.get('country', 'Türkiye')),
+                    str(d.get('city', ''))[:100],
+                )
+                pages = max(1, min(3, int(d.get('pages', 3))))
+                hits, _ = keyword_harvester.search_web_osint_dorks(
+                    profile, scope_info,
+                    max_results_per_dork=20,
+                    include_execs=bool(d.get('include_execs', True)),
+                    include_pdfs=bool(d.get('include_pdfs', True)),
+                    pages=pages,
+                    timeout_sec=6.0,
+                )
+                targets: list[dict[str, str]] = []
+                seen_h: set[str] = set()
+                snippet_leads: list[dict[str, Any]] = []
+                def_iso = scope_info['iso'] if scope_info['iso'] != 'WORLD' else 'TR'
+                for wh in hits:
+                    dom = wh.get('domain', '')
+                    snip_blob = f"{wh.get('title', '')} {wh.get('snippet', '')}"
+                    s_ems = keyword_harvester.extract_emails_from_text(snip_blob, domain_hint=dom)
+                    s_phs, _ = keyword_harvester.extract_phones_from_html_and_text('', snip_blob, [], [], default_country=def_iso)
+                    s_dms = keyword_harvester.extract_decision_makers_tier0(snip_blob, profile=profile, source_label='Canlı Snippet NER')
+                    if s_ems or s_phs or s_dms:
+                        snippet_leads.append(keyword_harvester._score_and_enrich_lead({
+                            'company_name': wh.get('title', '').split('|')[0].split(' - ')[0].strip()[:120] or dom,
+                            'website': wh['url'],
+                            'domain': dom,
+                            'country': 'Türkiye' if dom.endswith('.tr') else scope_info['country'],
+                            'city': scope_info.get('city', ''),
+                            'district': '',
+                            'address': '',
+                            'category': kw,
+                            'emails': s_ems,
+                            'phones': s_phs,
+                            'decision_makers': s_dms,
+                            'corporate_ids': {'vkn': '', 'mersis': '', 'kep': '', 'eu_vat': ''},
+                            'source_channel': wh.get('source_channel') or 'Meta-OSINT',
+                            'waterfall_stages': ['L2:Genişletilmiş OSINT'],
+                            'snippet': wh.get('snippet', '')[:220],
+                            'matched_keyword': kw,
+                        }, profile, verify_mx=False))
+                    if wh.get('kind') in ('web', 'pdf') and dom and dom not in seen_h:
+                        seen_h.add(dom)
+                        targets.append({'url': wh['url'], 'source': wh.get('source_channel') or 'Meta-OSINT', 'snippet': wh.get('snippet', '')})
+                if bool(d.get('use_ct', True)):
+                    for cu in keyword_harvester.search_ct_domains_by_keyword(profile, scope_info, limit=14):
+                        dom = (urlsplit(cu).hostname or '').lower().lstrip('www.')
+                        if dom and dom not in seen_h:
+                            seen_h.add(dom)
+                            targets.append({'url': cu, 'source': 'CT-SSL', 'snippet': ''})
+                self.out({
+                    'targets': targets,
+                    'snippet_leads': snippet_leads,
+                    'elapsed_ms': round((time.perf_counter() - t0) * 1000.0, 1),
+                })
+                return
+            if p == '/api/keyword/enrich_batch':
+                kw = str(d.get('keyword', '')).strip()
+                targets = d.get('targets') or []
+                if not isinstance(targets, list):
+                    raise ValueError('targets liste olmalı')
+                res = keyword_harvester.enrich_target_batch(
+                    keyword=kw or 'satın alma',
+                    targets=targets[:25],
+                    scope=str(d.get('scope', 'hybrid')),
+                    country=str(d.get('country', 'Türkiye')),
+                    use_permutation_smtp=bool(d.get('use_permutation_smtp', True)),
+                    verify_mx=bool(d.get('verify_mx', True)),
+                )
+                self.out(res)
+                return
+            if p == '/api/keyword/permute_verify':
+                dom = str(d.get('domain', '')).strip().lower().lstrip('www.')
+                if not dom or '.' not in dom:
+                    raise ValueError('Geçerli alan adı gerekli')
+                kw = str(d.get('keyword', '')).strip() or 'satın alma'
+                profile = keyword_harvester.expand_keyword_profile(kw)
+                dms = d.get('decision_makers') or []
+                obs = d.get('observed_emails') or []
+                inf_pat = keyword_harvester.infer_corporate_email_pattern(obs, dom)
+                cands = keyword_harvester.generate_email_permutations(dom, dms, profile, inferred_pattern=inf_pat)
+                mx = keyword_harvester.verify_domain_mx_fast(dom)
+                sidecar_url = keyword_harvester.ensure_aftership_sidecar_running()
+                reacher_url = keyword_harvester._resolve_active_reacher_url()
+
+                async def _check_all() -> list[dict[str, Any]]:
+                    out_list: list[dict[str, Any]] = []
+                    for c in cands[:8]:
+                        st, conf, meth = await keyword_harvester.verify_email_via_sidecars_or_smtp(
+                            c['email'], sidecar_url=sidecar_url, reacher_url=reacher_url, mx_host=mx.get('mx_host', '')
+                        )
+                        out_list.append({**c, 'smtp_status': st, 'confidence': conf, 'method': meth})
+                    return out_list
+
+                checked = asyncio.run(_check_all())
+                self.out({'domain': dom, 'mx': mx, 'inferred_pattern': inf_pat, 'candidates': checked})
+                return
+            if p == '/api/keyword/export.xlsx':
+                records = d.get('records')
+                if not isinstance(records, list) or not records:
+                    raise ValueError('Dışa aktarılacak kayıt listesi boş')
+                kw = str(d.get('keyword', '')).strip()
+                with tempfile.NamedTemporaryFile(prefix='kw_post_', suffix='.xlsx', delete=False) as tf:
+                    tmp_xlsx = Path(tf.name)
+                try:
+                    keyword_harvester.export_harvest_xlsx(records, kw, tmp_xlsx)
+                    xlsx_bytes = tmp_xlsx.read_bytes()
+                finally:
+                    tmp_xlsx.unlink(missing_ok=True)
+                self.send_data(
+                    xlsx_bytes,
+                    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    extra={'Content-Disposition': 'attachment; filename="anahtar-kelime-cikti.xlsx"'},
+                )
+                return
+            if p == '/api/keyword/export.csv':
+                records = d.get('records')
+                if not isinstance(records, list) or not records:
+                    raise ValueError('Dışa aktarılacak kayıt listesi boş')
+                kw = str(d.get('keyword', '')).strip()
+                self.send_data(
+                    keyword_harvester.export_harvest_csv_bytes(records, kw),
+                    'text/csv; charset=utf-8',
+                    extra={'Content-Disposition': 'attachment; filename="anahtar-kelime-cikti.csv"'},
+                )
+                return
             if p == '/api/industrial/dedup':
                 records = d.get('records', [])
                 if not isinstance(records, list) or len(records) > 50000:
@@ -1174,7 +1410,7 @@ def _start_v8_prewarm_thread(db_path: Path) -> None:
         except Exception as exc:
             steps['libpostal_c'] = f'err:{type(exc).__name__}'
         try:
-            if db_path.is_file() and db_path.stat().st_size > 0:
+            if industrial_engine is not None and db_path.is_file() and db_path.stat().st_size > 0:
                 industrial_engine.get_database_analytics(db_path)
                 steps['duckdb_analytics'] = 'warm'
             else:

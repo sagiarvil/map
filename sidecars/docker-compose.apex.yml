@@ -6,3 +6,21 @@ services:
       - "127.0.0.1:11235:11235"
     shm_size: "2g"
     restart: unless-stopped
+
+  searxng-meta-osint:
+    image: docker.io/searxng/searxng:latest
+    container_name: map_searxng_v10
+    ports:
+      - "127.0.0.1:8088:8080"
+    environment:
+      - SEARXNG_BASE_URL=http://127.0.0.1:8088/
+    volumes:
+      - ./searxng:/etc/searxng:rw
+    restart: unless-stopped
+
+  reacher-smtp-verifier:
+    image: reacherhq/check-if-email-exists:latest
+    container_name: map_reacher_v10
+    ports:
+      - "127.0.0.1:18080:8080"
+    restart: unless-stopped

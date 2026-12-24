@@ -7,10 +7,10 @@
   <meta name="description" content="B2B Haritalar mimarisiyle 81 ilde kurumsal firma arama, NACE Rev. 2, WhatsApp, e-Fatura istihbaratı ve ERP cari kartı oluşturma merkezi.">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%237C3532'/%3E%3Cpath d='M9 22V10h3.5v4.5h7V10H23v12h-3.5v-4.5h-7V22z' fill='%23fff'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="/style.css?v=7.6.0">
+  <link rel="stylesheet" href="/style.css?v=10.0.0">
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" defer></script>
   <script src="/xlsx-engine.js?v=7.5.5" defer></script>
-  <script src="/app.js?v=7.6.0" defer></script>
+  <script src="/app.js?v=10.0.0" defer></script>
 </head>
 <body class="flow-home">
   <!-- AppFlow Header Bar -->
@@ -24,6 +24,7 @@
       <button id="flowBackBtn" class="btn btn-secondary sm" type="button" aria-label="Önceki ekrana dön" hidden>← Geri</button>
       <nav class="netsis-menu-ribbon subtle-hide" aria-label="Sistem Menüsü">
         <span data-open-workspace="search" title="Firma &amp; İstihbarat Arama">Firma Arama</span>
+        <span data-open-workspace="keyword_harvester" title="Anahtar Kelime ile Telefon &amp; Mail Çıkarma">Anahtar Kelime Avcısı</span>
         <span data-open-workspace="export" title="Toplu Excel İhracatı">Toplu Excel</span>
         <span data-open-workspace="enrich" title="Derin Web &amp; E-Posta Tarama">E-Posta Tara</span>
         <span data-open-workspace="ct_logs" title="Sertifika Günlükleri (CT Logs)">CT Günlükleri</span>
@@ -116,6 +117,15 @@
             </span>
             <span class="netsis-tile-name">E-Posta &amp; İletişim</span>
             <small class="netsis-tile-sub">128-Korutin Web</small>
+          </button>
+
+          <!-- 05. Tier-0 Anahtar Kelime Telefon & Mail Avcısı -->
+          <button type="button" class="netsis-tile" data-open-workspace="keyword_harvester" title="Anahtar Kelime ile Türkiye ve Dünyadan Telefon &amp; E-posta Çıkar">
+            <span class="netsis-icon-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            </span>
+            <span class="netsis-tile-name">Anahtar Kelime Avcısı</span>
+            <small class="netsis-tile-sub">1.73M FTS5 + Canlı Akış</small>
           </button>
         </div>
       </div>
@@ -1067,6 +1077,175 @@
             <small style="color:var(--muted)">Sıfır API Maliyetli Yerel Metal GPU Kurumsal Sınıflandırma</small>
             <div style="margin-top:6px"><span class="badge dist" data-engine-badge="mlx_apple_silicon" style="font-size:11px">⏳ Denetleniyor…</span></div>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================= -->
+    <!-- VIEW 7: Tier-0 Anahtar Kelime Telefon & Mail Avcısı           -->
+    <!-- ============================================================= -->
+    <section id="viewKeywordHarvester" class="workspace-view" aria-labelledby="pageTitle" hidden>
+      <div class="netsis-window-shell">
+        <div class="netsis-win-titlebar">
+          <div class="netsis-win-left">
+            <span class="netsis-logo-l">Z</span>
+            <span class="netsis-win-title">B2B Haritalar \ 07. Tier-0 Anahtar Kelime Telefon &amp; Mail İstihbaratı</span>
+          </div>
+          <div class="netsis-win-meta">1.73M SQLite FTS5 · SearXNG/DDGS · PyMuPDF · NER · 16x Permütasyon · Reacher SMTP</div>
+          <div class="netsis-win-controls">
+            <button type="button" class="netsis-win-ctrl-btn" data-trigger-click="flowBackBtn" title="Geri">_</button>
+            <button type="button" class="netsis-win-ctrl-btn close" data-trigger-click="flowHomeBtn" title="Masaüstü">✕</button>
+          </div>
+        </div>
+
+        <div class="form-grid" style="margin-top:10px">
+          <div class="field" style="grid-column: span 2">
+            <label for="kwInput">Anahtar Kelime (Örn: satın alma, ihracat, insan kaynakları, muhasebe, teklif)</label>
+            <input id="kwInput" type="text" placeholder="Örn: satın alma" value="satın alma" autocomplete="off">
+          </div>
+
+          <div class="field">
+            <label for="kwScopeSelect">Coğrafi Kapsam</label>
+            <select id="kwScopeSelect">
+              <option value="hybrid" selected>🇹🇷 + 🌍 Türkiye ve Dünya (Hibrit)</option>
+              <option value="tr">🇹🇷 Sadece Türkiye (81 İl)</option>
+              <option value="world">🌍 Dünya Geneli (Global)</option>
+              <option value="country">🏳️ Seçili Hedef Ülke</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="kwCountrySelect">Hedef Ülke</label>
+            <select id="kwCountrySelect">
+              <option value="Türkiye" selected>🇹🇷 Türkiye</option>
+              <option value="Almanya">🇩🇪 Almanya</option>
+              <option value="İngiltere">🇬🇧 İngiltere</option>
+              <option value="ABD">🇺🇸 ABD</option>
+              <option value="Hollanda">🇳🇱 Hollanda</option>
+              <option value="Fransa">🇫🇷 Fransa</option>
+              <option value="İtalya">🇮🇹 İtalya</option>
+              <option value="İspanya">🇪🇸 İspanya</option>
+              <option value="Belçika">🇧🇪 Belçika</option>
+              <option value="Avusturya">🇦🇹 Avusturya</option>
+              <option value="İsviçre">🇨🇭 İsviçre</option>
+              <option value="Polonya">🇵🇱 Polonya</option>
+              <option value="BAE">🇦🇪 BAE / Dubai</option>
+              <option value="Suudi Arabistan">🇸🇦 Suudi Arabistan</option>
+              <option value="Katar">🇶🇦 Katar</option>
+              <option value="Azerbaycan">🇦🇿 Azerbaycan</option>
+              <option value="Rusya">🇷🇺 Rusya</option>
+              <option value="Çin">🇨🇳 Çin</option>
+              <option value="Japonya">🇯🇵 Japonya</option>
+              <option value="Kanada">🇨🇦 Kanada</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="kwCityInput">Şehir (İsteğe Bağlı)</label>
+            <input id="kwCityInput" type="text" placeholder="Örn: İstanbul, Bursa, Berlin, Dubai">
+          </div>
+
+          <div class="field">
+            <label for="kwLimitSelect">Hedef Kayıt Kapasitesi</label>
+            <select id="kwLimitSelect">
+              <option value="250">250 Firma (Çok Hızlı)</option>
+              <option value="500" selected>500 Firma (Önerilen Dengeli)</option>
+              <option value="1000">1.000 Firma (Yüksek Hacim)</option>
+              <option value="2500">2.500 Firma (Maksimum Havuz)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="kw-presets-row">
+          <span class="kw-preset-label">Hızlı Örnekler:</span>
+          <button type="button" class="kw-preset-btn" data-kw="satın alma">🎯 Satın Alma</button>
+          <button type="button" class="kw-preset-btn" data-kw="ihracat">🌍 İhracat</button>
+          <button type="button" class="kw-preset-btn" data-kw="insan kaynakları">👥 İnsan Kaynakları</button>
+          <button type="button" class="kw-preset-btn" data-kw="muhasebe">🧾 Muhasebe / e-Fatura</button>
+          <button type="button" class="kw-preset-btn" data-kw="lojistik">🚚 Lojistik / Sevkiyat</button>
+          <button type="button" class="kw-preset-btn" data-kw="üretim">🏭 Üretim / Fason CNC</button>
+          <button type="button" class="kw-preset-btn" data-kw="teklif">📄 Teklif / İhale</button>
+          <button type="button" class="kw-preset-btn" data-kw="genel müdür">👔 Üst Yönetim (CEO/GM)</button>
+        </div>
+
+        <div class="kw-checks-row">
+          <label class="kw-check-item"><input id="kwVecLocal" type="checkbox" checked> 1.73M FTS5 Yerel Havuz</label>
+          <label class="kw-check-item"><input id="kwVecWeb" type="checkbox" checked> SearXNG / DDGS Web OSINT</label>
+          <label class="kw-check-item"><input id="kwVecGithub" type="checkbox" checked> GitHub / Kurumsal Kod OSINT</label>
+          <label class="kw-check-item"><input id="kwVecPermSmtp" type="checkbox" checked> 16x Permütasyon + Canlı SMTP (Reacher/Go)</label>
+          <label class="kw-check-item"><input id="kwVecMx" type="checkbox" checked> DNS MX Altyapı Doğrulama</label>
+          <label class="kw-check-item"><input id="kwAutoStream" type="checkbox" checked> Faz 2 Canlı Site Akışı (Otomatik Zenginleştir)</label>
+        </div>
+
+        <div class="kw-actions-bar">
+          <div class="kw-actions-left">
+            <button id="kwHarvestBtn" type="button" class="btn btn-primary">⚡ Hızlı Tara + Canlı Akış</button>
+            <button id="kwStopStreamBtn" type="button" class="btn btn-danger-outline" hidden>⏹ Akışı Durdur</button>
+            <button id="kwDiscoverMoreBtn" type="button" class="btn btn-secondary">🌐 Daha Fazla Canlı Site Bul</button>
+            <button id="kwCopyEmailsBtn" type="button" class="btn btn-secondary">✉ Tüm Mailleri Kopyala</button>
+            <button id="kwCopyPhonesBtn" type="button" class="btn btn-secondary">📞 Tüm Telefonları Kopyala</button>
+          </div>
+          <div class="kw-actions-right">
+            <button id="kwExportXlsxBtn" type="button" class="btn btn-emerald">Excel İndir (.xlsx)</button>
+            <button id="kwExportCsvBtn" type="button" class="btn btn-secondary">CSV İndir</button>
+          </div>
+        </div>
+
+        <div class="kw-stream-strip" id="kwStreamStrip">
+          <div class="kw-stream-top">
+            <span id="kwStreamStatus">Anahtar kelime girip "Hızlı Tara + Canlı Akış" butonuna basın; 1.73M şirket kataloğu 1-2 saniyede açılırken canlı siteler arkadan akışla tabloya eklenir.</span>
+            <span class="kw-stream-badges">
+              <span id="kwElapsedTag" class="badge dist">Hazır</span>
+              <span id="kwSourcesTag" class="badge"></span>
+            </span>
+          </div>
+          <div class="kw-progress-track"><div id="kwProgressFill" class="kw-progress-fill" style="width:0%"></div></div>
+        </div>
+
+        <div class="kw-kpis-row" id="kwKpisRow">
+          <button type="button" class="kw-kpi-pill is-active" data-kw-filter="all">Tümü <strong id="kwKpiTotal">0</strong></button>
+          <button type="button" class="kw-kpi-pill" data-kw-filter="has_phone">📞 Telefonlu <strong id="kwKpiPhones">0</strong></button>
+          <button type="button" class="kw-kpi-pill" data-kw-filter="has_email">✉ E-postalı <strong id="kwKpiEmails">0</strong></button>
+          <button type="button" class="kw-kpi-pill" data-kw-filter="has_both">🎯 Tel + Mail <strong id="kwKpiBoth">0</strong></button>
+          <button type="button" class="kw-kpi-pill" data-kw-filter="has_wa">💬 WhatsApp <strong id="kwKpiWhatsapp">0</strong></button>
+          <button type="button" class="kw-kpi-pill" data-kw-filter="has_dm">👤 Karar Verici <strong id="kwKpiExecs">0</strong></button>
+          <button type="button" class="kw-kpi-pill" data-kw-filter="dept_email">🏢 Departman Maili <strong id="kwKpiDeptEmails">0</strong></button>
+          <button type="button" class="kw-kpi-pill" data-kw-filter="smtp_ok">✓ SMTP Doğrulanmış <strong id="kwKpiSmtp">0</strong></button>
+          <button type="button" class="kw-kpi-pill" data-kw-filter="tr_only">🇹🇷 Türkiye <strong id="kwKpiTr">0</strong></button>
+          <button type="button" class="kw-kpi-pill" data-kw-filter="intl_only">🌍 Yurtdışı <strong id="kwKpiIntl">0</strong></button>
+        </div>
+
+        <div class="kw-table-toolbar">
+          <input id="kwQuickFilter" type="search" placeholder="Tablo içinde filtrele (firma, e-posta, telefon, şehir, ünvan…)" style="max-width:380px">
+          <div class="kw-pager">
+            <button id="kwPrevPageBtn" type="button" class="btn btn-secondary sm" disabled>← Önceki</button>
+            <span id="kwPageInfo" style="font-size:12px; color:var(--muted)">Sayfa 1 / 1</span>
+            <button id="kwNextPageBtn" type="button" class="btn btn-secondary sm" disabled>Sonraki →</button>
+          </div>
+        </div>
+
+        <div class="table-wrap" style="max-height:62vh; overflow:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Firma / Kurum</th>
+                <th>Skor &amp; Kaynak Şelalesi</th>
+                <th>Karar Verici &amp; Ünvan</th>
+                <th>Konum</th>
+                <th>Telefonlar &amp; WhatsApp</th>
+                <th>E-postalar &amp; Doğrulama</th>
+                <th>Web / VKN-KEP</th>
+              </tr>
+            </thead>
+            <tbody id="kwResultsBody">
+              <tr>
+                <td colspan="8" style="text-align:center; padding:28px; color:var(--muted)">
+                  Henüz tarama başlatılmadı. Yukarıdan anahtar kelime seçip taramayı başlatın.
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </div>
     </section>
