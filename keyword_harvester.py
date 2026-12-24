@@ -14,6 +14,8 @@ Two-Phase Streaming Waterfall Architecture:
 """
 from __future__ import annotations
 
+import logging
+
 import asyncio
 import concurrent.futures
 import csv
@@ -101,6 +103,11 @@ try:
 except ImportError:  # pragma: no cover
     _rapidfuzz = None  # type: ignore[assignment]
 
+try:
+    import tier0_enterprise as _ent
+except ImportError:  # pragma: no cover
+    _ent = None  # type: ignore[assignment]
+
 HAS_GLINER = importlib.util.find_spec("gliner") is not None
 
 ROOT = pathlib.Path(__file__).resolve().parent
@@ -143,6 +150,10 @@ _SKIP_CRAWL_DOMAINS = frozenset({
     "play.google.com", "apps.apple.com", "amazon.com", "amazon.com.tr", "trendyol.com",
     "hepsiburada.com", "n11.com", "sahibinden.com", "kariyer.net", "secretcv.com",
     "eleman.net", "iskur.gov.tr", "indeed.com", "glassdoor.com", "yenibiris.com",
+    "dolap.com", "bulurum.com", "www.bulurum.com", "firmaekle.com", "kompass.com",
+    "dnb.com", "yellowpages.com", "zoominfo.com", "apollo.io", "lusha.com", "rocketreach.co",
+    "lakeb2b.com", "www.lakeb2b.com", "frescodata.com", "www.frescodata.com",
+    "contactmetrix.com", "www.contactmetrix.com",
 })
 
 _GENERIC_ROLE_PREFIXES = frozenset({
@@ -395,7 +406,7 @@ def is_ssrf_safe_url(url: str) -> Tuple[bool, str]:
         if not ips or not all(_is_public_ip(ip) for ip in ips):
             return False, "DNS özel/yerel IP çözdü"
     except OSError:
-        pass
+        logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
     return True, host
 
 
@@ -510,7 +521,7 @@ def normalize_phone(raw: Any, default_country: str = "TR") -> Optional[Dict[str,
                     "whatsapp_url": f"https://wa.me/{e164.lstrip('+')}" if is_mob else "",
                 }
         except Exception:
-            pass
+            logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
 
     if s.startswith("+") and 8 <= len(digits) <= 15:
         e164 = "+" + digits
@@ -652,11 +663,11 @@ def _parse_dom_fast(raw_html: str, base_url: str) -> _ContactHTMLParser:
                     out.text_parts.append(body_txt)
             return out
         except Exception:
-            pass
+            logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
     try:
         out.feed(raw_html)
     except Exception:
-        pass
+        logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
     return out
 
 
@@ -814,7 +825,12 @@ _NON_PERSON_STOPWORDS = frozenset({
     "sirket", "sirketi", "sanayi", "ticaret", "anonim", "limited", "holding", "grup",
     "group", "iletisim", "contact", "hakkimizda", "about", "merkez", "sube", "fabrika",
     "satinalma", "satin", "alma", "tedarik", "zinciri", "departmani", "mudurlugu",
-    "purchasing", "procurement", "department", "manager", "director", "turkiye", "turkey",
+    "muduru", "direktoru", "direktorlugu", "baskani", "baskaniniz", "baskanimiz", "baskanligi",
+    "mutevelli", "heyeti", "yonetim", "kurulu", "komitesi", "bilgi", "islem", "ekibi", "ekibimiz",
+    "sefi", "uzman", "uzmani", "genel", "koordinator", "koordinatoru", "baskan",
+    "universitesi", "belediyesi", "vakfi", "dernegi", "bakanligi", "mudur",
+    "purchasing", "procurement", "department", "manager", "director", "board", "committee",
+    "chairman", "president", "foundation", "turkiye", "turkey",
     "istanbul", "ankara", "izmir", "bursa", "kocaeli", "almanya", "germany", "gmbh", "inc",
     "llc", "ltd", "corp", "as", "sti", "san", "tic", "ith", "ihr", "paz", "portal",
     "kariyer", "linkedin", "anasayfa", "home", "kurumsal", "hizmetler", "urunler",
@@ -852,6 +868,7 @@ def extract_decision_makers_tier0(
     jsonld_blobs: Sequence[str] = (),
     profile: Optional[Dict[str, Any]] = None,
     source_label: str = "Web NER",
+    use_transformer: bool = False,
 ) -> List[Dict[str, Any]]:
     people: List[Dict[str, Any]] = []
     seen_names: Set[str] = set()
@@ -937,6 +954,16 @@ def extract_decision_makers_tier0(
     for m in rx_name_first.finditer(clean_txt[:50000]):
         _register(m.group("name"), m.group("title"), src=source_label)
 
+    # Extract Next/Nuxt/SPA hydration embedded people + GLiNER Transformer NER
+    if _ent is not None:
+        if "<script" in html_or_text or "window.__" in html_or_text:
+            hyd = _ent.extract_spa_hydration_state(html_or_text)
+            for hp in hyd.get("people") or []:
+                _register(hp.get("name", ""), hp.get("title", ""), src="SPA-Hydration")
+        if use_transformer:
+            for tp in _ent.extract_decision_makers_transformer(clean_txt, _validate_person_name, profile=profile):
+                _register(tp["name"], tp.get("title", ""), src=tp.get("source", "Transformer:GLiNER-v2.1"))
+
     people.sort(key=lambda p: (0 if p["is_target_role"] else 1))
     return people[:8]
 
@@ -952,7 +979,7 @@ def ensure_aftership_sidecar_running() -> str:
         with socket.create_connection((host, port), timeout=0.2):
             return url
     except OSError:
-        pass
+        logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
     bin_path = ROOT / "sidecars" / "aftership_verifier"
     if not bin_path.is_file() or not os.access(bin_path, os.X_OK):
         return ""
@@ -961,7 +988,7 @@ def ensure_aftership_sidecar_running() -> str:
             with socket.create_connection((host, port), timeout=0.15):
                 return url
         except OSError:
-            pass
+            logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
         try:
             _SIDECAR_PROC = subprocess.Popen([str(bin_path)], cwd=str(ROOT / "sidecars"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             for _ in range(10):
@@ -1122,7 +1149,7 @@ def verify_domain_mx_fast(domain: str, timeout: float = 2.0) -> Dict[str, Any]:
                         if parts:
                             mx_hosts.append(parts[-1].rstrip(".").lower())
         except Exception:
-            pass
+            logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
     if not mx_hosts:
         return {"has_mx": False, "provider": "MX Yok", "mx_host": ""}
     joined = " ".join(mx_hosts)
@@ -1138,47 +1165,65 @@ async def verify_email_via_sidecars_or_smtp(
     sidecar_url: str = "",
     reacher_url: str = "",
     mx_host: str = "",
+    mx_provider: str = "",
 ) -> Tuple[str, float, str]:
+    hello_name = os.environ.get("REACHER_HELLO_NAME", "vmi3819588.contaboserver.net").strip() or "localhost"
+    from_email = os.environ.get("REACHER_FROM_EMAIL", f"verify@{hello_name}").strip()
+
+    raw_status = "mx_valid"
+    raw_conf = 0.68
+    raw_eng = "dns-mx-verified"
+
     if httpx is not None and reacher_url:
         try:
             async with httpx.AsyncClient(timeout=4.5) as client:
-                r = await client.post(f"{reacher_url}/v0/check_email", json={"to_email": email})
+                r = await client.post(
+                    f"{reacher_url}/v0/check_email",
+                    json={"to_email": email, "from_email": from_email, "hello_name": hello_name},
+                )
                 if r.status_code == 200:
                     data = r.json()
                     reach = data.get("is_reachable", "unknown")
                     if reach == "safe":
-                        return "deliverable", 0.98, "reacher-rust-vps"
+                        return "deliverable", 0.98, f"reacher-fcrdns ({hello_name})"
                     if reach == "risky" and (data.get("smtp") or {}).get("is_catch_all"):
-                        return "catch_all", 0.76, "reacher-rust-vps"
-                    if reach == "invalid":
+                        raw_status, raw_conf, raw_eng = "catch_all", 0.76, "reacher-catch-all"
+                    elif reach == "invalid":
                         return "undeliverable", 0.0, "reacher-rust-vps"
-                    return "mx_valid", 0.72, "reacher-rust-vps"
+                    else:
+                        raw_status, raw_conf, raw_eng = "mx_valid", 0.72, "reacher-rust-vps"
         except Exception:
-            return "mx_valid", 0.68, "reacher-timeout"
+            raw_status, raw_conf, raw_eng = "mx_valid", 0.68, "reacher-timeout"
+    else:
+        port25_open = await asyncio.to_thread(is_outbound_port25_reachable)
+        if not port25_open:
+            raw_status, raw_conf, raw_eng = "mx_valid", 0.72, "dns-mx-port25-blocked"
+        elif httpx is not None and sidecar_url:
+            try:
+                async with httpx.AsyncClient(timeout=4.5) as client:
+                    r = await client.get(f"{sidecar_url}/v1/verify", params={"email": email})
+                    if r.status_code == 200:
+                        data = r.json()
+                        if not bool(data.get("has_mx_records", True)):
+                            return "undeliverable", 0.0, "aftership-go"
+                        if bool((data.get("smtp") or {}).get("catch_all", False)):
+                            raw_status, raw_conf, raw_eng = "catch_all", 0.74, "aftership-catch-all"
+                        elif data.get("reachable") == "yes":
+                            return "deliverable", 0.98, "aftership-go"
+                        elif data.get("reachable") == "no":
+                            return "undeliverable", 0.02, "aftership-go"
+            except Exception:
+                logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
 
-    port25_open = await asyncio.to_thread(is_outbound_port25_reachable)
-    if not port25_open:
-        return "mx_valid", 0.72, "dns-mx-port25-blocked"
+    # Enterprise Catch-All Cross-Signal Resolver (M365 Azure AD + Gravatar + OpenPGP VKS)
+    if _ent is not None and raw_status in ("catch_all", "mx_valid"):
+        ca_status, ca_conf, ca_proof = await _ent.resolve_catch_all_mailbox(email, mx_provider=mx_provider)
+        if ca_status in ("resolved_verified", "undeliverable"):
+            return ca_status, ca_conf, f"{raw_eng}+{ca_proof}"
+        if ca_status == "catch_all":
+            return "catch_all", ca_conf, raw_eng
 
-    if httpx is not None and sidecar_url:
-        try:
-            async with httpx.AsyncClient(timeout=4.5) as client:
-                r = await client.get(f"{sidecar_url}/v1/verify", params={"email": email})
-                if r.status_code == 200:
-                    data = r.json()
-                    if not bool(data.get("has_mx_records", True)):
-                        return "undeliverable", 0.0, "aftership-go"
-                    if bool((data.get("smtp") or {}).get("catch_all", False)):
-                        return "catch_all", 0.74, "aftership-go"
-                    reach = data.get("reachable", "unknown")
-                    if reach == "yes":
-                        return "deliverable", 0.98, "aftership-go"
-                    if reach == "no":
-                        return "undeliverable", 0.02, "aftership-go"
-                    return "mx_valid", 0.70, "aftership-go"
-        except Exception:
-            pass
-    return "mx_valid", 0.68, "dns-mx-verified"
+    return raw_status, raw_conf, raw_eng
 
 
 async def permute_and_verify_missing_contacts(
@@ -1195,8 +1240,6 @@ async def permute_and_verify_missing_contacts(
     existing_emails: List[str] = lead.get("emails") or []
     dms: List[Dict[str, Any]] = lead.get("decision_makers") or []
     prefixes = profile.get("email_prefixes") or []
-    if any(any(em.lower().startswith(px) for px in prefixes[:8]) for em in existing_emails) and not dms:
-        return
 
     if dom in mx_cache:
         mx_info = mx_cache[dom]
@@ -1206,19 +1249,42 @@ async def permute_and_verify_missing_contacts(
     if not mx_info.get("has_mx"):
         return
 
-    inferred_pat = infer_corporate_email_pattern(existing_emails, dom)
-    candidates = [
-        c for c in generate_email_permutations(dom, dms, profile, inferred_pattern=inferred_pat)
-        if c["email"] not in existing_emails
-    ][:4]
+    # Always verify up to 2 discovered corporate emails live (Reacher + Catch-All Resolver) FIRST!
+    verify_targets: List[Dict[str, str]] = []
+    seen_verify: Set[str] = set()
+    sorted_existing = sorted(
+        existing_emails,
+        key=lambda e: 0 if any(e.lower().startswith(px) for px in prefixes[:8]) else 1,
+    )
+    for ex_em in sorted_existing[:2]:
+        if ex_em.lower() not in seen_verify:
+            seen_verify.add(ex_em.lower())
+            verify_targets.append({"email": ex_em, "pattern": "observed", "person": ""})
+
+    has_dept_already = any(any(em.lower().startswith(px) for px in prefixes[:8]) for em in existing_emails)
+    if (not has_dept_already) or dms:
+        inferred_pat = infer_corporate_email_pattern(existing_emails, dom)
+        for c in generate_email_permutations(dom, dms, profile, inferred_pattern=inferred_pat):
+            if c["email"].lower() not in seen_verify:
+                seen_verify.add(c["email"].lower())
+                verify_targets.append(c)
+                if len(verify_targets) >= 5:
+                    break
+    candidates = verify_targets[:5]
     if not candidates:
         return
 
     async def _probe(c: Dict[str, str]) -> Tuple[Dict[str, str], str, float, str]:
         try:
             st, conf, eng = await asyncio.wait_for(
-                verify_email_via_sidecars_or_smtp(c["email"], sidecar_url=sidecar_url, reacher_url=reacher_url, mx_host=mx_info.get("mx_host", "")),
-                timeout=4.5,
+                verify_email_via_sidecars_or_smtp(
+                    c["email"],
+                    sidecar_url=sidecar_url,
+                    reacher_url=reacher_url,
+                    mx_host=mx_info.get("mx_host", ""),
+                    mx_provider=mx_info.get("provider", ""),
+                ),
+                timeout=5.5,
             )
             return c, st, conf, eng
         except Exception:
@@ -1234,9 +1300,9 @@ async def permute_and_verify_missing_contacts(
         em = c["email"]
         if st == "undeliverable":
             continue
-        if st == "deliverable":
+        if st in ("deliverable", "resolved_verified"):
             existing_emails.append(em)
-            perm_results.append({**c, "smtp_status": "deliverable", "confidence": conf, "engine": eng})
+            perm_results.append({**c, "smtp_status": st, "confidence": conf, "engine": eng})
             verified_added += 1
         elif st in ("catch_all", "mx_valid") and verified_added == 0 and len(perm_results) < 2:
             existing_emails.append(em)
@@ -1246,8 +1312,9 @@ async def permute_and_verify_missing_contacts(
         lead["emails"] = list(dict.fromkeys(existing_emails))
         lead["permuted_emails"] = perm_results
         stages = lead.setdefault("waterfall_stages", [])
-        if "L6:Permütasyon+SMTP" not in stages:
-            stages.append("L6:Permütasyon+SMTP")
+        tag = "L6:CatchAll-Çözüldü" if any(p.get("smtp_status") == "resolved_verified" for p in perm_results) else "L6:Permütasyon+SMTP"
+        if tag not in stages:
+            stages.append(tag)
 
 
 # ---------------------------------------------------------------------------
@@ -1361,7 +1428,7 @@ def search_local_sqlite_by_keyword(
                         seen_ids.add(row["id"])
                         results.append(_sqlite_row_to_lead(row, "1.73M Katalog (B2B Kurumsal)", profile, scope_info))
     except sqlite3.Error:
-        pass
+        logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
     finally:
         con.close()
     return results
@@ -1508,7 +1575,7 @@ def search_web_osint_dorks(
                     for r in (ddgs.text(query, region=region, safesearch="off", max_results=max_results_per_dork) or []):
                         out.append((kind, r))
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
         return out
 
     dork_pool = concurrent.futures.ThreadPoolExecutor(max_workers=min(8, max(1, len(tasks_args))))
@@ -1536,7 +1603,7 @@ def search_web_osint_dorks(
             except Exception:
                 continue
     except concurrent.futures.TimeoutError:
-        pass
+        logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
     finally:
         dork_pool.shutdown(wait=False, cancel_futures=True)
 
@@ -1599,7 +1666,7 @@ def search_github_osint(profile: Dict[str, Any], scope_info: Dict[str, Any], lim
                     "matched_keyword": profile["keyword"],
                 })
     except Exception:
-        pass
+        logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
     return leads
 
 
@@ -1626,7 +1693,7 @@ def search_ct_domains_by_keyword(profile: Dict[str, Any], scope_info: Dict[str, 
             if len(urls) >= limit:
                 return urls
     except Exception:
-        pass
+        logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
     return urls
 
 
@@ -1815,8 +1882,42 @@ async def crawl_site_for_contacts(
         all_jsonld.extend(parser.jsonld_blobs)
         subpages = _rank_subpages(url, parser.links, profile)
 
+    # Headless Chromium SPA Fallback (Crawl4AI :11235) for JS-rendered or challenge-protected sites
+    if _ent is not None and (not html_text or _ent.looks_like_js_spa_or_challenge(html_text)):
+        spa_html = await _ent.fetch_with_crawl4ai_spa(url, timeout=10.5)
+        if spa_html and len(spa_html) > len(html_text or ""):
+            stages.append("L3:Crawl4AI-SPA")
+            all_html.append(spa_html)
+            sp_spa = _parse_dom_fast(spa_html, url)
+            if not title and sp_spa.title:
+                title = re.sub(r"\s+", " ", sp_spa.title).strip()[:160]
+            all_mailto.extend(sp_spa.mailto)
+            all_tel.extend(sp_spa.tel)
+            all_wa.extend(sp_spa.whatsapp)
+            all_text.extend(sp_spa.text_parts)
+            all_jsonld.extend(sp_spa.jsonld_blobs)
+            if not subpages:
+                subpages = _rank_subpages(url, sp_spa.links, profile)
+
+    # Sitemap.xml / robots.txt & Common Crawl Priority Tree when navigation links are sparse
+    if _ent is not None and len(subpages) < 2:
+        try:
+            sm_urls = await _ent.discover_sitemap_priority_urls(url, extra_tokens=profile.get("synonyms_folded") or [], limit=3)
+            for su in sm_urls:
+                if su not in subpages:
+                    subpages.append(su)
+            if sm_urls:
+                stages.append("L3:Sitemap-Tree")
+            elif not subpages:
+                cc_urls = await _ent.fetch_commoncrawl_urls(host, limit=3)
+                subpages.extend(cc_urls)
+                if cc_urls:
+                    stages.append("L3:CommonCrawl")
+        except Exception:
+            logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
+
     if subpages:
-        sub_results = await asyncio.gather(*[_fetch_page_fast(su, timeout=3.5) for su in subpages[:2]], return_exceptions=True)
+        sub_results = await asyncio.gather(*[_fetch_page_fast(su, timeout=3.5) for su in subpages[:3]], return_exceptions=True)
         for res in sub_results:
             if isinstance(res, tuple) and res[1]:
                 sh = res[1]
@@ -1829,9 +1930,13 @@ async def crawl_site_for_contacts(
                 all_jsonld.extend(sp.jsonld_blobs)
 
     combined_html = "\n".join(all_html)
-    combined_text = "\n".join(all_text) + ("\n" + "\n".join(all_jsonld)) + ("\n" + snippet if snippet else "")
+    spa_hyd_txt = ""
+    if _ent is not None and combined_html:
+        hyd = _ent.extract_spa_hydration_state(combined_html)
+        spa_hyd_txt = hyd.get("text") or ""
+    combined_text = "\n".join(all_text) + ("\n" + "\n".join(all_jsonld)) + ("\n" + spa_hyd_txt if spa_hyd_txt else "") + ("\n" + snippet if snippet else "")
 
-    emails = extract_emails_from_text(combined_html + "\n" + " ".join(all_mailto) + "\n" + snippet, domain_hint=host)
+    emails = extract_emails_from_text(combined_html + "\n" + spa_hyd_txt + "\n" + " ".join(all_mailto) + "\n" + snippet, domain_hint=host)
     for m_raw in all_mailto:
         ce = clean_email(m_raw)
         if ce and ce not in emails:
@@ -1844,14 +1949,34 @@ async def crawl_site_for_contacts(
             break
 
     phones, wa_urls = extract_phones_from_html_and_text(combined_html, combined_text, all_tel, all_wa, default_country=eff_country)
-    dms = extract_decision_makers_tier0(combined_text, jsonld_blobs=all_jsonld, profile=profile, source_label="Kurumsal Site NER")
+    dms = extract_decision_makers_tier0(
+        combined_html + "\n" + combined_text, jsonld_blobs=all_jsonld, profile=profile, source_label="Kurumsal Site NER", use_transformer=False
+    )
     if dms:
-        stages.append("L5:AI-NER-Kişi")
+        stages.append("L5:NER-Kişi")
     corp_ids = extract_corporate_tax_and_kep(combined_text)
     if corp_ids["kep"] and corp_ids["kep"] not in emails:
         emails.append(corp_ids["kep"])
 
+    # RDAP Domain Registry Intelligence
+    if _ent is not None:
+        try:
+            rdap = await _ent.fetch_rdap_domain_intel(host)
+            for re_mail in (rdap.get("rdap_emails") or []):
+                ce = clean_email(re_mail)
+                if ce and ce not in emails:
+                    emails.append(ce)
+            if rdap.get("org") or rdap.get("registrar"):
+                corp_ids["rdap_org"] = rdap.get("org") or rdap.get("registrar") or ""
+                if rdap.get("created_at"):
+                    corp_ids["domain_age"] = rdap["created_at"]
+                stages.append("L2:RDAP")
+        except Exception:
+            logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
+
     if not emails and not phones and not dms:
+        if _ent is not None:
+            _ent.record_dlq_entry("CRAWL-ZERO-CONTACT", host, f"HTTP {status}: 0 contacts after Crawl4AI/Sitemap", payload={"url": url})
         return None
 
     company = title.split("|")[0].split("–")[0].split(" - ")[0].strip() if title else host.split(".")[0].title()
@@ -1876,6 +2001,7 @@ async def crawl_site_for_contacts(
         "snippet": (snippet or re.sub(r"\s+", " ", combined_text[:220])).strip()[:220],
         "matched_keyword": profile["keyword"],
         "text_blob": fold_text(combined_text[:10000]),
+        "_ner_blob": combined_text[:2400],
     }
 
 
@@ -1887,7 +2013,14 @@ def classify_email_role(email: str, profile: Dict[str, Any], permuted_map: Optio
     if permuted_map and low in permuted_map:
         pm = permuted_map[low]
         st = pm.get("smtp_status", "")
-        badge = "✅ SMTP Doğrulandı" if st == "deliverable" else ("🛡️ Catch-All" if st == "catch_all" else "⚡ Permütasyon")
+        if st == "deliverable":
+            badge = "✅ SMTP Doğrulandı"
+        elif st == "resolved_verified":
+            badge = f"⚡ Catch-All Çözüldü ({pm.get('engine', 'OSINT').split('+')[-1]})"
+        elif st == "catch_all":
+            badge = "🛡️ Catch-All"
+        else:
+            badge = "⚡ Permütasyon"
         return f"👤 {badge}" if pm.get("person") else f"🎯 {badge}"
     local, _, dom = low.partition("@")
     if dom.endswith(".kep.tr"):
@@ -1963,7 +2096,7 @@ def _score_and_enrich_lead(
         smtp_st = pm.get("smtp_status", "") if pm else ""
         if role.startswith(("🎯", "👤")):
             has_dept_or_exec_email = True
-        if smtp_st == "deliverable":
+        if smtp_st in ("deliverable", "resolved_verified"):
             has_smtp_deliverable = True
         dom = em.partition("@")[2]
         mx_info = {"has_mx": None, "provider": "", "mx_host": ""}
@@ -1972,6 +2105,8 @@ def _score_and_enrich_lead(
                 mx_info = mx_cache[dom]
             else:
                 mx_info = verify_domain_mx_fast(dom)
+                if _ent is not None and mx_info.get("has_mx"):
+                    mx_info.update(_ent.inspect_domain_auth_hygiene(dom))
                 if mx_cache is not None:
                     mx_cache[dom] = mx_info
             if mx_info.get("has_mx"):
@@ -1984,6 +2119,7 @@ def _score_and_enrich_lead(
             "person": pm.get("person", "") if pm else "",
             "has_mx": mx_info.get("has_mx"),
             "provider": mx_info.get("provider", ""),
+            "auth_grade": mx_info.get("auth_grade", ""),
         })
 
     if dms:
@@ -1991,12 +2127,12 @@ def _score_and_enrich_lead(
     if has_dept_or_exec_email:
         score += 10
     if has_smtp_deliverable:
-        score += 10
+        score += 12
     elif has_active_mx:
         score += 5
     if any(p.get("whatsapp_eligible") for p in phones):
         score += 5
-    if corp_ids.get("vkn") or corp_ids.get("mersis") or corp_ids.get("kep") or corp_ids.get("eu_vat"):
+    if corp_ids.get("vkn") or corp_ids.get("mersis") or corp_ids.get("kep") or corp_ids.get("eu_vat") or corp_ids.get("lei"):
         score += 5
 
     lead.pop("text_blob", None)
@@ -2004,6 +2140,14 @@ def _score_and_enrich_lead(
     lead["email_details"] = email_details
     lead["phones"] = phones
     lead["phone_numbers"] = [p["e164"] for p in phones]
+    lead["phone_details"] = [
+        {
+            "e164": p["e164"],
+            "channel": "direct_mobile" if p.get("line_type") in ("mobile", "fixed_or_mobile") else "switchboard",
+            "whatsapp_eligible": bool(p.get("whatsapp_eligible")),
+        }
+        for p in phones
+    ]
     lead["whatsapp_urls"] = [p["whatsapp_url"] for p in phones if p.get("whatsapp_url")]
     lead["decision_makers"] = dms[:6]
     lead["corporate_ids"] = corp_ids
@@ -2114,11 +2258,11 @@ def _summarize_payload(
     all_phones = list(dict.fromkeys(ph for r in scored for ph in r["phone_numbers"]))
     all_whatsapp = list(dict.fromkeys(wa for r in scored for wa in r["whatsapp_urls"]))
     total_dms = sum(len(r.get("decision_makers") or []) for r in scored)
-    smtp_verified_count = sum(1 for r in scored for ed in r["email_details"] if ed.get("smtp_status") == "deliverable")
+    smtp_verified_count = sum(1 for r in scored for ed in r["email_details"] if ed.get("smtp_status") in ("deliverable", "resolved_verified"))
     dept_emails = sum(1 for r in scored for ed in r["email_details"] if str(ed.get("role", "")).startswith(("🎯", "👤")))
     tr_count = sum(1 for r in scored if "türkiye" in str(r.get("country", "")).lower() or any(p.startswith("+90") for p in r["phone_numbers"]))
     return {
-        "engine_tier": "Tier-0-Streaming-v10",
+        "engine_tier": "Tier-0-Enterprise-v11",
         "keyword": keyword,
         "scope": scope_info["scope"],
         "country": scope_info["country"],
@@ -2127,6 +2271,9 @@ def _summarize_payload(
         "reacher_vps_active": bool(reacher_url),
         "searxng_meta_active": bool(searxng_url),
         "outbound_port25_open": bool(reacher_url) or is_outbound_port25_reachable(),
+        "enterprise": _ent.get_enterprise_capabilities() if _ent is not None else {},
+        "flywheel": _ent.get_flywheel_stats() if _ent is not None else {},
+        "dlq": _ent.get_dlq_summary(limit=5) if _ent is not None else {"total": 0, "recent": []},
         "profile": {
             "matched_profiles": profile["matched_profiles"],
             "synonyms": profile["synonyms"][:14],
@@ -2231,6 +2378,30 @@ def load_latest_harvest_run(db_path: pathlib.Path | str, run_id: Optional[int] =
         con.close()
 
 
+def _query_legal_registries_sync(keyword: str, scope_info: Dict[str, Any]) -> Dict[str, Any]:
+    """Query free global legal registries (GLEIF LEI + Wikidata P856/CEO) in parallel (<3.2s)."""
+    if _ent is None:
+        return {"gleif": [], "wikidata": []}
+
+    async def _run() -> Dict[str, Any]:
+        g_task = asyncio.create_task(_ent.fetch_gleif_legal_entities(keyword, limit=5))
+        w_task = asyncio.create_task(_ent.fetch_wikidata_executives_and_site(keyword, limit=4))
+        g_res, w_res = await asyncio.gather(g_task, w_task, return_exceptions=True)
+        return {
+            "gleif": g_res if isinstance(g_res, list) else [],
+            "wikidata": w_res if isinstance(w_res, list) else [],
+        }
+
+    try:
+        return asyncio.run(_run())
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        try:
+            return loop.run_until_complete(_run())
+        finally:
+            loop.close()
+
+
 def harvest_phase1_instant(
     keyword: str,
     scope: str = "hybrid",
@@ -2242,8 +2413,9 @@ def harvest_phase1_instant(
     use_web: bool = True,
     use_github: bool = True,
     use_ct: bool = False,
+    use_registries: bool = True,
 ) -> Dict[str, Any]:
-    """Phase 1 (<1.5-3.5s): Instant 1.73M SQLite FTS5 + Fast Multi-Page Meta-OSINT + Crawl Queue."""
+    """Phase 1 (<1.5-4s): 1.73M FTS5 + Flywheel + SearXNG Meta + GitHub + GLEIF/Wikidata Legal Spine."""
     t0 = time.perf_counter()
     kw_clean = str(keyword or "").strip()[:160]
     if len(kw_clean) < 2:
@@ -2259,9 +2431,10 @@ def harvest_phase1_instant(
     web_hits: List[Dict[str, Any]] = []
     github_leads: List[Dict[str, Any]] = []
     ct_urls: List[str] = []
+    legal_data: Dict[str, Any] = {"gleif": [], "wikidata": []}
     sources_used: List[str] = []
 
-    pool = concurrent.futures.ThreadPoolExecutor(max_workers=4)
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=5)
     try:
         futs: Dict[concurrent.futures.Future[Any], str] = {}
         if use_local_db and effective_db.is_file():
@@ -2272,6 +2445,8 @@ def harvest_phase1_instant(
             futs[pool.submit(search_github_osint, profile, scope_info, 10)] = "github"
         if use_ct:
             futs[pool.submit(search_ct_domains_by_keyword, profile, scope_info, 12)] = "ct"
+        if use_registries:
+            futs[pool.submit(_query_legal_registries_sync, kw_clean, scope_info)] = "legal"
 
         for fut in concurrent.futures.as_completed(futs, timeout=4.2):
             name = futs[fut]
@@ -2290,10 +2465,15 @@ def harvest_phase1_instant(
                 elif name == "ct" and res:
                     ct_urls = res
                     sources_used.append(f"L2:CT-SSL ({len(res)})")
+                elif name == "legal" and isinstance(res, dict):
+                    legal_data = res
+                    cnt_leg = len(res.get("gleif") or []) + len(res.get("wikidata") or [])
+                    if cnt_leg:
+                        sources_used.append(f"L2:GLEIF/Wikidata ({cnt_leg})")
             except Exception:
                 continue
     except concurrent.futures.TimeoutError:
-        pass
+        logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
 
@@ -2339,6 +2519,49 @@ def harvest_phase1_instant(
             seen_q_hosts.add(h)
             crawl_queue.append({"url": cu, "source": "CT-SSL", "snippet": ""})
 
+    # Attach Wikidata official websites + CEOs + GLEIF LEI records to leads & queue
+    for wd in (legal_data.get("wikidata") or []):
+        wd_dms: List[Dict[str, Any]] = []
+        for ex in (wd.get("executives") or []):
+            v = _validate_person_name(ex.get("name", ""))
+            if v:
+                wd_dms.append({
+                    "name": v[0], "first_slug": v[1], "last_slug": v[2],
+                    "title": ex.get("title", "Yönetici"), "company_hint": wd.get("name", ""),
+                    "is_target_role": False, "source": ex.get("source", "Wikidata"),
+                })
+        for w_url in (wd.get("websites") or [])[:1]:
+            wh = (urlsplit(w_url).hostname or "").lower().lstrip("www.")
+            if wh and wh not in seen_q_hosts:
+                seen_q_hosts.add(wh)
+                crawl_queue.insert(0, {"url": w_url, "source": f"Wikidata ({wd.get('qid')})", "snippet": ""})
+        if wd_dms:
+            snippet_leads.append({
+                "company_name": wd.get("name") or kw_clean,
+                "website": (wd.get("websites") or [""])[0],
+                "domain": (urlsplit((wd.get("websites") or [""])[0]).hostname or "").lower().lstrip("www."),
+                "country": scope_info["country"],
+                "city": "", "district": "", "address": "",
+                "category": kw_clean, "emails": [], "phones": [],
+                "decision_makers": wd_dms,
+                "corporate_ids": {"vkn": "", "mersis": "", "kep": "", "eu_vat": "", "wikidata_qid": wd.get("qid", "")},
+                "source_channel": "Wikidata Graph",
+                "waterfall_stages": ["L2:Wikidata-Graph"],
+                "snippet": "", "matched_keyword": kw_clean,
+            })
+
+    # Attach GLEIF LEI codes to matching company names
+    gleif_list = legal_data.get("gleif") or []
+    if gleif_list:
+        for ld in [*local_leads[:80], *snippet_leads]:
+            ld_fold = fold_text(ld.get("company_name") or "")
+            for gl in gleif_list:
+                gl_toks = [t for t in fold_text(gl.get("legal_name", "")).split() if len(t) >= 4]
+                if gl_toks and all(tk in ld_fold for tk in gl_toks[:2]):
+                    ld.setdefault("corporate_ids", {})["lei"] = gl["lei"]
+                    ld.setdefault("waterfall_stages", []).append("L2:GLEIF-LEI")
+                    break
+
     # Queue local B2B websites that don't yet have target department email for Phase 2 deep crawling!
     prefixes = profile.get("email_prefixes") or []
     for ld in local_leads[:60]:
@@ -2380,8 +2603,9 @@ def enrich_target_batch(
     country: str = "Türkiye",
     use_permutation_smtp: bool = True,
     verify_mx: bool = True,
+    db_path: Optional[pathlib.Path | str] = None,
 ) -> Dict[str, Any]:
-    """Phase 2 Streaming Batch (~2.5-4.5s per 16 targets): Deep HTTP/2 + PDF + NER + Live SMTP."""
+    """Phase 2 Streaming Batch: Crawl4AI SPA + Sitemap + GLiNER NER + Reacher + Catch-All + Flywheel."""
     t0 = time.perf_counter()
     kw_clean = str(keyword or "").strip()[:160]
     profile = expand_keyword_profile(kw_clean or "satın alma")
@@ -2392,7 +2616,7 @@ def enrich_target_batch(
     reacher_url = _resolve_active_reacher_url() if use_permutation_smtp else ""
 
     async def _run_batch() -> List[Dict[str, Any]]:
-        sem = asyncio.Semaphore(18)
+        sem = asyncio.Semaphore(14)
 
         async def _crawl_one(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             u = str(item.get("url") or "").strip()
@@ -2406,14 +2630,17 @@ def enrich_target_batch(
                             source_channel=str(item.get("source") or "Canlı Web Tarama"),
                             snippet=str(item.get("snippet") or ""),
                         ),
-                        timeout=5.5,
+                        timeout=16.0,
                     )
-                except Exception:
+                except Exception as exc:
+                    if _ent is not None:
+                        err_txt = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+                        _ent.record_dlq_entry("PHASE2-CRAWL", urlsplit(u).hostname or u, err_txt, payload={"url": u}, sqlite_path=db_path)
                     return None
 
         c_tasks = [asyncio.create_task(_crawl_one(t)) for t in targets[:20]]
         if c_tasks:
-            await asyncio.wait(c_tasks, timeout=6.5)
+            await asyncio.wait(c_tasks, timeout=17.5)
         crawled = [t.result() for t in c_tasks if t.done() and not t.cancelled() and not t.exception() and isinstance(t.result(), dict)]
         for t in c_tasks:
             if not t.done():
@@ -2428,13 +2655,13 @@ def enrich_target_batch(
                     try:
                         await asyncio.wait_for(
                             permute_and_verify_missing_contacts(ld, profile, sidecar_url, reacher_url, mx_cache),
-                            timeout=4.5,
+                            timeout=6.0,
                         )
                     except Exception:
-                        pass
+                        logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
 
-            p_tasks = [asyncio.create_task(_perm_one(ld)) for ld in crawled[:10]]
-            await asyncio.wait(p_tasks, timeout=5.0)
+            p_tasks = [asyncio.create_task(_perm_one(ld)) for ld in crawled[:12]]
+            await asyncio.wait(p_tasks, timeout=6.5)
             for pt in p_tasks:
                 if not pt.done():
                     pt.cancel()
@@ -2450,6 +2677,34 @@ def enrich_target_batch(
         finally:
             loop.close()
 
+    # Run synchronous Transformer GLiNER NER cleanly on thread pool OUTSIDE asyncio event loop!
+    if _ent is not None and crawled:
+        def _enrich_gliner_one(ld: Dict[str, Any]) -> None:
+            nb = str(ld.pop("_ner_blob", "") or "").strip()
+            if not nb:
+                return
+            try:
+                t_dms = _ent.extract_decision_makers_transformer(nb, _validate_person_name, profile=profile)
+                if t_dms:
+                    cur = ld.setdefault("decision_makers", [])
+                    seen = {f"{d.get('first_slug')}.{d.get('last_slug')}" for d in cur}
+                    added = False
+                    for td in t_dms:
+                        sk = f"{td.get('first_slug')}.{td.get('last_slug')}"
+                        if sk not in seen:
+                            seen.add(sk)
+                            cur.append(td)
+                            added = True
+                    if added and "L5:GLiNER-Transformer" not in (ld.get("waterfall_stages") or []):
+                        ld.setdefault("waterfall_stages", []).append("L5:GLiNER-Transformer")
+            except Exception:
+                logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
+
+        for ld in crawled[:12]:
+            _enrich_gliner_one(ld)
+        for ld in crawled[12:]:
+            ld.pop("_ner_blob", None)
+
     mx_cache: Dict[str, Dict[str, Any]] = {}
     if verify_mx and crawled:
         rem_doms = list(dict.fromkeys(
@@ -2464,21 +2719,134 @@ def enrich_target_batch(
                     try:
                         mx_cache[fmap[fut]] = fut.result()
                     except Exception:
-                        pass
+                        logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
             except concurrent.futures.TimeoutError:
-                pass
+                logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
             finally:
                 mx_pool.shutdown(wait=False, cancel_futures=True)
 
     scored = [_score_and_enrich_lead(ld, profile, verify_mx=verify_mx, mx_cache=mx_cache) for ld in crawled]
     scored = [r for r in scored if r["emails"] or r["phone_numbers"] or r["decision_makers"]]
     scored.sort(key=lambda r: (-r["relevance_score"], -(len(r["emails"]) + len(r["phones"]))))
+
+    flywheel_res = {"sqlite_upserted": 0, "postgres_upserted": 0}
+    if _ent is not None and scored:
+        flywheel_res = _ent.persist_flywheel_records(scored, kw_clean, sqlite_path=db_path or (ROOT / "data" / "leads.sqlite3"))
+
     return {
         "count": len(scored),
         "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
         "reacher_vps_active": bool(reacher_url),
+        "flywheel": flywheel_res,
+        "dlq": _ent.get_dlq_summary(limit=5) if _ent is not None else {"total": 0},
         "records": scored,
     }
+
+
+def start_persistent_stream_job(
+    keyword: str,
+    phase1_payload: Dict[str, Any],
+    scope: str = "hybrid",
+    country: str = "Türkiye",
+    city: str = "",
+    db_path: Optional[pathlib.Path | str] = None,
+    use_web: bool = True,
+    use_permutation_smtp: bool = True,
+    verify_mx: bool = True,
+) -> str:
+    """Launch durable Redis+n8n background streaming job emitting live SSE events."""
+    if _ent is None:
+        return ""
+    job_id = _ent.create_stream_job(keyword, scope, country)
+    effective_db = pathlib.Path(db_path) if db_path else (ROOT / "data" / "leads.sqlite3")
+    _ent.emit_job_event(job_id, "phase1", {
+        "job_id": job_id,
+        "keyword": keyword,
+        "summary": phase1_payload.get("summary") or {},
+        "sources_used": phase1_payload.get("sources_used") or [],
+        "enterprise": phase1_payload.get("enterprise") or {},
+        "queue_len": len(phase1_payload.get("crawl_queue") or []),
+    })
+
+    def _worker() -> None:
+        total_flywheel = {"sqlite_upserted": 0, "postgres_upserted": 0}
+        total_enriched = 0
+        avg_score_accum = 75.0
+        try:
+            queue_items = list(phase1_payload.get("crawl_queue") or [])
+            if len(queue_items) < 24 and use_web and not _ent.is_job_cancelled(job_id):
+                _ent.emit_job_event(job_id, "progress", {"pct": 28, "message": "Ek canlı web, PDF & CT-SSL hedefleri keşfediliyor…"})
+                profile = expand_keyword_profile(keyword)
+                scope_info = resolve_country_scope(scope, country, city)
+                hits, _ = search_web_osint_dorks(profile, scope_info, max_results_per_dork=20, include_execs=True, include_pdfs=True, pages=2, timeout_sec=5.5)
+                seen_u = {x["url"] for x in queue_items}
+                for wh in hits:
+                    if wh.get("kind") in ("web", "pdf") and wh.get("url") and wh["url"] not in seen_u:
+                        seen_u.add(wh["url"])
+                        queue_items.append({"url": wh["url"], "source": wh.get("source_channel") or "Meta-OSINT", "snippet": wh.get("snippet", "")})
+
+            slice_targets = queue_items[:48]
+            batch_size = 12
+            total_batches = max(1, (len(slice_targets) + batch_size - 1) // batch_size) if slice_targets else 0
+            for idx in range(total_batches):
+                if _ent.is_job_cancelled(job_id):
+                    break
+                chunk = slice_targets[idx * batch_size : (idx + 1) * batch_size]
+                pct = 35 + int(((idx + 0.5) / total_batches) * 58)
+                _ent.emit_job_event(job_id, "progress", {
+                    "pct": pct,
+                    "batch": idx + 1,
+                    "total_batches": total_batches,
+                    "message": f"Parti {idx + 1}/{total_batches}: Crawl4AI SPA + GLiNER Transformer + Reacher + Catch-All ({len(chunk)} site)…",
+                })
+                b_res = enrich_target_batch(
+                    keyword=keyword,
+                    targets=chunk,
+                    scope=scope,
+                    country=country,
+                    use_permutation_smtp=use_permutation_smtp,
+                    verify_mx=verify_mx,
+                    db_path=effective_db,
+                )
+                recs = b_res.get("records") or []
+                total_enriched += len(recs)
+                if recs:
+                    avg_score_accum = sum(r.get("relevance_score", 70) for r in recs) / len(recs)
+                fw = b_res.get("flywheel") or {}
+                total_flywheel["sqlite_upserted"] += int(fw.get("sqlite_upserted", 0))
+                total_flywheel["postgres_upserted"] += int(fw.get("postgres_upserted", 0))
+                _ent.emit_job_event(job_id, "batch", {
+                    "batch": idx + 1,
+                    "total_batches": total_batches,
+                    "count": len(recs),
+                    "elapsed_ms": b_res.get("elapsed_ms", 0),
+                    "flywheel": total_flywheel,
+                    "dlq": b_res.get("dlq") or {},
+                    "records": recs,
+                })
+
+            dag_res = _ent.dispatch_n8n_dag_event({
+                "job_id": job_id,
+                "keyword": keyword,
+                "stage": "complete",
+                "avg_score": round(avg_score_accum, 1),
+                "records_count": total_enriched + len(phase1_payload.get("records") or []),
+                "flywheel_upserted": total_flywheel["sqlite_upserted"] + total_flywheel["postgres_upserted"],
+            })
+            _ent.emit_job_event(job_id, "complete", {
+                "job_id": job_id,
+                "enriched_count": total_enriched,
+                "flywheel": total_flywheel,
+                "n8n_dag": dag_res,
+                "dlq": _ent.get_dlq_summary(limit=5),
+                "flywheel_stats": _ent.get_flywheel_stats(),
+            })
+        except Exception as exc:
+            _ent.record_dlq_entry("SSE-JOB", "orchestrator", str(exc), payload={"job_id": job_id, "keyword": keyword}, sqlite_path=effective_db)
+            _ent.emit_job_event(job_id, "error", {"job_id": job_id, "error": str(exc)[:200]})
+
+    threading.Thread(target=_worker, name=f"tier0-sse-{job_id[:6]}", daemon=True).start()
+    return job_id
 
 
 def harvest_contacts_by_keyword(

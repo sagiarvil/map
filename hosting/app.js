@@ -870,11 +870,11 @@
     if (isLocalHost) {
       candidates.push({ url: window.location.origin, mode: 'local', timeout: 1800 });
     } else {
-      if (!isMobileUa || manualTrigger) {
-        candidates.push({ url: 'http://127.0.0.1:8765', mode: 'local', timeout: 750 });
-      }
       if (window.location.origin && window.location.origin.startsWith('http')) {
         candidates.push({ url: window.location.origin, mode: 'vps', timeout: 1800 });
+      }
+      if (manualTrigger && !isMobileUa) {
+        candidates.push({ url: 'http://127.0.0.1:8765', mode: 'local', timeout: 750 });
       }
     }
 
@@ -894,6 +894,7 @@
           if (badge) badge.className = 'engine-badge turbo';
           $('engineText').textContent = cand.mode === 'vps' ? 'VPS Tier-0 Aktif' : 'Hızlı Tarama Aktif';
           if ($('enrichBtn')) $('enrichBtn').textContent = 'Web Sitelerinden E-posta Tara';
+          window.dispatchEvent(new CustomEvent('tier0:bridge-ready'));
 
           // Check Industrial & V8 Engine matrix when local V8 desktop engine is active
           if (data.engine === 'v8-apex') {
@@ -935,7 +936,7 @@
                 }
               }
             }
-          } catch {}
+          } catch (err) { console.debug(err); }
           }
 
           // Probe live V8 open-source engines health telemetry (AfterShip, Crawl4AI, Scrapling, FastEmbed, libpostal, Docling, ProjectDiscovery, MLX)
@@ -995,7 +996,7 @@
                 v8h.mlx_lm ? '⚠ Ağırlık İndirilmedi (Kural Yedeği)' : '⚠ Desteklenmiyor'
               );
             }
-          } catch {}
+          } catch (err) { console.debug(err); }
           }
 
           try {
@@ -1010,7 +1011,7 @@
                   `Durum: 128-Korutin Turbo Motor ${turboIsPaused ? 'Duraklatıldı' : 'Hazır'} · Doğrulanmış E-posta: ${fmt(st.contacts || 0)} · Tel: ${fmt(st.phones || 0)}`;
               }
             }
-          } catch {}
+          } catch (err) { console.debug(err); }
 
           return true;
         }
@@ -1032,7 +1033,7 @@
           const cJson = await cRes.json().catch(() => ({}));
           if (cJson && cJson.status === 'active') cloudApiConnected = true;
         }
-      } catch {}
+      } catch (err) { console.debug(err); }
     }
 
     const badge = $('engineBadge');
@@ -1356,7 +1357,7 @@
         if (val) {
           try {
             if (new RegExp(mRx[2], 'i').test(String(val))) return true;
-          } catch {}
+          } catch (err) { console.debug(err); }
         }
         continue;
       }
@@ -1741,7 +1742,7 @@
           try {
             const [w0, s0, e0, n0] = await resolveCityBbox(h, country);
             hubCoords.push({ city: h, lat: (s0 + n0) / 2, lon: (w0 + e0) / 2 });
-          } catch {}
+          } catch (err) { console.debug(err); }
         }
       }
 
@@ -2262,7 +2263,7 @@
             sa.target = '_blank';
             sa.rel = 'noopener noreferrer';
             linkStack.append(sa);
-          } catch {}
+          } catch (err) { console.debug(err); }
         }
       }
       const mapsA = el('a', 'Haritada Gör ↗', 'ext-link');
@@ -2525,7 +2526,7 @@
     }
     if (!allowRemoteFetch && searchInFlight) return;
     if (allowRemoteFetch && activeSearchAbort) {
-      try { activeSearchAbort.abort(); } catch {}
+      try { activeSearchAbort.abort(); } catch (err) { console.debug(err); }
     }
 
     const mySeq = ++activeSearchSeq;
@@ -2871,7 +2872,7 @@
                   if (dk) row.email_deliverability_map[dk] = d;
                 }
               }
-            } catch {}
+            } catch (err) { console.debug(err); }
             doneLive++;
             setStatus(
               `Canlı Web İletişim Taraması: ${doneLive}/${targets.length} site incelendi (${foundEmails} yeni kurumsal e-posta çıkarıldı)…`,
@@ -2932,7 +2933,7 @@
             if (!domainMap.has(d)) domainMap.set(d, []);
             domainMap.get(d).push(r);
           }
-        } catch {}
+        } catch (err) { console.debug(err); }
       }
     }
     const domList = Array.from(domainMap.keys()).slice(0, 120);
@@ -3514,7 +3515,7 @@
       if (cid == null || cid === '') {
         let dom = '';
         if (r.website) {
-          try { dom = new URL(r.website).hostname.replace(/^www\./i, '').toLowerCase(); } catch {}
+          try { dom = new URL(r.website).hostname.replace(/^www\./i, '').toLowerCase(); } catch (err) { console.debug(err); }
         }
         const brand = fold(r.name || '')
           .replace(/\b(?:sarl|sas|sa|sasu|eurl|gmbh|ag|kg|ltd|inc|llc|spa|srl|bv|nv|as|sti|san|tic|paris|france|turkiye)\b/g, '')
@@ -3846,7 +3847,7 @@
               mxHttpOk = true;
               return await r.json();
             }
-          } catch {}
+          } catch (err) { console.debug(err); }
         }
         throw new Error(`DNS HTTP ${lastStatus || 'Bağlantı Hatası'}`);
       };
@@ -4728,7 +4729,7 @@
     if ($('partyWebhookUrlInput')) {
       try {
         $('partyWebhookUrlInput').value = localStorage.getItem('erp_webhook_url') || '';
-      } catch {}
+      } catch (err) { console.debug(err); }
     }
 
     dialog.showModal();
@@ -4804,7 +4805,7 @@
     }
     try {
       localStorage.setItem('erp_webhook_url', webhookUrl);
-    } catch {}
+    } catch (err) { console.debug(err); }
 
     const btn = $('partyWebhookBtn');
     const notice = $('partySuccessNotice');
@@ -5284,9 +5285,37 @@
       textFilter: '',
       page: 0,
       abortCtrl: null,
+      activeJobId: '',
       running: false,
       lastElapsedMs: 0,
     };
+
+    function applyEnterpriseChips(ent, fw, dlq) {
+      const setChip = (key, ok, label) => {
+        const elChip = document.querySelector(`[data-ent-chip="${key}"]`);
+        if (!elChip) return;
+        elChip.textContent = label;
+        elChip.className = `kw-ent-chip ${ok ? 'is-ok' : 'is-warn'}`;
+      };
+      if (!ent) return;
+      setChip('redis', Boolean(ent.redis_active), `Redis SSE: ${ent.redis_active ? 'Canlı' : 'Bellek'}`);
+      const fwCnt = (fw && (fw.postgres_companies || fw.flywheel_total_upserts)) || 0;
+      setChip('postgres', Boolean(ent.postgres_active), `Flywheel: ${ent.postgres_active ? fmt(fwCnt) + ' Kurum' : 'SQLite'}`);
+      setChip('n8n', Boolean(ent.n8n_active), `n8n DAG: ${ent.n8n_active ? 'Aktif' : 'Yerel'}`);
+      setChip('crawl4ai', Boolean(ent.crawl4ai_spa_active), `Crawl4AI SPA: ${ent.crawl4ai_spa_active ? 'Aktif' : 'Kapalı'}`);
+      setChip('gliner', Boolean(ent.gliner_model_warm || ent.gliner_package_available), `GLiNER NER: ${ent.gliner_model_warm ? 'Hazır' : (ent.gliner_package_available ? 'Yüklenir' : 'Regex')}`);
+      setChip('reacher', Boolean(ent.reacher_smtp_active), `Reacher SMTP: ${ent.reacher_smtp_active ? (ent.reacher_fcrdns_host || 'Açık') : 'DNS MX'}`);
+      const dlqN = (dlq && dlq.total) || 0;
+      setChip('dlq', dlqN === 0, `DLQ: ${fmt(dlqN)}`);
+    }
+
+    async function refreshEnterpriseStatus() {
+      if (!turboConnected) return;
+      try {
+        const st = await turboApi('keyword/enterprise_status', undefined, 3500);
+        if (st && st.enterprise) applyEnterpriseChips(st.enterprise, st.flywheel, st.dlq);
+      } catch (err) { console.debug(err); }
+    }
 
     const esc = s => String(s == null ? '' : s)
       .replace(/&/g, '&amp;')
@@ -5377,7 +5406,7 @@
         if (state.kpiFilter === 'has_both' && !(hasPh && hasEm)) return false;
         if (state.kpiFilter === 'has_wa' && !hasWa) return false;
         if (state.kpiFilter === 'has_dm' && !hasDm) return false;
-        if (state.kpiFilter === 'smtp_ok' && !hasSmtp) return false;
+        if (state.kpiFilter === 'smtp_ok' && !eds.some(ed => ed.smtp_status === 'deliverable' || ed.smtp_status === 'resolved_verified')) return false;
         if (state.kpiFilter === 'dept_email' && !hasDept) return false;
         if (state.kpiFilter === 'tr_only' && !isTr) return false;
         if (state.kpiFilter === 'intl_only' && isTr) return false;
@@ -5417,7 +5446,7 @@
         if ((r.whatsapp_urls || []).length) wa++;
         if ((r.decision_makers || []).length) dm += r.decision_makers.length;
         const eds = r.email_details || [];
-        if (eds.some(ed => ed.smtp_status === 'deliverable')) smtp++;
+        if (eds.some(ed => ed.smtp_status === 'deliverable' || ed.smtp_status === 'resolved_verified')) smtp++;
         if (eds.some(ed => String(ed.role || '').startsWith('🎯') || String(ed.role || '').startsWith('👤'))) dept++;
         if (String(r.country || '').toLowerCase().includes('türkiye') || rsPh.some(p => String(p).startsWith('+90'))) tr++;
       }
@@ -5453,11 +5482,14 @@
 
       const rowsHtml = slice.map((r, i) => {
         const dms = (r.decision_makers || []).slice(0, 4).map(d =>
-          `<div class="kw-dm-chip">${esc(d.name)} · <small>${esc(d.title)}</small></div>`
+          `<div class="kw-dm-chip">${esc(d.name)} · <small>${esc(d.title)}</small>${d.source && String(d.source).includes('GLiNER') ? ' <small>[AI]</small>' : ''}</div>`
         ).join('');
-        const phones = (r.phone_numbers || []).slice(0, 5).map(p =>
-          `<div><a href="tel:${esc(p)}">${esc(p)}</a></div>`
-        ).join('');
+        const phMetaMap = new Map((r.phone_details || []).map(x => [x.e164, x]));
+        const phones = (r.phone_numbers || []).slice(0, 5).map(p => {
+          const pm = phMetaMap.get(p) || {};
+          const chTag = pm.channel === 'direct_mobile' ? ' <small style="color:#065f46">[Mobil]</small>' : '';
+          return `<div><a href="tel:${esc(p)}">${esc(p)}</a>${chTag}</div>`;
+        }).join('');
         const was = (r.whatsapp_urls || []).slice(0, 2).map(w => {
           const sw = safeHttpUrl(w);
           return sw ? `<a class="badge mx-ok" href="${esc(sw)}" target="_blank" rel="noopener">WhatsApp</a>` : '';
@@ -5467,7 +5499,11 @@
         const emails = (r.emails || []).slice(0, 6).map(em => {
           const meta = edMap.get(em) || {};
           const mxOk = meta.has_mx || meta.mx_valid || meta.smtp_status === 'mx_valid';
-          const smtpTag = meta.smtp_status === 'deliverable' ? ' <span class="badge mx-ok">✓ SMTP</span>' : (mxOk ? ' <span class="badge">MX</span>' : '');
+          const smtpTag = meta.smtp_status === 'deliverable'
+            ? ' <span class="badge mx-ok">✓ SMTP</span>'
+            : (meta.smtp_status === 'resolved_verified'
+              ? ' <span class="badge mx-ok">⚡ Catch-All Çözüldü</span>'
+              : (mxOk ? ` <span class="badge">MX${meta.auth_grade ? ' ' + esc(meta.auth_grade) : ''}</span>` : ''));
           const roleTag = meta.role ? ` <small style="color:var(--muted)">(${esc(meta.role)})</small>` : '';
           return `<div><a href="mailto:${esc(em)}">${esc(em)}</a>${smtpTag}${roleTag}</div>`;
         }).join('');
@@ -5477,7 +5513,7 @@
         const wsUrl = safeHttpUrl(r.website);
         const wsHtml = wsUrl ? `<a href="${esc(wsUrl)}" target="_blank" rel="noopener">${esc(r.domain || wsUrl)}</a>` : '';
         const cids = r.corporate_ids || {};
-        const cidParts = ['vkn', 'mersis', 'kep', 'eu_vat'].filter(k => cids[k]).map(k => `${k.toUpperCase()}: ${esc(cids[k])}`);
+        const cidParts = ['vkn', 'mersis', 'kep', 'eu_vat', 'lei', 'wikidata_qid'].filter(k => cids[k]).map(k => `${k.toUpperCase()}: ${esc(cids[k])}`);
         const cidHtml = cidParts.length ? `<div style="margin-top:4px; font-size:11px; color:var(--muted)">${cidParts.join(' · ')}</div>` : '';
 
         return `<tr>
@@ -5584,6 +5620,55 @@
       return processed;
     }
 
+    async function consumeSseJobStream(jobId, signal) {
+      const res = await fetch(`${LOCAL_API}/api/keyword/stream?job_id=${encodeURIComponent(jobId)}`, {
+        method: 'GET',
+        headers: { 'X-Local-Token': turboToken },
+        signal,
+      });
+      if (!res.ok || !res.body) throw new Error(`SSE HTTP ${res.status}`);
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buf = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let splitIdx;
+        while ((splitIdx = buf.indexOf('\n\n')) !== -1) {
+          const chunk = buf.slice(0, splitIdx);
+          buf = buf.slice(splitIdx + 2);
+          let evName = 'message';
+          const dataLines = [];
+          for (const line of chunk.split('\n')) {
+            if (line.startsWith('event:')) evName = line.slice(6).trim();
+            else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
+          }
+          if (!dataLines.length) continue;
+          let parsed = {};
+          try { parsed = JSON.parse(dataLines.join('\n')); } catch { continue; }
+          if (evName === 'progress') {
+            setUiRunning(true, Number(parsed.pct || 40), parsed.message || 'Canlı akış çalışıyor…');
+          } else if (evName === 'batch') {
+            if (Array.isArray(parsed.records) && parsed.records.length) {
+              mergeBatchIntoRecords(parsed.records);
+              updateKpis();
+              renderTable();
+            }
+            if (parsed.dlq) applyEnterpriseChips({ ...(state.lastEnt || {}), dlq: parsed.dlq }, parsed.flywheel, parsed.dlq);
+          } else if (evName === 'complete') {
+            if (parsed.flywheel_stats || parsed.dlq) refreshEnterpriseStatus();
+            return parsed;
+          } else if (evName === 'error') {
+            throw new Error(parsed.error || 'SSE akış hatası');
+          } else if (evName === 'cancelled') {
+            return parsed;
+          }
+        }
+      }
+      return {};
+    }
+
     async function runHarvest() {
       const kw = (kwInput.value || '').trim();
       if (kw.length < 2) {
@@ -5592,8 +5677,12 @@
       }
 
       if (state.abortCtrl) state.abortCtrl.abort();
+      if (state.activeJobId && turboConnected) {
+        turboApi('keyword/stop', { job_id: state.activeJobId }, 2500).catch(() => {});
+      }
       const ctrl = new AbortController();
       state.abortCtrl = ctrl;
+      state.activeJobId = '';
       state.keyword = kw;
       state.page = 0;
 
@@ -5610,7 +5699,7 @@
         autoStream: $('kwAutoStream') ? $('kwAutoStream').checked : true,
       };
 
-      setUiRunning(true, 18, `Faz 1: "${kw}" için 1.73M FTS5 Havuzu + Canlı Arama taranıyor…`);
+      setUiRunning(true, 18, `Faz 1: "${kw}" için 1.73M FTS5 + Flywheel + GLEIF/Wikidata + SearXNG taranıyor…`);
       if (elapsedTag) {
         elapsedTag.textContent = 'Çalışıyor…';
         elapsedTag.className = 'badge dist';
@@ -5645,13 +5734,19 @@
           use_local_db: opts.useLocal,
           use_web: opts.useWeb,
           use_github: opts.useGithub,
+          use_permutation_smtp: opts.usePermSmtp,
+          verify_mx: opts.verifyMx,
           fast_phase1: true,
-        }, 14000, ctrl.signal);
+          start_stream: opts.autoStream,
+        }, 16000, ctrl.signal);
 
         state.records = Array.isArray(p1.records) ? p1.records : [];
         state.crawlQueue = Array.isArray(p1.crawl_queue) ? p1.crawl_queue : [];
         state.sourcesUsed = Array.isArray(p1.sources_used) ? p1.sources_used : [];
         state.lastElapsedMs = Number(p1.elapsed_ms || 0);
+        state.activeJobId = String(p1.job_id || '');
+        state.lastEnt = p1.enterprise || {};
+        applyEnterpriseChips(p1.enterprise, p1.flywheel, p1.dlq);
 
         updateKpis();
         renderTable();
@@ -5663,46 +5758,27 @@
         if (sourcesTag) sourcesTag.textContent = state.sourcesUsed.join(' · ');
 
         if (opts.autoStream && !ctrl.signal.aborted) {
-          if (state.crawlQueue.length < 24 && opts.useWeb) {
-            setUiRunning(true, 30, `Faz 1 hazır (${fmt(state.records.length)} firma). Ek canlı kurumsal web siteleri keşfediliyor…`);
+          if (state.activeJobId) {
             try {
-              const disc = await turboApi('keyword/discover_more', {
-                keyword: kw,
-                scope: opts.scope,
-                country: opts.country,
-                city: opts.city,
-                pages: 2,
-              }, 12000, ctrl.signal);
-              if (disc && Array.isArray(disc.snippet_leads) && disc.snippet_leads.length) {
-                mergeBatchIntoRecords(disc.snippet_leads);
-                updateKpis();
-                renderTable();
+              await consumeSseJobStream(state.activeJobId, ctrl.signal);
+            } catch (sseErr) {
+              if (sseErr.name !== 'AbortError' && state.crawlQueue.length) {
+                const batchSlice = state.crawlQueue.splice(0, 48);
+                await streamEnrichQueue(batchSlice, opts, ctrl.signal);
               }
-              if (disc && Array.isArray(disc.targets)) {
-                const seenU = new Set(state.crawlQueue.map(x => x.url));
-                for (const t of disc.targets) {
-                  if (!seenU.has(t.url)) {
-                    seenU.add(t.url);
-                    state.crawlQueue.push(t);
-                  }
-                }
-              }
-            } catch {
-              // Proceed with existing queue
             }
-          }
-
-          if (state.crawlQueue.length) {
+          } else if (state.crawlQueue.length) {
             const batchSlice = state.crawlQueue.splice(0, 48);
             await streamEnrichQueue(batchSlice, opts, ctrl.signal);
           }
         }
 
+        refreshEnterpriseStatus();
         const finMsg = ctrl.signal.aborted
           ? `Akış kullanıcı tarafından durduruldu. Ekranda ${fmt(state.records.length)} şirket korunuyor.`
           : `Tamamlandı: "${kw}" için ${fmt(state.records.length)} şirket · ${$('kwKpiPhones').textContent} telefon · ${$('kwKpiEmails').textContent} e-posta hazır.`;
         if (elapsedTag) {
-          elapsedTag.textContent = `${Math.round(state.lastElapsedMs)} ms + Akış`;
+          elapsedTag.textContent = `${Math.round(state.lastElapsedMs)} ms + SSE Akış`;
           elapsedTag.className = 'badge mx-ok';
         }
         setUiRunning(false, 100, finMsg);
@@ -5820,7 +5896,16 @@
 
     harvestBtn.addEventListener('click', runHarvest);
     kwInput.addEventListener('keydown', e => { if (e.key === 'Enter') runHarvest(); });
-    if (stopBtn) stopBtn.addEventListener('click', () => { if (state.abortCtrl) state.abortCtrl.abort(); });
+    if (stopBtn) {
+      stopBtn.addEventListener('click', () => {
+        if (state.activeJobId && turboConnected) {
+          turboApi('keyword/stop', { job_id: state.activeJobId }, 2500).catch(() => {});
+        }
+        if (state.abortCtrl) state.abortCtrl.abort();
+      });
+    }
+    setTimeout(refreshEnterpriseStatus, 900);
+    window.addEventListener('tier0:bridge-ready', refreshEnterpriseStatus);
     if (discoverMoreBtn) discoverMoreBtn.addEventListener('click', discoverAndStreamMore);
     if (kwCountry) {
       kwCountry.addEventListener('change', () => {

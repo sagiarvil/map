@@ -185,7 +185,7 @@ class KeywordHarvesterTests(unittest.TestCase):
                     payload={"keyword": "satın alma", "scope": "tr", "use_web": True, "use_github": True, "fast_phase1": True},
                     headers={"X-Local-Token": token},
                 )
-            self.assertEqual(p1["engine_tier"], "Tier-0-Streaming-v10")
+            self.assertEqual(p1["engine_tier"], "Tier-0-Enterprise-v11")
             self.assertGreaterEqual(p1["summary"]["total_companies"], 1)
             self.assertIn("satinalma@anadolumakine.example.com.tr", p1["all_emails"])
 
@@ -235,10 +235,88 @@ class KeywordHarvesterTests(unittest.TestCase):
 
             latest = _req("api/keyword/latest", headers={"X-Local-Token": token})
             self.assertEqual(latest["keyword"], "satın alma")
+
+            # Enterprise endpoints: telemetry, SSE job stream & cancel
+            ent_st = _req("api/keyword/enterprise_status", headers={"X-Local-Token": token})
+            self.assertTrue(ent_st["available"])
+
+            import tier0_enterprise as ent
+            jid = ent.create_stream_job("satın alma", "hybrid", "Türkiye")
+            ent.emit_job_event(jid, "progress", {"pct": 50, "message": "Test SSE"})
+            ent.emit_job_event(jid, "complete", {"enriched_count": 1})
+            sse_raw = _req(f"api/keyword/stream?job_id={jid}", headers={"X-Local-Token": token}, raw=True).decode("utf-8")
+            self.assertIn("event: progress", sse_raw)
+            self.assertIn("event: complete", sse_raw)
+
+            stop_res = _req("api/keyword/stop", payload={"job_id": jid}, headers={"X-Local-Token": token})
+            self.assertTrue(stop_res["stopped"])
         finally:
             server.shutdown()
             server.server_close()
             t.join()
+
+    def test_enterprise_engines_spa_catchall_hmac_and_flywheel(self) -> None:
+        import tier0_enterprise as ent
+
+        # 1. Next.js SPA Hydration & JS Challenge detection
+        spa_html = (
+            '<html><head><title>Test</title></head><body><div id="__next"></div>'
+            '<script id="__NEXT_DATA__" type="application/json">'
+            '{"props":{"team":[{"name":"Mehmet Arslan","jobTitle":"Satın Alma Müdürü"}]}}</script></body></html>'
+        )
+        self.assertTrue(ent.looks_like_js_spa_or_challenge(spa_html))
+        hyd = ent.extract_spa_hydration_state(spa_html)
+        self.assertEqual(hyd["people"][0]["name"], "Mehmet Arslan")
+
+        # 2. Timing-safe n8n HMAC-SHA256 signing & verification
+        body = b'{"job_id":"abc123","score":92}'
+        sig, _ = ent.sign_n8n_webhook_payload(body, "secret-key")
+        self.assertTrue(ent.verify_n8n_webhook_signature(body, sig, "secret-key"))
+        self.assertFalse(ent.verify_n8n_webhook_signature(body, sig, "wrong-key"))
+
+        # 3. Catch-All Resolver (M365 Directory + Gravatar + OpenPGP)
+        async def _check_ca():
+            with patch("tier0_enterprise.probe_m365_mailbox_exists", return_value=True), \
+                 patch("tier0_enterprise.probe_gravatar_exists", return_value=True), \
+                 patch("tier0_enterprise.probe_openpgp_exists", return_value=False):
+                return await ent.resolve_catch_all_mailbox("m.arslan@catchall.example.com.tr", mx_provider="Microsoft 365")
+
+        import asyncio
+        st, conf, proof = asyncio.run(_check_ca())
+        self.assertEqual(st, "resolved_verified")
+        self.assertGreaterEqual(conf, 0.90)
+        self.assertIn("M365-Directory", proof)
+
+        # 4. Continuous Data Flywheel -> SQLite FTS5 self-enrichment
+        fw_res = ent.persist_flywheel_records(
+            [{
+                "company_name": "Kuzey Hassas Lazer A.Ş.",
+                "domain": "kuzeylazer.example.com.tr",
+                "website": "https://kuzeylazer.example.com.tr",
+                "country": "Türkiye",
+                "city": "Bursa",
+                "category": "satın alma",
+                "emails": ["satinalma@kuzeylazer.example.com.tr"],
+                "phone_numbers": ["+902245554433"],
+                "decision_makers": [{"name": "Kemal Yıldız", "title": "Satın Alma Müdürü"}],
+                "relevance_score": 96,
+            }],
+            keyword="satın alma",
+            sqlite_path=self.db_path,
+        )
+        self.assertEqual(fw_res["sqlite_upserted"], 1)
+
+        # Immediately searchable via Phase 1 SQLite FTS5 on the very next query!
+        prof = keyword_harvester.expand_keyword_profile("kuzeylazer")
+        scope_info = keyword_harvester.resolve_country_scope("tr", "Türkiye", "")
+        hits = keyword_harvester.search_local_sqlite_by_keyword(self.db_path, prof, scope_info, limit=10)
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0]["company_name"], "Kuzey Hassas Lazer A.Ş.")
+
+        # 5. DLQ fail-closed persistence
+        dlq_ent = ent.record_dlq_entry("TEST-ENG", "broken.example", "Timeout", sqlite_path=self.db_path)
+        self.assertEqual(dlq_ent["status"], "NOT_MEASURED")
+        self.assertGreaterEqual(ent.get_dlq_summary()["total"], 1)
 
 
 if __name__ == "__main__":

@@ -7,10 +7,10 @@
   <meta name="description" content="B2B Haritalar mimarisiyle 81 ilde kurumsal firma arama, NACE Rev. 2, WhatsApp, e-Fatura istihbaratı ve ERP cari kartı oluşturma merkezi.">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%237C3532'/%3E%3Cpath d='M9 22V10h3.5v4.5h7V10H23v12h-3.5v-4.5h-7V22z' fill='%23fff'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="/style.css?v=10.0.0">
+  <link rel="stylesheet" href="/style.css?v=11.0.0">
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" defer></script>
   <script src="/xlsx-engine.js?v=7.5.5" defer></script>
-  <script src="/app.js?v=10.0.0" defer></script>
+  <script src="/app.js?v=11.0.0" defer></script>
 </head>
 <body class="flow-home">
   <!-- AppFlow Header Bar -->
@@ -173,7 +173,7 @@
         <div class="flow-help-body">
           <p><strong>Ne için:</strong> Türkiye'nin 81 ili ve 46 ihracat ülkesinde sektör, şehir, ilçe ve iletişim kanalına göre doğrulanmış firma listesi hazırlamak, interaktif vektör haritada görmek ve ERP cari kartına dönüştürmek için.</p>
           <p><strong>Yurtdışı Tarama:</strong> <strong>Ülke</strong> menüsünden hedef ülkeyi (Almanya, İngiltere, BAE, ABD, Hollanda vb.) ve <strong>İl / Şehir</strong> menüsünden ticaret şehrini seçip (veya <em>Başka Şehir Yaz…</em> ile özel şehir girip) <strong>Firmaları Listele</strong> butonuna basın.</p>
-          <p><strong>İstihbarat Rozetleri:</strong> Tabloda <span class="badge efatura">🏢 e-Fatura</span> kurumsal ciro büyüklüğünü, <span class="badge nace">NACE</span> resmi faaliyet kodunu, <span class="badge m365">Kurumsal Mail</span> şirket posta altyapısını ve <a class="wa-btn" href="#">💬 WhatsApp</a> doğrudan uluslararası/yerel canlı sohbet hattını ifade eder.</p>
+          <p><strong>İstihbarat Rozetleri:</strong> Tabloda <span class="badge efatura">🏢 e-Fatura</span> kurumsal ciro büyüklüğünü, <span class="badge nace">NACE</span> resmi faaliyet kodunu, <span class="badge m365">Kurumsal Mail</span> şirket posta altyapısını ve <span class="wa-btn">💬 WhatsApp</span> doğrudan uluslararası/yerel canlı sohbet hattını ifade eder.</p>
         </div>
       </details>
 
@@ -1091,7 +1091,7 @@
             <span class="netsis-logo-l">Z</span>
             <span class="netsis-win-title">B2B Haritalar \ 07. Tier-0 Anahtar Kelime Telefon &amp; Mail İstihbaratı</span>
           </div>
-          <div class="netsis-win-meta">1.73M SQLite FTS5 · SearXNG/DDGS · PyMuPDF · NER · 16x Permütasyon · Reacher SMTP</div>
+          <div class="netsis-win-meta">1.73M FTS5 + Flywheel · GLEIF/Wikidata · Crawl4AI SPA · GLiNER Transformer · Catch-All Çözücü · n8n/Redis SSE</div>
           <div class="netsis-win-controls">
             <button type="button" class="netsis-win-ctrl-btn" data-trigger-click="flowBackBtn" title="Geri">_</button>
             <button type="button" class="netsis-win-ctrl-btn close" data-trigger-click="flowHomeBtn" title="Masaüstü">✕</button>
@@ -1172,9 +1172,9 @@
           <label class="kw-check-item"><input id="kwVecLocal" type="checkbox" checked> 1.73M FTS5 Yerel Havuz</label>
           <label class="kw-check-item"><input id="kwVecWeb" type="checkbox" checked> SearXNG / DDGS Web OSINT</label>
           <label class="kw-check-item"><input id="kwVecGithub" type="checkbox" checked> GitHub / Kurumsal Kod OSINT</label>
-          <label class="kw-check-item"><input id="kwVecPermSmtp" type="checkbox" checked> 16x Permütasyon + Canlı SMTP (Reacher/Go)</label>
-          <label class="kw-check-item"><input id="kwVecMx" type="checkbox" checked> DNS MX Altyapı Doğrulama</label>
-          <label class="kw-check-item"><input id="kwAutoStream" type="checkbox" checked> Faz 2 Canlı Site Akışı (Otomatik Zenginleştir)</label>
+          <label class="kw-check-item"><input id="kwVecPermSmtp" type="checkbox" checked> 16x Permütasyon + Reacher SMTP + O365/PGP/Gravatar Catch-All Çözücü</label>
+          <label class="kw-check-item"><input id="kwVecMx" type="checkbox" checked> DNS MX/SPF/DMARC Altyapı Doğrulama</label>
+          <label class="kw-check-item"><input id="kwAutoStream" type="checkbox" checked> Faz 2 Redis SSE + Crawl4AI + GLiNER + Flywheel Akışı</label>
         </div>
 
         <div class="kw-actions-bar">
@@ -1189,6 +1189,16 @@
             <button id="kwExportXlsxBtn" type="button" class="btn btn-emerald">Excel İndir (.xlsx)</button>
             <button id="kwExportCsvBtn" type="button" class="btn btn-secondary">CSV İndir</button>
           </div>
+        </div>
+
+        <div id="kwEnterpriseBar" class="kw-enterprise-bar">
+          <span class="kw-ent-chip" data-ent-chip="redis">Redis SSE: …</span>
+          <span class="kw-ent-chip" data-ent-chip="postgres">PostgreSQL Flywheel: …</span>
+          <span class="kw-ent-chip" data-ent-chip="n8n">n8n DAG: …</span>
+          <span class="kw-ent-chip" data-ent-chip="crawl4ai">Crawl4AI SPA: …</span>
+          <span class="kw-ent-chip" data-ent-chip="gliner">GLiNER Transformer: …</span>
+          <span class="kw-ent-chip" data-ent-chip="reacher">Reacher FCrDNS: …</span>
+          <span class="kw-ent-chip" data-ent-chip="dlq">DLQ: 0</span>
         </div>
 
         <div class="kw-stream-strip" id="kwStreamStrip">

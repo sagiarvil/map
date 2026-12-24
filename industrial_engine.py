@@ -527,7 +527,7 @@ def get_engine_status(force_selftest: bool = False) -> Dict[str, Any]:
                     try:
                         c_ext.close()
                     except Exception:
-                        pass
+                        logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
             return res_map
 
         v8_telemetry: Dict[str, Any] = {}
@@ -900,7 +900,7 @@ def inspect_domain_infrastructure(domain_or_email: str, timeout: float = 2.5) ->
                     spf_record = joined
                     break
         except Exception:
-            pass
+            logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
 
     dmarc_policy = "none"
     dmarc_record = ""
@@ -915,7 +915,7 @@ def inspect_domain_infrastructure(domain_or_email: str, timeout: float = 2.5) ->
                         dmarc_policy = m.group(1).lower()
                     break
         except Exception:
-            pass
+            logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
 
     mx_blob = " ".join(mx_hosts) + " " + spf_record.lower()
     if dns_status == "nxdomain":
@@ -1179,7 +1179,7 @@ def deduplicate_records_splink_with_meta(records: List[Dict[str, Any]]) -> Dict[
             try:
                 con.close()
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
 
     canonical_ids: dict[str, int] = {}
     cluster_counts: Counter[int] = Counter()
@@ -2098,7 +2098,7 @@ async def tiered_crawl_intelligence(
                         "phones": [],
                     }
         except Exception:
-            pass
+            logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
 
         resp = await session.get(norm_url, allow_redirects=True)
         final_url = str(resp.url or norm_url)

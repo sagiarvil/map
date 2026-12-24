@@ -9,6 +9,8 @@ No automated access to Google Maps. Uses:
 """
 from __future__ import annotations
 
+import logging
+
 import concurrent.futures
 import heapq
 import json
@@ -961,7 +963,7 @@ def feature(f: Any, region: str, source: str) -> tuple[Any, ...] | None:
             site = normalize(u)
             break
         except (ScanError, AttributeError, TypeError):
-            pass
+            logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
     cf = p.get('confidence')
     cf = cf if isinstance(cf, (int, float)) and not isinstance(cf, bool) and 0 <= cf <= 1 else None
     if cf == 0:
@@ -1360,7 +1362,7 @@ def _fetch_photon_osm_fallback(
             if r.status_code == 200:
                 return list(r.json().get('features') or [])
         except Exception:
-            pass
+            logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
         return []
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(6, max(1, len(params_list)))) as pool:
@@ -1454,7 +1456,7 @@ def _fetch_osm_overpass(
             except Exception:
                 continue
     except Exception:
-        pass
+        logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
 
@@ -1487,7 +1489,7 @@ def _ingest_osm_elements(
             try:
                 by_domain[domain_key(er['website'])] = er
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
         fname = fold(er['name'])
         if fname:
             by_grid[(fname, round(er['lat'] * 1500), round(er['lon'] * 1500))] = er
@@ -2060,7 +2062,7 @@ def portfolio_listing(
                     if socs:
                         place_socials_map[pid] = socs
             except sqlite3.OperationalError:
-                pass
+                logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
 
             total = websites = with_email = with_phone = with_both = with_whatsapp = with_efatura = with_tech = 0
             top_heap: list[tuple[Any, ...]] = []
@@ -2500,7 +2502,7 @@ def download(
                 if els:
                     osm_stats = _ingest_osm_elements(store, els, region, sector)
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
 
     deduped = deduplicate_region(store, region)
     base['unique'] = max(0, base['unique'] + osm_stats['osm_added'] - deduped)

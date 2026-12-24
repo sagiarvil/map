@@ -12,6 +12,8 @@ and zero Google Maps automated scraping) while adding:
 """
 from __future__ import annotations
 
+import logging
+
 import asyncio
 import datetime
 import gzip
@@ -207,7 +209,7 @@ def normalize(raw: str) -> str:
     try:
         ipaddress.ip_address(h)
     except ValueError:
-        pass
+        logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
     else:
         raise ScanError('IP adresiyle doğrudan tarama kapalı')
     if any(h == b or h.endswith('.' + b) for b in BLOCK) or re.search(r'(^|\.)google\.[a-z.]{2,12}$', h):
@@ -336,7 +338,7 @@ class Robots:
                     try:
                         delay = max(delay, float(val))
                     except ValueError:
-                        pass
+                        logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
                 elif val:
                     rules.append((tag == 'allow', val))
         if agents:
@@ -715,7 +717,7 @@ def phone_normalize(raw: Any, default_country: str = 'TR') -> str:
             if _phonenumbers.is_valid_number(parsed):
                 return _phonenumbers.format_number(parsed, _PNFormat.E164)
         except Exception:
-            pass
+            logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
     if raw.startswith('+') and 7 <= len(digits) <= 15:
         return '+' + digits
     return ''
@@ -874,7 +876,7 @@ class _StdlibPage(HTMLParser):
                 try:
                     _walk_jsonld(json.loads(raw_json), self.mail, self.tel, self.addr_info)
                 except (ValueError, TypeError, RecursionError):
-                    pass
+                    logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
             self._json_buf = []
             return
         if tag in ('script', 'style', 'template', 'noscript') and self.skip:
@@ -931,7 +933,7 @@ class Page:
                     try:
                         _walk_jsonld(json.loads(raw_json), self.mail, self.tel, self.addr_info)
                     except (ValueError, TypeError, RecursionError):
-                        pass
+                        logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
             else:
                 # Next.js App Router RSC payload ONLY if explicit self.__next_f.push marker exists
                 body_js = sc.text(deep=True)
@@ -1247,7 +1249,7 @@ async def async_crawl(
                 if domain_key(cand_u) == scope and cand_u not in visited:
                     todo.append(cand_u)
             except ScanError:
-                pass
+                logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
 
     # Smart fast-path: if homepage already yielded same-domain email + phone, inspect at most 2 top contact pages.
     has_strong = any(c['same_domain'] for c in found.values()) and bool(phones)
@@ -1345,7 +1347,7 @@ def is_whatsapp_phone(raw: Any) -> bool:
             if _phonenumbers.is_valid_number(parsed):
                 return _pn_type(parsed) == _PNType.MOBILE
         except Exception:
-            pass
+            logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
     return False
 
 
@@ -1430,7 +1432,7 @@ def _inspect_live_tls_cert(host: str) -> list[dict[str, str]]:
                         dt = datetime.datetime.strptime(nb_raw, '%b %d %H:%M:%S %Y %Z')
                         iso_date = dt.strftime('%Y-%m-%dT%H:%M:%SZ')
                     except ValueError:
-                        pass
+                        logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
                 sans = [str(val).lower().lstrip('*.') for kind, val in cert.get('subjectAltName', ()) if kind == 'DNS']
                 if not sans:
                     sans = [host.lower()]
@@ -1444,7 +1446,7 @@ def _inspect_live_tls_cert(host: str) -> list[dict[str, str]]:
                             'not_before': iso_date,
                         })
     except Exception:
-        pass
+        logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
     return out
 
 
@@ -1577,7 +1579,7 @@ async def fetch_ct_logs_with_meta(query: str, limit: int = 100) -> dict[str, Any
                                 if len(tls_targets) >= min(limit + 6, 24):
                                     break
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
 
         if tls_targets:
             before_n = len(results)

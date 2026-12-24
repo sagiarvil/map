@@ -234,11 +234,11 @@ async function inspectDnsInfrastructure(domain) {
       const joined = parts.join('');
       if (joined.toLowerCase().includes('v=spf1')) spf = joined;
     }
-  } catch {}
+  } catch (err) { console.debug(err); }
   try {
     const dmarcs = await dns.resolveTxt('_dmarc.' + clean);
     hasDmarc = dmarcs.some(parts => parts.join('').toLowerCase().includes('v=dmarc1'));
-  } catch {}
+  } catch (err) { console.debug(err); }
 
   let provider = mxHosts.length ? 'Özel Kurumsal Posta Sunucusu' : 'MX Kaydı Bulunamadı';
   if (dnsStatus === 'nxdomain') provider = 'Alan Adı Mevcut Değil (NXDOMAIN)';
@@ -375,7 +375,7 @@ async function handleCloudApiRequest(req, res, opts = {}) {
             });
           }
         }
-      } catch {}
+      } catch (err) { console.debug(err); }
 
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 9000);

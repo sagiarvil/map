@@ -1,6 +1,8 @@
 """Lead Intelligence Pro V3 — Local Industrial B2B Geospatial & Async Research Server."""
 from __future__ import annotations
 
+import logging
+
 import argparse
 import asyncio
 import base64
@@ -36,6 +38,10 @@ try:
 except ImportError:  # pragma: no cover
     industrial_engine = None  # type: ignore[assignment]
 import keyword_harvester
+try:
+    import tier0_enterprise as _tier0_ent
+except ImportError:  # pragma: no cover
+    _tier0_ent = None  # type: ignore[assignment]
 try:
     import orjson as _orjson
 except ImportError:  # pragma: no cover
@@ -132,7 +138,7 @@ class Store:
             try:
                 c.close()
             except sqlite3.Error:
-                pass
+                logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
 
     def close(self) -> None:
         self._local = threading.local()
@@ -170,7 +176,7 @@ class Store:
                 try:
                     c.close()
                 except sqlite3.Error:
-                    pass
+                    logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
 
     def add(self, rows: list[dict[str, Any]]) -> dict[str, Any]:
         accepted = duplicates = 0
@@ -478,7 +484,7 @@ class Workers:
             import uvloop  # type: ignore[import-not-found]
             asyncio.set_event_loop_policy(uvloop.EventLoopPolicy())
         except ImportError:
-            pass
+            logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
         asyncio.run(self._async_supervisor())
 
     async def _async_supervisor(self) -> None:
@@ -845,6 +851,59 @@ class Handler(BaseHTTPRequestHandler):
                     with dest.open('rb') as f:
                         shutil.copyfileobj(f, self.wfile)
                 return
+            if p.path == '/api/keyword/enterprise_status':
+                if _tier0_ent is None:
+                    self.out({'available': False, 'enterprise': {}, 'flywheel': {}, 'dlq': {'total': 0, 'recent': []}})
+                else:
+                    self.out({
+                        'available': True,
+                        'enterprise': _tier0_ent.get_enterprise_capabilities(),
+                        'flywheel': _tier0_ent.get_flywheel_stats(),
+                        'dlq': _tier0_ent.get_dlq_summary(limit=10),
+                    })
+                return
+            if p.path == '/api/keyword/stream':
+                if _tier0_ent is None:
+                    self.out({'error': 'Enterprise SSE akış modülü yüklü değil'}, 503)
+                    return
+                job_id = q.get('job_id', [''])[0].strip()
+                if not job_id:
+                    raise ValueError('job_id gerekli')
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/event-stream; charset=utf-8')
+                self.send_header('Cache-Control', 'no-cache, no-transform')
+                self.send_header('Connection', 'close')
+                self.send_header('X-Accel-Buffering', 'no')
+                self.send_header('X-Content-Type-Options', 'nosniff')
+                for k, v in self._cors_headers().items():
+                    self.send_header(k, v)
+                self.end_headers()
+                offset = 0
+                t_start = time.monotonic()
+                last_ping = time.monotonic()
+                while time.monotonic() - t_start < 120.0:
+                    evts, done = _tier0_ent.read_job_events_since(job_id, offset=offset)
+                    for ev in evts:
+                        offset += 1
+                        payload = json.dumps(ev.get('data') or {}, ensure_ascii=False)
+                        frame = f"id: {ev.get('id', offset)}\nevent: {ev.get('event', 'message')}\ndata: {payload}\n\n".encode('utf-8')
+                        try:
+                            self.wfile.write(frame)
+                            self.wfile.flush()
+                        except OSError:
+                            return
+                        last_ping = time.monotonic()
+                    if done:
+                        break
+                    if time.monotonic() - last_ping >= 8.0:
+                        try:
+                            self.wfile.write(b': keepalive\n\n')
+                            self.wfile.flush()
+                        except OSError:
+                            return
+                        last_ping = time.monotonic()
+                    time.sleep(0.25)
+                return
             if p.path == '/api/keyword/latest':
                 kw_db = getattr(s, 'path', DATA / 'leads.sqlite3')
                 rid_raw = q.get('run_id', [''])[0].strip()
@@ -965,6 +1024,18 @@ class Handler(BaseHTTPRequestHandler):
                         use_github=use_gh,
                         use_ct=use_ct,
                     )
+                    if bool(d.get('start_stream', False)):
+                        res['job_id'] = keyword_harvester.start_persistent_stream_job(
+                            keyword=kw,
+                            phase1_payload=res,
+                            scope=scope_v,
+                            country=country_v,
+                            city=city_v,
+                            db_path=kw_db,
+                            use_web=use_web,
+                            use_permutation_smtp=bool(d.get('use_permutation_smtp', True)),
+                            verify_mx=bool(d.get('verify_mx', True)),
+                        )
                 else:
                     res = keyword_harvester.harvest_contacts_by_keyword(
                         keyword=kw,
@@ -981,6 +1052,11 @@ class Handler(BaseHTTPRequestHandler):
                         verify_mx=bool(d.get('verify_mx', True)),
                     )
                 self.out(res)
+                return
+            if p == '/api/keyword/stop':
+                if _tier0_ent is not None and d.get('job_id'):
+                    _tier0_ent.cancel_stream_job(str(d['job_id']).strip())
+                self.out({'stopped': True, 'job_id': str(d.get('job_id', ''))})
                 return
             if p == '/api/keyword/discover_more':
                 kw = str(d.get('keyword', '')).strip()
@@ -1058,6 +1134,7 @@ class Handler(BaseHTTPRequestHandler):
                     country=str(d.get('country', 'Türkiye')),
                     use_permutation_smtp=bool(d.get('use_permutation_smtp', True)),
                     verify_mx=bool(d.get('verify_mx', True)),
+                    db_path=getattr(s, 'path', DATA / 'leads.sqlite3'),
                 )
                 self.out(res)
                 return
@@ -1377,7 +1454,7 @@ def _start_aftership_sidecar_if_available() -> subprocess.Popen[Any] | None:
         with _sock.create_connection(('127.0.0.1', 8089), timeout=0.35):
             return None
     except OSError:
-        pass
+        logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
     try:
         return subprocess.Popen(
             [str(bin_path)],
@@ -1457,6 +1534,8 @@ def main() -> None:
         workers = Workers(store, fetch, args.workers)
         workers.start()
         _start_v8_prewarm_thread(DATA / 'leads.sqlite3')
+        if _tier0_ent is not None and os.environ.get('LEAD_PREWARM_GLINER', '1') == '1':
+            threading.Thread(target=_tier0_ent.ensure_gliner_loaded, name='gliner-prewarm', daemon=True).start()
         print(
             f'LEAD INTELLIGENCE PRO V3 (Industrial Async Engine — {args.workers} Korutin): '
             f'http://127.0.0.1:{args.port}\nVeri: {DATA}\nDurdurmak için Ctrl+C',
@@ -1467,7 +1546,7 @@ def main() -> None:
         try:
             server.serve_forever()
         except KeyboardInterrupt:
-            pass
+            logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
         finally:
             server.server_close()
             workers.close()
