@@ -108,6 +108,11 @@ try:
 except ImportError:  # pragma: no cover
     _ent = None  # type: ignore[assignment]
 
+try:
+    import marketplace_engine as _mkt
+except ImportError:  # pragma: no cover
+    _mkt = None  # type: ignore[assignment]
+
 HAS_GLINER = importlib.util.find_spec("gliner") is not None
 
 ROOT = pathlib.Path(__file__).resolve().parent
@@ -132,6 +137,13 @@ _BAD_EMAIL_DOMAINS = frozenset({
     "yilmaz.com", "soyad.com", "isim.com", "ornek.com", "ornek.com.tr", "ornekfirma.com",
     "alanadi.com", "domain.com.tr", "siteadi.com", "websiteniz.com",
     "destek.yandex.com.tr", "support.yandex.ru", "yandex-team.ru", "support.google.com",
+    "trendyol.com", "hepsiburada.com", "n11.com", "sahibinden.com", "pazarama.com",
+    "pttavm.com", "ciceksepeti.com", "idefix.com", "koctas.com.tr", "teknosa.com",
+    "amazon.com", "amazon.de", "amazon.co.uk", "amazon.com.tr", "amazon.fr", "amazon.it", "amazon.es",
+    "alibaba.com", "alibaba-inc.com", "aliexpress.com", "made-in-china.com", "indiamart.com",
+    "ebay.com", "ebay.de", "ebay.co.uk", "etsy.com", "mercadolibre.com", "mercadolibre.com.mx",
+    "mercadolivre.com.br", "allegro.pl", "otto.de", "walmart.com", "rakuten.co.jp", "rakuten.com",
+    "europages.com", "kompass.com", "globalsources.com",
 })
 
 _BAD_EMAIL_TLDS = frozenset({
@@ -2479,8 +2491,11 @@ def _score_and_enrich_lead(
         score += 5
     if corp_ids.get("vkn") or corp_ids.get("mersis") or corp_ids.get("kep") or corp_ids.get("eu_vat") or corp_ids.get("lei"):
         score += 5
+    if lead.get("storefront_url"):
+        score += 8
 
     lead.pop("text_blob", None)
+    lead.pop("_include_bare_store", None)
     lead["emails"] = emails
     lead["email_details"] = email_details
     lead["phones"] = phones
@@ -2533,24 +2548,36 @@ def _merge_leads(leads: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         phones = ld.get("phones") or []
         phone_e164s = _extract_lead_phone_e164s(phones)
         dms = ld.get("decision_makers") or []
-        if not emails and not phones and not dms:
+        cids = ld.get("corporate_ids") or {}
+        has_mkt_intel = bool(ld.get("storefront_url") and (cids.get("vkn") or cids.get("mersis") or cids.get("eu_vat") or ld.get("_include_bare_store")))
+        if not emails and not phones and not dms and not has_mkt_intel:
             continue
 
+        is_real_dom = bool(dom) and not dom.startswith(("github.com", "linkedin.com")) and not (_mkt is not None and _mkt.is_marketplace_domain(dom))
         cand_aliases: List[str] = []
-        if dom and not dom.startswith(("github.com", "linkedin.com")):
+        if is_real_dom:
             cand_aliases.append(f"dom:{dom}")
         for ph in phone_e164s:
             cand_aliases.append(f"ph:{ph}")
         for em in emails:
             cand_aliases.append(f"em:{em}")
+        if ld.get("storefront_url"):
+            cand_aliases.append(f"mkt:{fold_text(ld.get('marketplace_platform', ''))}:{fold_text(ld.get('company_name', ''))[:64]}")
 
         canon_key = next((alias_to_key[a] for a in cand_aliases if a in alias_to_key), "")
         if not canon_key:
             canon_key = (
-                f"dom:{dom}" if (dom and not dom.startswith(("github.com", "linkedin.com")))
+                f"dom:{dom}" if is_real_dom
                 else (
                     f"em:{emails[0]}" if emails
-                    else (f"ph:{phone_e164s[0]}" if phone_e164s else f"dm:{fold_text(ld.get('company_name', ''))}:{dms[0]['name']}")
+                    else (
+                        f"ph:{phone_e164s[0]}" if phone_e164s
+                        else (
+                            f"mkt:{fold_text(ld.get('marketplace_platform', ''))}:{fold_text(ld.get('company_name', ''))[:64]}"
+                            if ld.get("storefront_url")
+                            else f"dm:{fold_text(ld.get('company_name', ''))}:{dms[0]['name']}"
+                        )
+                    )
                 )
             )
 
@@ -2576,10 +2603,16 @@ def _merge_leads(leads: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 if iv and not ex_ids.get(ik):
                     ex_ids[ik] = iv
             ex["corporate_ids"] = ex_ids
-            if not ex.get("domain") and dom:
+            if not ex.get("domain") and dom and is_real_dom:
                 ex["domain"] = dom
             if not ex.get("website") and ld.get("website"):
                 ex["website"] = ld["website"]
+            if not ex.get("storefront_url") and ld.get("storefront_url"):
+                ex["storefront_url"] = ld["storefront_url"]
+            if not ex.get("marketplace_platform") and ld.get("marketplace_platform"):
+                ex["marketplace_platform"] = ld["marketplace_platform"]
+            if not ex.get("marketplace_region") and ld.get("marketplace_region"):
+                ex["marketplace_region"] = ld["marketplace_region"]
             if not ex.get("address") and ld.get("address"):
                 ex["address"] = ld["address"]
             if not ex.get("city") and ld.get("city"):
@@ -2834,6 +2867,240 @@ def _map_pois_to_leads(
     return leads_out, queue_out
 
 
+def list_marketplace_platforms() -> List[Dict[str, str]]:
+    """Return declarative metadata for all supported Turkish and Global marketplaces."""
+    if _mkt is None:
+        return []
+    return [
+        {"key": str(p["key"]), "name": str(p["name"]), "region": str(p["region"]), "country": str(p["country"])}
+        for p in _mkt.MARKETPLACE_PLATFORMS
+    ]
+
+
+def _query_marketplaces_sync(
+    query: str,
+    scope_info: Dict[str, Any],
+    searxng_url: str = "",
+    regions: Sequence[str] = ("tr", "global"),
+    platform_keys: Optional[Sequence[str]] = None,
+    include_live_storefront: bool = True,
+    limit: int = 32,
+    timeout: float = 9.0,
+) -> Dict[str, Any]:
+    """Execute unified Turkish & Global Marketplace intelligence across asyncio contexts."""
+    if _mkt is None or not query:
+        return {"merchants": [], "platforms_used": [], "direct_stores_parsed": 0}
+
+    async def _run() -> Dict[str, Any]:
+        return await _mkt.fetch_marketplace_merchants_intelligence(
+            query=query,
+            scope=scope_info.get("scope", "hybrid"),
+            country=scope_info.get("country", "Türkiye"),
+            city=scope_info.get("city", ""),
+            regions=regions,
+            platform_keys=platform_keys,
+            searxng_url=searxng_url,
+            include_live_storefront=include_live_storefront,
+            limit=limit,
+            timeout=timeout,
+        )
+
+    try:
+        return asyncio.run(_run())
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        try:
+            return loop.run_until_complete(_run())
+        finally:
+            loop.close()
+
+
+_BRAND_STOP_WORDS = frozenset({
+    "ltd", "sti", "ltd.", "sti.", "a.s", "a.s.", "llc", "inc", "corp", "gmbh", "co",
+    "limited", "sirketi", "anonim", "sanayi", "ticaret", "pazarlama", "ithalat",
+    "ihracat", "magaza", "magazasi", "online", "store", "shop", "official",
+    "turkiye", "turkey", "dis", "ic", "ve", "ile", "urunleri", "urun",
+})
+
+
+def _resolve_brand_website_for_merchant(
+    seller_name: str,
+    effective_db: Optional[pathlib.Path],
+    searxng_url: str,
+    scope_info: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Resolve a marketplace seller legal/brand name to its official corporate domain + local contacts."""
+    out: Dict[str, Any] = {"website": "", "domain": "", "emails": [], "phones": []}
+    clean_toks = [
+        t for t in re.findall(r"[a-z0-9]{3,}", fold_text(seller_name))
+        if t not in _BRAND_STOP_WORDS
+    ]
+    if not clean_toks or (len(clean_toks) == 1 and len(clean_toks[0]) < 5):
+        return out
+
+    # 1. Fast L1 SQLite exact brand match (zero network latency)
+    if effective_db is not None and effective_db.is_file():
+        try:
+            con = sqlite3.connect(str(effective_db), timeout=2.0)
+            con.row_factory = sqlite3.Row
+            try:
+                has_fts = bool(con.execute("SELECT 1 FROM sqlite_master WHERE name='places_fts'").fetchone())
+                if has_fts and len(clean_toks) >= 1:
+                    fts_expr = " AND ".join(f'"{t}"*' for t in clean_toks[:3])
+                    rows = con.execute(
+                        """
+                        SELECT p.name, p.website, m.emails, m.phones
+                        FROM places_fts f
+                        JOIN places p ON p.rowid = f.rowid
+                        JOIN place_meta m ON m.place_id = p.id
+                        WHERE places_fts MATCH ? AND p.website != ''
+                        LIMIT 6
+                        """,
+                        (fts_expr,),
+                    ).fetchall()
+                    for rw in rows:
+                        ws = str(rw["website"] or "").strip()
+                        dom = (urlsplit(ws).hostname or "").lower().lstrip("www.")
+                        if not dom or dom in _SKIP_CRAWL_DOMAINS or (_mkt is not None and _mkt.is_marketplace_domain(dom)):
+                            continue
+                        nm_f = fold_text(rw["name"] or "")
+                        if sum(1 for t in clean_toks[:3] if t in nm_f) >= min(2, len(clean_toks)):
+                            out["website"] = ws
+                            out["domain"] = dom
+                            try:
+                                out["emails"] = [ce for e in json.loads(rw["emails"] or "[]") if (ce := clean_email(e))]
+                            except Exception:
+                                out["emails"] = []
+                            try:
+                                out["phones"] = list(json.loads(rw["phones"] or "[]"))
+                            except Exception:
+                                out["phones"] = []
+                            return out
+            finally:
+                con.close()
+        except Exception:
+            logging.getLogger(__name__).debug("merchant local resolution skip", exc_info=True)
+
+    # 2. Live SearXNG brand-to-official-website lookup (explicitly excluding marketplace hosts)
+    if searxng_url:
+        brand_q = " ".join(clean_toks[:3])
+        is_tr = scope_info.get("is_tr", True)
+        hint = "iletişim OR resmi" if is_tr else "contact OR official website"
+        q_str = (
+            f'"{brand_q}" {hint} '
+            "-site:trendyol.com -site:hepsiburada.com -site:n11.com -site:sahibinden.com "
+            "-site:amazon.com -site:amazon.de -site:alibaba.com -site:made-in-china.com "
+            "-site:ebay.com -site:etsy.com"
+        )
+        for item in _query_searxng_json(q_str, searxng_url, max_results=5, language="tr-TR" if is_tr else "all"):
+            href = str(item.get("href") or "").strip()
+            dom = (urlsplit(href).hostname or "").lower().lstrip("www.")
+            if not dom or dom in _SKIP_CRAWL_DOMAINS or (_mkt is not None and _mkt.is_marketplace_domain(dom)):
+                continue
+            blob_f = fold_text(f"{dom} {item.get('title', '')}")
+            if any(t in blob_f for t in clean_toks[:2]):
+                out["website"] = f"{urlsplit(href).scheme or 'https'}://{dom}"
+                out["domain"] = dom
+                return out
+    return out
+
+
+def _marketplace_merchants_to_leads(
+    merchants: Sequence[Dict[str, Any]],
+    keyword: str,
+    scope_info: Dict[str, Any],
+    effective_db: Optional[pathlib.Path] = None,
+    searxng_url: str = "",
+    resolve_domains: bool = True,
+    include_bare_stores: bool = False,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Convert raw marketplace seller objects into leads & Phase-2 website crawl targets."""
+    leads_out: List[Dict[str, Any]] = []
+    queue_out: List[Dict[str, Any]] = []
+    seen_q: Set[str] = set()
+    def_iso = scope_info["iso"] if scope_info["iso"] != "WORLD" else "TR"
+
+    resolved_map: Dict[int, Dict[str, Any]] = {}
+    if resolve_domains and merchants:
+        to_resolve = [
+            (i, m) for i, m in enumerate(merchants[:14])
+            if not m.get("external_website") and (m.get("legal_company_name") or m.get("seller_name"))
+        ][:8]
+        if to_resolve:
+            r_pool = concurrent.futures.ThreadPoolExecutor(max_workers=min(6, len(to_resolve)))
+            try:
+                futs = {
+                    r_pool.submit(
+                        _resolve_brand_website_for_merchant,
+                        str(m.get("legal_company_name") or m.get("seller_name") or ""),
+                        effective_db,
+                        searxng_url if i < 5 else "",
+                        scope_info,
+                    ): i
+                    for i, m in to_resolve
+                }
+                for fut in concurrent.futures.as_completed(futs, timeout=3.4):
+                    idx = futs[fut]
+                    try:
+                        resolved_map[idx] = fut.result()
+                    except Exception:
+                        continue
+            except concurrent.futures.TimeoutError:
+                logging.getLogger(__name__).debug("marketplace domain resolution timeout", exc_info=True)
+            finally:
+                r_pool.shutdown(wait=False, cancel_futures=True)
+
+    for idx, m in enumerate(merchants):
+        seller_nm = str(m.get("legal_company_name") or m.get("seller_name") or "").strip()
+        if not seller_nm:
+            continue
+        pname = str(m.get("platform_name") or "Pazaryeri")
+        store_u = str(m.get("storefront_url") or "").strip()
+        res_info = resolved_map.get(idx) or {}
+        ext_ws = str(m.get("external_website") or res_info.get("website") or "").strip()
+        ext_dom = (urlsplit(ext_ws).hostname or "").lower().lstrip("www.") if ext_ws else ""
+
+        country_val = str(m.get("country") or scope_info.get("country") or "Türkiye")
+        iso_hint = "TR" if "türkiye" in country_val.lower() else def_iso
+        raw_phs = [*(m.get("phones") or []), *(res_info.get("phones") or [])]
+        phones_norm = [np_obj for p in raw_phs if p and (np_obj := normalize_phone(p, default_country=iso_hint))]
+        emails_clean = list(dict.fromkeys(
+            ce for e in [*(m.get("emails") or []), *(res_info.get("emails") or [])]
+            if e and (ce := clean_email(e))
+        ))
+
+        cids = dict(m.get("corporate_ids") or {"vkn": "", "mersis": "", "kep": "", "eu_vat": ""})
+        lead_obj: Dict[str, Any] = {
+            "company_name": seller_nm[:150],
+            "website": ext_ws or store_u,
+            "domain": ext_dom,
+            "storefront_url": store_u,
+            "marketplace_platform": pname,
+            "marketplace_region": str(m.get("marketplace_region") or "tr"),
+            "country": country_val,
+            "city": str(m.get("city") or scope_info.get("city") or ""),
+            "district": "",
+            "address": str(m.get("address") or "")[:200],
+            "category": f"{pname} Satıcısı · {keyword}"[:80],
+            "emails": emails_clean,
+            "phones": phones_norm,
+            "decision_makers": [],
+            "corporate_ids": cids,
+            "source_channel": f"Pazaryeri ({pname})",
+            "waterfall_stages": [f"L2:Pazaryeri-{pname}"],
+            "snippet": str(m.get("address") or store_u)[:200],
+            "matched_keyword": keyword,
+            "_include_bare_store": include_bare_stores,
+        }
+        if ext_ws and ext_dom and ext_dom not in _SKIP_CRAWL_DOMAINS:
+            lead_obj["waterfall_stages"].append("L2:Marka-Resmi-Web")
+            if ext_dom not in seen_q:
+                seen_q.add(ext_dom)
+                queue_out.append({"url": ext_ws, "source": f"Pazaryeri ({pname}) -> Resmi Web", "snippet": seller_nm})
+        leads_out.append(lead_obj)
+    return leads_out, queue_out
+
+
 def _query_smart_maps_sync(
     query: str,
     is_tr: bool,
@@ -2937,8 +3204,11 @@ def harvest_phase1_instant(
     use_ct: bool = False,
     use_registries: bool = True,
     use_maps: bool = True,
+    use_marketplaces: bool = True,
+    marketplace_regions: Sequence[str] = ("tr", "global"),
+    marketplace_platforms: Optional[Sequence[str]] = None,
 ) -> Dict[str, Any]:
-    """Phase 1 (<1.5-8s): 1.73M FTS5 + Flywheel + Smart Multi-Map (Yandex/Bing/OSM) + Meta-OSINT + Brand Micro-Crawl."""
+    """Phase 1 (<1.5-8s): 1.73M FTS5 + Flywheel + Smart Multi-Map + TR/Global Marketplaces + Meta-OSINT."""
     t0 = time.perf_counter()
     kw_clean = str(keyword or "").strip()[:160]
     if len(kw_clean) < 2:
@@ -2956,13 +3226,14 @@ def harvest_phase1_instant(
     ct_urls: List[str] = []
     legal_data: Dict[str, Any] = {"gleif": [], "wikidata": []}
     maps_data: Dict[str, Any] = {"merged_pois": [], "engines_used": []}
+    mkt_data: Dict[str, Any] = {"merchants": [], "platforms_used": [], "direct_stores_parsed": 0}
     sources_used: List[str] = []
 
     use_browser_maps = bool(use_maps and (not profile.get("matched_profiles") or bool(scope_info.get("city"))))
     map_query = f"{kw_clean} {scope_info.get('city') or ''}".strip()
     phase1_pool_timeout = 11.2 if use_browser_maps else 4.2
 
-    pool = concurrent.futures.ThreadPoolExecutor(max_workers=6)
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=7)
     try:
         futs: Dict[concurrent.futures.Future[Any], str] = {}
         if use_local_db and effective_db.is_file():
@@ -2977,6 +3248,18 @@ def harvest_phase1_instant(
             futs[pool.submit(_query_legal_registries_sync, kw_clean, scope_info)] = "legal"
         if use_maps:
             futs[pool.submit(_query_smart_maps_sync, map_query, scope_info["is_tr"], searx_url, use_browser_maps, 20, 10.5 if use_browser_maps else 3.2)] = "maps"
+        if use_marketplaces and _mkt is not None:
+            futs[pool.submit(
+                _query_marketplaces_sync,
+                kw_clean,
+                scope_info,
+                searx_url,
+                marketplace_regions,
+                marketplace_platforms,
+                bool(use_browser_maps),
+                24,
+                9.0 if use_browser_maps else 3.2,
+            )] = "marketplaces"
 
         for fut in concurrent.futures.as_completed(futs, timeout=phase1_pool_timeout):
             name = futs[fut]
@@ -3004,6 +3287,10 @@ def harvest_phase1_instant(
                     maps_data = res
                     for eng_badge in (res.get("engines_used") or []):
                         sources_used.append(eng_badge)
+                elif name == "marketplaces" and isinstance(res, dict):
+                    mkt_data = res
+                    for m_badge in (res.get("platforms_used") or []):
+                        sources_used.append(m_badge)
             except Exception:
                 continue
     except concurrent.futures.TimeoutError:
@@ -3105,6 +3392,24 @@ def harvest_phase1_instant(
             seen_q_hosts.add(m_dom)
             crawl_queue.append(mq)
 
+    # Attach Turkish + Global Marketplace Sellers & resolve their official websites into crawl_queue
+    if mkt_data.get("merchants"):
+        mkt_leads, mkt_q_items = _marketplace_merchants_to_leads(
+            mkt_data["merchants"],
+            kw_clean,
+            scope_info,
+            effective_db=effective_db,
+            searxng_url=searx_url,
+            resolve_domains=bool(use_web),
+            include_bare_stores=False,
+        )
+        snippet_leads.extend(mkt_leads)
+        for mkq in mkt_q_items:
+            mk_dom = (urlsplit(mkq["url"]).hostname or "").lower().lstrip("www.")
+            if mk_dom and mk_dom not in seen_q_hosts:
+                seen_q_hosts.add(mk_dom)
+                crawl_queue.insert(0, mkq)
+
     # Queue local B2B websites that don't yet have target department email for Phase 2 deep crawling!
     prefixes = profile.get("email_prefixes") or []
     for ld in local_leads[:60]:
@@ -3183,7 +3488,11 @@ def harvest_phase1_instant(
             merged = _merge_leads([*merged, *extra_exec])
 
     scored = [_score_and_enrich_lead(ld, profile, verify_mx=False) for ld in merged]
-    scored = [r for r in scored if r["emails"] or r["phone_numbers"] or r["decision_makers"]]
+    scored = [
+        r for r in scored
+        if r["emails"] or r["phone_numbers"] or r["decision_makers"]
+        or (r.get("storefront_url") and ((r.get("corporate_ids") or {}).get("vkn") or (r.get("corporate_ids") or {}).get("mersis") or (r.get("corporate_ids") or {}).get("eu_vat")))
+    ]
     city_sort_f = fold_text(scope_info.get("city") or "")
     scored.sort(
         key=lambda r: (
@@ -3366,6 +3675,9 @@ def start_persistent_stream_job(
     use_permutation_smtp: bool = True,
     verify_mx: bool = True,
     use_maps: bool = True,
+    use_marketplaces: bool = True,
+    marketplace_regions: Sequence[str] = ("tr", "global"),
+    marketplace_platforms: Optional[Sequence[str]] = None,
 ) -> str:
     """Launch durable Redis+n8n background streaming job emitting live SSE events + Smart Map expansion."""
     if _ent is None:
@@ -3437,6 +3749,55 @@ def start_persistent_stream_job(
                             "dlq": _ent.get_dlq_summary(limit=5),
                             "records": scored_maps,
                         })
+
+            if use_marketplaces and _mkt is not None and not _ent.is_job_cancelled(job_id):
+                _ent.emit_job_event(job_id, "progress", {"pct": 25, "message": "Türkiye & Global Pazaryerleri (Trendyol · HB · N11 · Amazon · Alibaba · Made-in-China) taranıyor…"})
+                mkt_res = _query_marketplaces_sync(
+                    keyword,
+                    scope_info,
+                    searxng_url=searx_u,
+                    regions=marketplace_regions,
+                    platform_keys=marketplace_platforms,
+                    include_live_storefront=True,
+                    limit=36,
+                    timeout=11.0,
+                )
+                if mkt_res.get("merchants"):
+                    m_lds, m_qs = _marketplace_merchants_to_leads(
+                        mkt_res["merchants"],
+                        keyword,
+                        scope_info,
+                        effective_db=effective_db,
+                        searxng_url=searx_u,
+                        resolve_domains=bool(use_web),
+                        include_bare_stores=True,
+                    )
+                    seen_u = {x["url"] for x in queue_items}
+                    for qi in m_qs:
+                        if qi["url"] not in seen_u:
+                            seen_u.add(qi["url"])
+                            queue_items.insert(0, qi)
+                    if m_lds:
+                        merged_mkts = _merge_leads(m_lds)
+                        scored_mkts = [_score_and_enrich_lead(ld, profile, verify_mx=verify_mx) for ld in merged_mkts]
+                        scored_mkts = [
+                            r for r in scored_mkts
+                            if r["emails"] or r["phone_numbers"] or (r.get("corporate_ids") or {}).get("vkn") or (r.get("corporate_ids") or {}).get("mersis") or (r.get("corporate_ids") or {}).get("eu_vat")
+                        ]
+                        if scored_mkts:
+                            fw_mk = _ent.persist_flywheel_records(scored_mkts, keyword, sqlite_path=effective_db)
+                            total_flywheel["sqlite_upserted"] += int(fw_mk.get("sqlite_upserted", 0))
+                            total_flywheel["postgres_upserted"] += int(fw_mk.get("postgres_upserted", 0))
+                            total_enriched += len(scored_mkts)
+                            _ent.emit_job_event(job_id, "batch", {
+                                "batch": 0,
+                                "total_batches": 3,
+                                "count": len(scored_mkts),
+                                "elapsed_ms": 0,
+                                "flywheel": total_flywheel,
+                                "dlq": _ent.get_dlq_summary(limit=5),
+                                "records": scored_mkts,
+                            })
 
             if len(queue_items) < 24 and use_web and not _ent.is_job_cancelled(job_id):
                 _ent.emit_job_event(job_id, "progress", {"pct": 28, "message": "Ek canlı web, PDF & CT-SSL hedefleri keşfediliyor…"})
@@ -3525,6 +3886,9 @@ def harvest_contacts_by_keyword(
     use_permutation_smtp: bool = True,
     verify_mx: bool = True,
     use_maps: bool = True,
+    use_marketplaces: bool = True,
+    marketplace_regions: Sequence[str] = ("tr", "global"),
+    marketplace_platforms: Optional[Sequence[str]] = None,
     **_: Any,
 ) -> Dict[str, Any]:
     """Unified synchronous wrapper combining Phase 1 + 1 fast Phase 2 batch (<10s)."""
@@ -3532,7 +3896,9 @@ def harvest_contacts_by_keyword(
     p1 = harvest_phase1_instant(
         keyword=keyword, scope=scope, country=country, city=city,
         db_path=db_path, target_limit=400,
-        use_local_db=use_local_db, use_web=use_web, use_github=use_github, use_ct=use_ct, use_maps=use_maps,
+        use_local_db=use_local_db, use_web=use_web, use_github=use_github, use_ct=use_ct,
+        use_maps=use_maps, use_marketplaces=use_marketplaces,
+        marketplace_regions=marketplace_regions, marketplace_platforms=marketplace_platforms,
     )
     queue = p1.get("crawl_queue") or []
     records = list(p1.get("records") or [])
@@ -3561,6 +3927,105 @@ def harvest_contacts_by_keyword(
     )
     res["run_id"] = p1.get("run_id", 0)
     return res
+
+
+def search_live_marketplaces_direct(
+    query: str,
+    scope: str = "hybrid",
+    country: str = "Türkiye",
+    city: str = "",
+    regions: Sequence[str] = ("tr", "global"),
+    platforms: Optional[Sequence[str]] = None,
+    include_live_storefront: bool = True,
+    crawl_sites: bool = True,
+    limit: int = 36,
+    db_path: Optional[pathlib.Path | str] = None,
+) -> Dict[str, Any]:
+    """Dedicated Turkish & Global Marketplace Merchant Discovery + Legal ID + Brand Website Intelligence."""
+    t0 = time.perf_counter()
+    q_clean = str(query or "").strip()[:160]
+    if len(q_clean) < 2:
+        raise ValueError("Pazaryeri araması için en az 2 karakterlik terim girin")
+
+    scope_info = resolve_country_scope(scope, country, city)
+    profile = expand_keyword_profile(q_clean)
+    effective_db = pathlib.Path(db_path) if db_path else (ROOT / "data" / "leads.sqlite3")
+    searx_url = _resolve_active_searxng_url()
+    def_iso = scope_info["iso"] if scope_info["iso"] != "WORLD" else "TR"
+
+    mkt_data = _query_marketplaces_sync(
+        q_clean,
+        scope_info,
+        searxng_url=searx_url,
+        regions=regions,
+        platform_keys=platforms,
+        include_live_storefront=include_live_storefront,
+        limit=limit,
+        timeout=11.5,
+    )
+    mkt_leads, mkt_q_items = _marketplace_merchants_to_leads(
+        mkt_data.get("merchants") or [],
+        q_clean,
+        scope_info,
+        effective_db=effective_db,
+        searxng_url=searx_url,
+        resolve_domains=True,
+        include_bare_stores=True,
+    )
+    sources_used = list(mkt_data.get("platforms_used") or [])
+    if mkt_data.get("direct_stores_parsed"):
+        sources_used.append(f"L3:Canlı-Mağaza ({mkt_data['direct_stores_parsed']})")
+
+    micro_leads: List[Dict[str, Any]] = []
+    if crawl_sites and mkt_q_items:
+        try:
+            micro_leads = asyncio.run(_phase1_micro_crawl_async(mkt_q_items[:6], profile, def_iso))
+        except RuntimeError:
+            loop = asyncio.new_event_loop()
+            try:
+                micro_leads = loop.run_until_complete(_phase1_micro_crawl_async(mkt_q_items[:6], profile, def_iso))
+            finally:
+                loop.close()
+        except Exception:
+            logging.getLogger(__name__).debug("marketplace brand micro-crawl skip", exc_info=True)
+        if micro_leads:
+            sources_used.append(f"L2:Resmi-Marka-Tarama ({len(micro_leads)})")
+
+    merged = _merge_leads([*micro_leads, *mkt_leads])
+    scored = [_score_and_enrich_lead(ld, profile, verify_mx=False) for ld in merged]
+    scored = [
+        r for r in scored
+        if r["emails"] or r["phone_numbers"] or r["decision_makers"] or r.get("storefront_url")
+    ]
+    scored.sort(
+        key=lambda r: (
+            -(len(r["emails"]) + len(r["phone_numbers"])),
+            -int(bool((r.get("corporate_ids") or {}).get("vkn") or (r.get("corporate_ids") or {}).get("eu_vat"))),
+            -r["relevance_score"],
+            r["company_name"],
+        )
+    )
+    scored = scored[:limit]
+
+    if _ent is not None and scored:
+        persistable = [r for r in scored if r["emails"] or r["phone_numbers"]]
+        if persistable:
+            try:
+                _ent.persist_flywheel_records(persistable, q_clean, sqlite_path=effective_db)
+            except Exception:
+                logging.getLogger(__name__).debug("marketplace flywheel skip", exc_info=True)
+
+    return _summarize_payload(
+        q_clean,
+        scope_info,
+        profile,
+        scored,
+        sources_used,
+        round((time.perf_counter() - t0) * 1000.0, 1),
+        crawl_queue=mkt_q_items,
+        reacher_url=_resolve_active_reacher_url(),
+        searxng_url=searx_url,
+    )
 
 
 def search_live_maps_direct(
@@ -3619,7 +4084,11 @@ def search_live_maps_direct(
 
     merged = _merge_leads([*micro_leads, *map_leads])
     scored = [_score_and_enrich_lead(ld, profile, verify_mx=False) for ld in merged]
-    scored = [r for r in scored if r["emails"] or r["phone_numbers"] or r["decision_makers"]]
+    scored = [
+        r for r in scored
+        if r["emails"] or r["phone_numbers"] or r["decision_makers"]
+        or (r.get("storefront_url") and ((r.get("corporate_ids") or {}).get("vkn") or (r.get("corporate_ids") or {}).get("mersis") or (r.get("corporate_ids") or {}).get("eu_vat")))
+    ]
     city_sort_f = fold_text(city_clean)
     scored.sort(
         key=lambda r: (
@@ -3735,7 +4204,7 @@ def export_harvest_xlsx(records: List[Dict[str, Any]], keyword: str, dest_path: 
         "Firma / Kurum", "Anahtar Kelime", "Skor", "Karar Verici Kişiler & Ünvan",
         "Ülke", "Şehir", "Telefonlar (E.164)", "WhatsApp Linkleri",
         "E-postalar", "Departman / SMTP Durumu", "MX Altyapısı",
-        "VKN / MERSİS / KEP", "Web Sitesi", "Şelale Katmanları",
+        "VKN / MERSİS / KEP", "Web Sitesi", "Şelale Katmanları", "Pazaryeri / Mağaza",
     ]
     for col, h in enumerate(headers):
         ws.write(0, col, h, hdr_fmt)
@@ -3749,17 +4218,19 @@ def export_harvest_xlsx(records: List[Dict[str, Any]], keyword: str, dest_path: 
         cid_str = " | ".join(f"{k.upper()}:{v}" for k, v in cids.items() if v and k != "kep")
         clean_ems = [ce for em in (r.get("emails") or []) if (ce := clean_email(em))]
         stages = " -> ".join(r.get("waterfall_stages") or [r.get("source_channel", "")])
+        mkt_label = " | ".join(x for x in (r.get("marketplace_platform"), r.get("storefront_url")) if x)
         vals = [
             csv_safe(r.get("company_name", "")), csv_safe(r.get("matched_keyword", keyword)),
             r.get("relevance_score", 0), csv_safe(dms), csv_safe(r.get("country", "")),
             csv_safe(r.get("city", "")), csv_safe("; ".join(r.get("phone_numbers") or [])),
             csv_safe("; ".join(r.get("whatsapp_urls") or [])), csv_safe("; ".join(clean_ems)),
-            csv_safe(roles), csv_safe(provs), csv_safe(cid_str), csv_safe(r.get("website", "")), csv_safe(stages),
+            csv_safe(roles), csv_safe(provs), csv_safe(cid_str), csv_safe(r.get("website", "")),
+            csv_safe(stages), csv_safe(mkt_label),
         ]
         for col, val in enumerate(vals):
             ws.write(idx, col, val, txt_fmt)
 
-    for col, w in enumerate([28, 16, 8, 34, 14, 14, 26, 26, 36, 24, 18, 24, 28, 28]):
+    for col, w in enumerate([28, 16, 8, 34, 14, 14, 26, 26, 36, 24, 18, 24, 28, 28, 30]):
         ws.set_column(col, col, w)
     ws.freeze_panes(1, 0)
     wb.close()
@@ -3769,17 +4240,19 @@ def export_harvest_xlsx(records: List[Dict[str, Any]], keyword: str, dest_path: 
 def export_harvest_csv_bytes(records: List[Dict[str, Any]], keyword: str) -> bytes:
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(["Firma / Kurum", "Anahtar Kelime", "Skor", "Karar Verici Kişiler", "Ülke", "Şehir", "Telefonlar", "WhatsApp", "E-postalar", "VKN / KEP", "Web Sitesi", "Şelale Katmanları"])
+    writer.writerow(["Firma / Kurum", "Anahtar Kelime", "Skor", "Karar Verici Kişiler", "Ülke", "Şehir", "Telefonlar", "WhatsApp", "E-postalar", "VKN / KEP", "Web Sitesi", "Şelale Katmanları", "Pazaryeri / Mağaza"])
     for r in records:
         dms = "; ".join(f"{d.get('name', '')} ({d.get('title', '')})" for d in (r.get("decision_makers") or []))
         cids = r.get("corporate_ids") or {}
         cid_str = " | ".join(f"{k.upper()}:{v}" for k, v in cids.items() if v and k != "kep")
         clean_ems = [ce for em in (r.get("emails") or []) if (ce := clean_email(em))]
+        mkt_label = " | ".join(x for x in (r.get("marketplace_platform"), r.get("storefront_url")) if x)
         writer.writerow([
             csv_safe(r.get("company_name", "")), csv_safe(r.get("matched_keyword", keyword)),
             r.get("relevance_score", 0), csv_safe(dms), csv_safe(r.get("country", "")),
             csv_safe(r.get("city", "")), csv_safe("; ".join(r.get("phone_numbers") or [])),
             csv_safe("; ".join(r.get("whatsapp_urls") or [])), csv_safe("; ".join(clean_ems)),
             csv_safe(cid_str), csv_safe(r.get("website", "")), csv_safe(" -> ".join(r.get("waterfall_stages") or [r.get("source_channel", "")])),
+            csv_safe(mkt_label),
         ])
     return buf.getvalue().encode("utf-8")

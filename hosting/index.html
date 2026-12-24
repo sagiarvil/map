@@ -7,10 +7,10 @@
   <meta name="description" content="B2B Haritalar mimarisiyle 81 ilde kurumsal firma arama, NACE Rev. 2, WhatsApp, e-Fatura istihbaratı ve ERP cari kartı oluşturma merkezi.">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%237C3532'/%3E%3Cpath d='M9 22V10h3.5v4.5h7V10H23v12h-3.5v-4.5h-7V22z' fill='%23fff'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="/style.css?v=11.0.0">
+  <link rel="stylesheet" href="/style.css?v=11.2.0">
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" defer></script>
   <script src="/xlsx-engine.js?v=7.5.5" defer></script>
-  <script src="/app.js?v=11.4.0" defer></script>
+  <script src="/app.js?v=11.6.0" defer></script>
 </head>
 <body class="flow-home">
   <!-- AppFlow Header Bar -->
@@ -25,6 +25,7 @@
       <nav class="netsis-menu-ribbon subtle-hide" aria-label="Sistem Menüsü">
         <span data-open-workspace="search" title="Firma &amp; İstihbarat Arama">Firma Arama</span>
         <span data-open-workspace="maps_harvester" title="Yandex Harita + Bing Maps + OSM Canlı Kazıma">Canlı Harita</span>
+        <span data-open-workspace="marketplace_harvester" title="Trendyol · Hepsiburada · N11 · Sahibinden · Amazon · Alibaba · eBay · Made-in-China Satıcı Kazıma">Pazaryerleri</span>
         <span data-open-workspace="keyword_harvester" title="Anahtar Kelime ile Telefon &amp; Mail Çıkarma">Anahtar Kelime Avcısı</span>
         <span data-open-workspace="export" title="Toplu Excel İhracatı">Toplu Excel</span>
         <span data-open-workspace="enrich" title="Derin Web &amp; E-Posta Tarama">E-Posta Tara</span>
@@ -39,16 +40,9 @@
       </div>
     </div>
     <div class="am-head-actions">
-      <span id="engineBadge" class="engine-badge cloud" role="status" title="Motor Durumu">
+      <span id="engineBadge" class="engine-badge cloud" role="status" title="Sistem Durumu">
         <span class="dot"></span>
         <span id="engineText">Hazır</span>
-      </span>
-      <span id="industrialBadge" class="engine-badge turbo" style="display:none" title="9/9 Endüstriyel C/C++/Rust Motoru Aktif">
-        <span class="dot"></span>
-        <span id="industrialBadgeText">
-          <span class="badge-long">9/9 Pro Motor (DuckDB · H3 · Splink · RapidFuzz)</span>
-          <span class="badge-short">9/9 Pro Motor</span>
-        </span>
       </span>
       <button id="headerSearchJumpBtn" type="button" class="btn btn-secondary am-global-search">
         <span aria-hidden="true">⌕</span>
@@ -137,6 +131,15 @@
             <span class="netsis-tile-name">Canlı Harita Avcısı</span>
             <small class="netsis-tile-sub">Yandex · Bing · OSM Kazıma</small>
           </button>
+
+          <!-- 07. Türkiye & Global Pazaryerleri Avcısı -->
+          <button type="button" class="netsis-tile" data-open-workspace="marketplace_harvester" title="Trendyol, Hepsiburada, N11, Sahibinden, Amazon, Alibaba, Made-in-China, IndiaMART, eBay, Etsy Satıcı İstihbaratı">
+            <span class="netsis-icon-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+            </span>
+            <span class="netsis-tile-name">Pazaryerleri Avcısı</span>
+            <small class="netsis-tile-sub">Trendyol · HB · N11 · Amazon · Alibaba</small>
+          </button>
         </div>
       </div>
     </section>
@@ -148,44 +151,12 @@
       <div class="netsis-win-titlebar">
         <div class="netsis-win-left">
           <span class="netsis-logo-l">E</span>
-          <span class="netsis-win-title">B2B Haritalar \ 01. Firma &amp; İstihbarat Arama</span>
+          <span class="netsis-win-title">01. Firma &amp; İstihbarat Arama</span>
         </div>
-        <div class="netsis-win-meta">MSSQL | DOKUMAN / 0 | Karşıyaka Şubesi (Merkez)</div>
         <div class="netsis-win-controls">
-          <button type="button" class="netsis-win-ctrl-btn" title="Simge Durumuna Küçült">_</button>
-          <button type="button" class="netsis-win-ctrl-btn" title="Ekranı Kapla">□</button>
           <button type="button" class="netsis-win-ctrl-btn close" title="Kapat" data-trigger-click="flowHomeBtn">✕</button>
         </div>
       </div>
-      <div class="netsis-win-ribbon">
-        <div class="netsis-ribbon-group">
-          <button type="button" class="netsis-ribbon-btn" title="İlk Kayıt">⏮</button>
-          <button type="button" class="netsis-ribbon-btn" title="Önceki">◀</button>
-          <button type="button" class="netsis-ribbon-btn" title="Sonraki">▶</button>
-          <button type="button" class="netsis-ribbon-btn" title="Son Kayıt">⏭</button>
-        </div>
-        <span class="netsis-ribbon-sep"></span>
-        <div class="netsis-ribbon-group">
-          <button type="button" class="netsis-ribbon-btn" data-trigger-click="searchBtn" title="Firmaları Listele">💾 Listele</button>
-          <button type="button" class="netsis-ribbon-btn" data-trigger-click="searchBtn" title="Yenile">🔄 Yenile</button>
-          <button type="button" class="netsis-ribbon-btn" data-trigger-click="exportXlsxBtn" title="Excel İndir">📊 Excel</button>
-          <button type="button" class="netsis-ribbon-btn" data-trigger-click="toggleSearchMapBtn" title="Harita Görünümü">🗺️ Harita</button>
-        </div>
-        <span class="netsis-ribbon-sep"></span>
-        <div class="netsis-ribbon-meta">
-          <span>İşletmelerde Ortak: <strong>1 NETDATA30</strong></span>
-          <span>Şubelerde Ortak: <strong>0 (Merkez)</strong></span>
-        </div>
-      </div>
-
-      <details class="flow-help">
-        <summary>Bu Ekran Nasıl Kullanılır?</summary>
-        <div class="flow-help-body">
-          <p><strong>Ne için:</strong> Türkiye'nin 81 ili ve 46 ihracat ülkesinde sektör, şehir, ilçe ve iletişim kanalına göre doğrulanmış firma listesi hazırlamak, interaktif vektör haritada görmek ve ERP cari kartına dönüştürmek için.</p>
-          <p><strong>Yurtdışı Tarama:</strong> <strong>Ülke</strong> menüsünden hedef ülkeyi (Almanya, İngiltere, BAE, ABD, Hollanda vb.) ve <strong>İl / Şehir</strong> menüsünden ticaret şehrini seçip (veya <em>Başka Şehir Yaz…</em> ile özel şehir girip) <strong>Firmaları Listele</strong> butonuna basın.</p>
-          <p><strong>İstihbarat Rozetleri:</strong> Tabloda <span class="badge efatura">🏢 e-Fatura</span> kurumsal ciro büyüklüğünü, <span class="badge nace">NACE</span> resmi faaliyet kodunu, <span class="badge m365">Kurumsal Mail</span> şirket posta altyapısını ve <span class="wa-btn">💬 WhatsApp</span> doğrudan uluslararası/yerel canlı sohbet hattını ifade eder.</p>
-        </div>
-      </details>
 
       <div class="card search-card">
         <div class="form-grid">
@@ -528,73 +499,29 @@
       <div class="netsis-win-titlebar">
         <div class="netsis-win-left">
           <span class="netsis-logo-l">E</span>
-          <span class="netsis-win-title">B2B Haritalar \ 02. Toplu Excel &amp; Veri İhracatı</span>
+          <span class="netsis-win-title">02. Toplu Excel &amp; Veri İhracatı</span>
         </div>
-        <div class="netsis-win-meta">MSSQL | DOKUMAN / 0 | Karşıyaka Şubesi (Merkez)</div>
         <div class="netsis-win-controls">
-          <button type="button" class="netsis-win-ctrl-btn" title="Simge Durumuna Küçült">_</button>
-          <button type="button" class="netsis-win-ctrl-btn" title="Ekranı Kapla">□</button>
           <button type="button" class="netsis-win-ctrl-btn close" title="Kapat" data-trigger-click="flowHomeBtn">✕</button>
         </div>
       </div>
-      <div class="netsis-win-ribbon">
-        <div class="netsis-ribbon-group">
-          <button type="button" class="netsis-ribbon-btn" title="İlk Kayıt">⏮</button>
-          <button type="button" class="netsis-ribbon-btn" title="Önceki">◀</button>
-          <button type="button" class="netsis-ribbon-btn" title="Sonraki">▶</button>
-          <button type="button" class="netsis-ribbon-btn" title="Son Kayıt">⏭</button>
-        </div>
-        <span class="netsis-ribbon-sep"></span>
-        <div class="netsis-ribbon-group">
-          <button type="button" class="netsis-ribbon-btn" data-trigger-click="exportWorkspaceXlsxBtn" title="Excel İndir">📊 Excel (.xlsx)</button>
-          <button type="button" class="netsis-ribbon-btn" data-trigger-click="exportWorkspaceCsvBtn" title="CSV İndir">📄 CSV</button>
-          <button type="button" class="netsis-ribbon-btn" data-trigger-click="jumpSearchFromExportBtn" title="Firma Aramaya Git">🔍 Arama</button>
-        </div>
-        <span class="netsis-ribbon-sep"></span>
-        <div class="netsis-ribbon-meta">
-          <span>Rapor Formatı: <strong>OOXML (.xlsx) Saf Binary</strong></span>
-          <span>Kapasite: <strong>1.048.575 Satır</strong></span>
-        </div>
-      </div>
-
-      <details class="flow-help">
-        <summary>Bu Ekran Nasıl Kullanılır?</summary>
-        <div class="flow-help-body">
-          <p><strong>Ne için:</strong> İşletme portföyünü Microsoft Excel'in tek sayfa sınırı olan 1.048.575 satıra kadar temiz, hücre taşması yapmayan, donmuş başlıklı ve formül enjeksiyon korumalı olarak dışa aktarmak için.</p>
-          <p><strong>Özellikler:</strong> NACE Rev. 2 resmi kodları, WhatsApp doğrudan sohbet bağlantıları, e-Fatura mükelleflik rozetleri ve altyapı bilgileri her satırda bağımsız kolon olarak üretilir.</p>
-        </div>
-      </details>
 
       <div class="card">
-        <h3>Tek Sayfa "Firmalar" Excel (.xlsx) Yapılandırması</h3>
-        <p class="text-muted">Seçili il ve sektördeki tüm doğrulanmış verileri anında tek sayfada paketleyin.</p>
-        <div class="export-spec-grid">
-          <div class="spec-card">
-            <strong>Maksimum Kapasite</strong>
-            <span>1.048.575 Satır (Tek Excel Sayfası)</span>
-          </div>
-          <div class="spec-card">
-            <strong>Güvenlik Standardı</strong>
-            <span>OWASP / Formül Enjeksiyonu Korumalı</span>
-          </div>
-          <div class="spec-card">
-            <strong>Sütunlar</strong>
-            <span>NACE, WhatsApp, e-Fatura, E-posta, Tel, Adres</span>
-          </div>
-        </div>
+        <h3>Toplu Excel (.xlsx) &amp; CSV Dışa Aktarım</h3>
+        <p class="text-muted">Seçili ülke, il ve sektöre ait doğrulanmış firmaları tek tıkla indirin.</p>
         <div class="form-grid" style="margin-top:16px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr))">
           <div class="field">
-            <label for="exportSectorInput">İhraç Edilecek Sektör / Faaliyet Alanı</label>
+            <label for="exportSectorInput">Sektör / Faaliyet Alanı</label>
             <input id="exportSectorInput" type="text" list="sectorSuggestions" value="Mobilya" placeholder="Örn: İnşaat, Mutfak, Mobilya…">
           </div>
           <div class="field">
-            <label for="exportCountrySelect">İhraç Edilecek Ülke</label>
+            <label for="exportCountrySelect">Ülke</label>
             <select id="exportCountrySelect">
               <option value="Türkiye" selected>🇹🇷 Türkiye (81 İl)</option>
             </select>
           </div>
           <div class="field">
-            <label for="exportCitySelect">İhraç Edilecek İl / Şehir</label>
+            <label for="exportCitySelect">İl / Şehir</label>
             <select id="exportCitySelect">
               <option value="__all__" selected>🌍 Tüm Şehirler (81 İl Türkiye Geneli)</option>
               <option value="İstanbul">İstanbul</option>
@@ -603,10 +530,10 @@
           </div>
         </div>
 
-        <div id="exportStatusBox" style="margin: 18px 0; padding: 14px 18px; background: var(--brand-soft); border: 1px solid var(--brand-border); border-radius: 8px;">
-          <div style="font-weight: 700; color: #991B1B; font-size: 14px;" id="exportStatusTitle">Hazır Portföy Durumu</div>
-          <div style="margin-top: 4px; color: var(--muted); font-size: 13px;" id="exportStatusDesc">Yukarıdan sektör ve il seçip doğrudan tek tıkla Excel (.xlsx) veya CSV olarak indirebilirsiniz.</div>
-        </div>
+        <p style="margin:14px 0 0; font-size:13px; color:var(--muted)">
+          <strong id="exportStatusTitle" style="color:var(--ink)">Hazır Portföy:</strong>
+          <span id="exportStatusDesc">Sektör ve il seçip Excel (.xlsx) veya CSV olarak indirin.</span>
+        </p>
 
         <div class="action-bar" style="margin-top:20px; display:flex; gap:10px; flex-wrap:wrap">
           <button id="exportWorkspaceXlsxBtn" type="button" class="btn btn-primary">Seçili Listeyi Excel (.xlsx) İndir</button>
@@ -623,57 +550,28 @@
       <div class="netsis-win-titlebar">
         <div class="netsis-win-left">
           <span class="netsis-logo-l">E</span>
-          <span class="netsis-win-title">B2B Haritalar \ 03. E-Posta &amp; İletişim Tarama</span>
+          <span class="netsis-win-title">03. E-Posta &amp; İletişim Tarama</span>
         </div>
-        <div class="netsis-win-meta">MSSQL | DOKUMAN / 0 | Karşıyaka Şubesi (Merkez)</div>
         <div class="netsis-win-controls">
-          <button type="button" class="netsis-win-ctrl-btn" title="Simge Durumu">_</button>
-          <button type="button" class="netsis-win-ctrl-btn" title="Ekranı Kapla">□</button>
           <button type="button" class="netsis-win-ctrl-btn close" title="Kapat" data-trigger-click="flowHomeBtn">✕</button>
         </div>
       </div>
-      <div class="netsis-win-ribbon">
-        <div class="netsis-ribbon-group">
-          <button type="button" class="netsis-ribbon-btn" title="İlk Kayıt">⏮</button>
-          <button type="button" class="netsis-ribbon-btn" title="Önceki">◀</button>
-          <button type="button" class="netsis-ribbon-btn" title="Sonraki">▶</button>
-          <button type="button" class="netsis-ribbon-btn" title="Son Kayıt">⏭</button>
-        </div>
-        <span class="netsis-ribbon-sep"></span>
-        <div class="netsis-ribbon-group">
-          <button type="button" class="netsis-ribbon-btn" data-trigger-click="enrichStartBtn" title="Taramayı Başlat">⚡ Taramayı Başlat</button>
-          <button type="button" class="netsis-ribbon-btn" data-trigger-click="enrichPauseBtn" title="Duraklat">⏸ Duraklat</button>
-        </div>
-        <span class="netsis-ribbon-sep"></span>
-        <div class="netsis-ribbon-meta">
-          <span>Korutin Motoru: <strong>128 HTTP/2 Pipeline</strong></span>
-          <span>Protokol: <strong>Asenkron DNS + MX Doğrulama</strong></span>
-        </div>
-      </div>
-
-      <details class="flow-help">
-        <summary>Bu Ekran Nasıl Kullanılır?</summary>
-        <div class="flow-help-body">
-          <p><strong>Ne için:</strong> Yerel bilgisayarınızda çalışan 128 eşzamanlı HTTP/2 korutin motoru ile kurumsal web sitelerinden KVKK uyumlu yetkili e-posta ve telefon madenciliği yapmak için.</p>
-          <p><strong>Not:</strong> Bu işlem arka planda yerel port 8765 üzerinde çalışır ve Firebase Hosting ile otomatik eşzamanlanır.</p>
-        </div>
-      </details>
 
       <div class="card">
-        <h3>128-Korutin Asenkron Web İletişim Tarayıcısı</h3>
-        <p class="text-muted">Seçilen il ve sektördeki web sitelerinden KVKK iletişim sayfalarını tarayarak doğrulanmış e-posta ve telefon havuzunu genişletin.</p>
+        <h3>Toplu Web İletişim Tarayıcısı</h3>
+        <p class="text-muted">Seçilen il ve sektördeki firma web sitelerinden doğrulanmış e-posta ve telefonları çıkarın.</p>
         <div class="action-bar" style="margin-top:16px">
           <button id="enrichStartBtn" type="button" class="btn btn-primary">Taramayı Başlat &amp; Kuyruğa Ekle</button>
           <button id="enrichPauseBtn" type="button" class="btn btn-secondary">Duraklat</button>
         </div>
         <div id="enrichLiveStatus" style="margin-top:14px; font-weight:550; color:var(--text-muted)">
-          Durum: Yerel turbo motor beklemede.
+          Durum: Hazır.
         </div>
       </div>
 
       <div class="card" style="margin-top:16px">
-        <h3>🔍 Canlı Kurumsal Web &amp; MX/SPF/DMARC İstihbarat Denetçisi</h3>
-        <p class="text-muted">Tekil şirket web sitesini veya alan adını <code>curl_cffi</code> HTTP/2 + <code>Lexbor C</code> + <code>Trafilatura</code> + <code>dnspython</code> ile canlı analiz edin (robots.txt ve güvenlik uyumlu).</p>
+        <h3>🔍 Tekil Site İletişim &amp; DNS İstihbaratı</h3>
+        <p class="text-muted">Şirket web sitesinden canlı telefon, e-posta ve DNS doğrulama bilgisini çıkarın.</p>
         <div class="form-grid" style="margin-top:12px; grid-template-columns: 2fr auto">
           <div class="field">
             <label for="singleCrawlUrlInput">Şirket Web Sitesi veya Alan Adı</label>
@@ -687,8 +585,8 @@
       </div>
 
       <div class="card" style="margin-top:16px">
-        <h3>📄 Docling PDF Kurumsal Katalog &amp; Fiyat Listesi Okuyucu</h3>
-        <p class="text-muted">Kurumsal <code>.pdf</code> katalog/broşür dosyası yükleyin veya doğrudan PDF URL'si girin; IBM <code>Docling 2</code> ile sayfa düzenini analiz ederek e-posta, E.164 telefon, doğrulanmış VKN ve Markdown metni çıkarın.</p>
+        <h3>📄 PDF Katalog &amp; Fiyat Listesi Okuyucu</h3>
+        <p class="text-muted">Kurumsal <code>.pdf</code> dosyasından veya URL'sinden e-posta, telefon ve VKN çıkarın.</p>
         <div class="form-grid" style="margin-top:12px; grid-template-columns: 1fr 1.5fr auto">
           <div class="field">
             <label for="pdfExtractFileInput">Yerel PDF Seç (Maks. 10 MB)</label>
@@ -706,8 +604,8 @@
       </div>
 
       <div class="card" style="margin-top:16px">
-        <h3>🧠 Semantik NACE &amp; Apple Silicon MLX Kurumsal Rol Sınıflandırıcı</h3>
-        <p class="text-muted"><code>FastEmbed ONNX</code> (<code>potion-multilingual-128M</code> + <code>USearch HNSW</code>) ile en yakın NACE Rev. 2 faaliyet kodunu, Apple Silicon <code>mlx-lm Qwen2.5-7B-4bit</code> ile B2B rol ve sertifika çıkarımını anında çalıştırın.</p>
+        <h3>🧠 Semantik NACE &amp; Rol Sınıflandırıcı</h3>
+        <p class="text-muted">Firma ünvanı ve faaliyet özetinden en uygun NACE Rev. 2 kodunu belirleyin.</p>
         <div class="form-grid" style="margin-top:12px; grid-template-columns: 1fr 1.6fr auto">
           <div class="field">
             <label for="naceClassifyNameInput">Firma Ünvanı</label>
@@ -732,43 +630,15 @@
       <div class="netsis-win-titlebar">
         <div class="netsis-win-left">
           <span class="netsis-logo-l">E</span>
-          <span class="netsis-win-title">B2B Haritalar \ 04. Sertifika Günlükleri (CT Logs)</span>
+          <span class="netsis-win-title">04. Sertifika Günlükleri (CT Logs)</span>
         </div>
-        <div class="netsis-win-meta">MSSQL | DOKUMAN / 0 | Karşıyaka Şubesi (Merkez)</div>
         <div class="netsis-win-controls">
-          <button type="button" class="netsis-win-ctrl-btn" title="Simge Durumu">_</button>
-          <button type="button" class="netsis-win-ctrl-btn" title="Ekranı Kapla">□</button>
           <button type="button" class="netsis-win-ctrl-btn close" title="Kapat" data-trigger-click="flowHomeBtn">✕</button>
         </div>
       </div>
-      <div class="netsis-win-ribbon">
-        <div class="netsis-ribbon-group">
-          <button type="button" class="netsis-ribbon-btn" title="İlk Kayıt">⏮</button>
-          <button type="button" class="netsis-ribbon-btn" title="Önceki">◀</button>
-          <button type="button" class="netsis-ribbon-btn" title="Sonraki">▶</button>
-          <button type="button" class="netsis-ribbon-btn" title="Son Kayıt">⏭</button>
-        </div>
-        <span class="netsis-ribbon-sep"></span>
-        <div class="netsis-ribbon-group">
-          <button type="button" class="netsis-ribbon-btn" data-trigger-click="ctSearchBtn" title="Logları Sorgula">🔎 CT Log Ara</button>
-        </div>
-        <span class="netsis-ribbon-sep"></span>
-        <div class="netsis-ribbon-meta">
-          <span>Standart: <strong>RFC 6962 CT Log Protocol</strong></span>
-          <span>Sertifika Otoritesi: <strong>Let's Encrypt / DigiCert / Sectigo</strong></span>
-        </div>
-      </div>
-
-      <details class="flow-help">
-        <summary>Bu Ekran Nasıl Kullanılır?</summary>
-        <div class="flow-help-body">
-          <p><strong>Ne için:</strong> RFC 6962 Certificate Transparency kamuya açık SSL sertifika günlüklerini sorgulayarak Türkiye'de yeni tescillenen alan adlarını ve yeni kurulan şirketleri tespit etmek için.</p>
-          <p><strong>Örnek:</strong> <code>mobilya</code> yazdığınızda yeni SSL sertifikası çıkartılmış <code>*.mobilya.com.tr</code> alan adları listelenir.</p>
-        </div>
-      </details>
 
       <div class="card">
-        <h3>Sertifika Günlükleri (Certificate Transparency) Arama</h3>
+        <h3>Yeni Tescil Edilen Alan Adları (SSL / CT Logs)</h3>
         <div class="form-grid" style="margin-top:12px">
           <div class="field" style="grid-column: span 2">
             <label for="ctQueryInput">Anahtar Kelime veya Alan Adı Kökü</label>
@@ -813,39 +683,12 @@
       <div class="netsis-win-titlebar">
         <div class="netsis-win-left">
           <span class="netsis-logo-l">E</span>
-          <span class="netsis-win-title">B2B Haritalar \ 05. Bölgesel Veri Havuzu &amp; H3 Harita</span>
+          <span class="netsis-win-title">05. Bölgesel Veri Havuzu &amp; Harita Dağılımı</span>
         </div>
-        <div class="netsis-win-meta">MSSQL | DOKUMAN / 0 | Karşıyaka Şubesi (Merkez)</div>
         <div class="netsis-win-controls">
-          <button type="button" class="netsis-win-ctrl-btn" title="Simge Durumu">_</button>
-          <button type="button" class="netsis-win-ctrl-btn" title="Ekranı Kapla">□</button>
           <button type="button" class="netsis-win-ctrl-btn close" title="Kapat" data-trigger-click="flowHomeBtn">✕</button>
         </div>
       </div>
-      <div class="netsis-win-ribbon">
-        <div class="netsis-ribbon-group">
-          <button type="button" class="netsis-ribbon-btn" title="İlk Kayıt">⏮</button>
-          <button type="button" class="netsis-ribbon-btn" title="Önceki">◀</button>
-          <button type="button" class="netsis-ribbon-btn" title="Sonraki">▶</button>
-          <button type="button" class="netsis-ribbon-btn" title="Son Kayıt">⏭</button>
-        </div>
-        <span class="netsis-ribbon-sep"></span>
-        <div class="netsis-ribbon-group">
-          <button type="button" class="netsis-ribbon-btn" data-trigger-click="refreshDuckDbBtn" title="Analitiği Yenile">⚡ DuckDB Analitik</button>
-        </div>
-        <span class="netsis-ribbon-sep"></span>
-        <div class="netsis-ribbon-meta">
-          <span>Kapsam: <strong>81 İl + 46 Ülke CDN Shards</strong></span>
-          <span>Analitik Motoru: <strong>C++ DuckDB + Uber H3 Spatial</strong></span>
-        </div>
-      </div>
-
-      <details class="flow-help">
-        <summary>Bu Ekran Nasıl Kullanılır?</summary>
-        <div class="flow-help-body">
-          <p><strong>Ne için:</strong> 81 il genelinde arındırılmış veri havuzunun il bazında kota ve hazır CDN shard dağılımını incelemek ve tek tıkla ilgili ili aramaya aktarmak için.</p>
-        </div>
-      </details>
 
       <div class="card" style="margin-bottom:16px">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px">
@@ -939,154 +782,37 @@
       <div class="netsis-win-titlebar">
         <div class="netsis-win-left">
           <span class="netsis-logo-l">E</span>
-          <span class="netsis-win-title">B2B Haritalar \ 06. Masaüstü Hızlandırıcı &amp; Çevrimdışı Paket</span>
+          <span class="netsis-win-title">06. Masaüstü Hızlandırıcı &amp; Çevrimdışı Paket</span>
         </div>
-        <div class="netsis-win-meta">MSSQL | DOKUMAN / 0 | Karşıyaka Şubesi (Merkez)</div>
         <div class="netsis-win-controls">
-          <button type="button" class="netsis-win-ctrl-btn" title="Simge Durumu">_</button>
-          <button type="button" class="netsis-win-ctrl-btn" title="Ekranı Kapla">□</button>
           <button type="button" class="netsis-win-ctrl-btn close" title="Kapat" data-trigger-click="flowHomeBtn">✕</button>
         </div>
       </div>
-      <div class="netsis-win-ribbon">
-        <div class="netsis-ribbon-group">
-          <button type="button" class="netsis-ribbon-btn" title="İlk Kayıt">⏮</button>
-          <button type="button" class="netsis-ribbon-btn" title="Önceki">◀</button>
-          <button type="button" class="netsis-ribbon-btn" title="Sonraki">▶</button>
-          <button type="button" class="netsis-ribbon-btn" title="Son Kayıt">⏭</button>
-        </div>
-        <span class="netsis-ribbon-sep"></span>
-        <div class="netsis-ribbon-group">
-          <a href="/downloads/lead-intelligence-pro.zip" class="netsis-ribbon-btn" download style="text-decoration:none">↓ ZIP İndir</a>
-          <button type="button" class="netsis-ribbon-btn" data-trigger-click="retryLocalBridgeBtn" title="Yerel Motoru Bağla">🔌 Yerel Bağlantı</button>
-        </div>
-        <span class="netsis-ribbon-sep"></span>
-        <div class="netsis-ribbon-meta">
-          <span>Paket Dağıtımı: <strong>macOS launchd · Linux systemd · Win PowerShell</strong></span>
-          <span>Yerel Servis: <strong>http://127.0.0.1:8765</strong></span>
-        </div>
-      </div>
-
-      <details class="flow-help">
-        <summary>Bu Ekran Nasıl Kullanılır?</summary>
-        <div class="flow-help-body">
-          <p><strong>Ne için:</strong> İnternet olmadan da bilgisayarınızda yerel SQLite veritabanı ve 128-korutin tarayıcı çalıştırmak için masaüstü paketini kurma rehberi.</p>
-        </div>
-      </details>
 
       <div class="card">
         <h3>Masaüstü Turbo Paketi (macOS · Windows · Linux)</h3>
-        <p class="text-muted">Tek tıkla masaüstü hızlandırıcı ZIP dosyasını indirin; 9 derlenmiş C/C++/Rust motorunu ve 128-korutin kazıyıcıyı kendi bilgisayarınızda çalıştırın.</p>
+        <p class="text-muted">Tek tıkla masaüstü paketi indirin ve yerel tarama motorunu kendi bilgisayarınızda çalıştırın.</p>
         <div style="margin-top:16px; display:flex; gap:10px; flex-wrap:wrap; align-items:center">
           <a href="/downloads/lead-intelligence-pro.zip" class="btn btn-primary" download style="display:inline-flex; align-items:center; gap:8px; text-decoration:none">
-            <span>↓ Masaüstü Hızlandırıcı (.zip) İndir</span>
+            <span>↓ Masaüstü Paketi (.zip) İndir</span>
           </a>
-          <button id="retryLocalBridgeBtn" type="button" class="btn btn-secondary" title="Tarayıcı Yerel Ağ Erişimi (PNA) iznini tetikleyerek 127.0.0.1:8765 köprüsüne bağlan">🔌 Yerel Motoru Tekrar Bağla</button>
-          <a id="openDirectLocalLink" href="http://127.0.0.1:8765" target="_blank" rel="noopener noreferrer" class="btn btn-secondary" style="text-decoration:none" title="HTTPS Özel Ağ kısıtlamasına takılmadan doğrudan yerel arayüzü aç">🚀 127.0.0.1:8765 Doğrudan Aç ↗</a>
+          <button id="retryLocalBridgeBtn" type="button" class="btn btn-secondary">🔌 Yerel Motoru Bağla</button>
+          <a id="openDirectLocalLink" href="http://127.0.0.1:8765" target="_blank" rel="noopener noreferrer" class="btn btn-secondary" style="text-decoration:none">🚀 127.0.0.1:8765 Aç ↗</a>
+          <button id="testOvertureBtn" type="button" class="btn btn-secondary">🗺️ Overture Sına</button>
+          <span id="overtureStatusText" style="font-size:13px; color:var(--muted)"></span>
         </div>
         <div class="export-spec-grid" style="margin-top:18px">
           <div class="spec-card">
-            <strong>🍎 macOS (Apple Silicon &amp; Intel)</strong>
-            <span style="font-size:12.5px; font-weight:500">ZIP'i açın ve <code>bash install-mac-service.command</code> çalıştırın (<code>launchd</code> arka plan servisi).</span>
+            <strong>🍎 macOS</strong>
+            <span style="font-size:12.5px; font-weight:500">ZIP'i açın ve <code>bash install-mac-service.command</code> çalıştırın.</span>
           </div>
           <div class="spec-card">
-            <strong>🪟 Windows 10 / 11 (x64 &amp; ARM64)</strong>
-            <span style="font-size:12.5px; font-weight:500">ZIP'i açın, <code>setup-windows.bat</code> ile kurun veya PowerShell'de <code>.\install-windows-service.ps1</code> çalıştırın.</span>
+            <strong>🪟 Windows 10 / 11</strong>
+            <span style="font-size:12.5px; font-weight:500">ZIP'i açın ve <code>setup-windows.bat</code> çalıştırın.</span>
           </div>
           <div class="spec-card">
-            <strong>🐧 Linux (Ubuntu / Debian / RHEL)</strong>
-            <span style="font-size:12.5px; font-weight:500">ZIP'i açın ve <code>bash install-linux-service.sh</code> çalıştırın (<code>systemd --user</code> arka plan servisi).</span>
-          </div>
-        </div>
-        <div style="margin-top:16px; display:flex; gap:10px; flex-wrap:wrap; align-items:center">
-          <button id="testOvertureBtn" type="button" class="btn btn-secondary">🗺️ Overture Maps (AWS S3) Canlı Akışını Sına</button>
-          <span id="overtureStatusText" style="font-size:13px; color:var(--muted)"></span>
-        </div>
-      </div>
-
-      <div class="card" style="margin-top:16px">
-        <h3 id="engineMatrixTitle">Endüstriyel Motor Matrisi — Canlı Fiziksel Öz-Test Durumu</h3>
-        <p class="text-muted" id="engineMatrixSubtitle">Her açılışta yerel servis ve bulut yedek motorları gerçek öz-test ile doğrulanır:</p>
-        <div id="engineMatrixGrid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:12px; margin-top:14px">
-          <div data-engine-card="duckdb" style="padding:12px 14px; background:var(--surface-alt); border-radius:8px; border:1px solid var(--line)">
-            <strong style="color:var(--ink); display:block; font-size:13px">🦆 DuckDB Spatial v2.0</strong>
-            <small style="color:var(--muted)">C++ Vektörize Bellek-İçi OLAP Analitik + TTL Önbellek</small>
-            <div style="margin-top:6px"><span class="badge dist" data-engine-badge="duckdb" style="font-size:11px">⏳ Denetleniyor…</span></div>
-          </div>
-          <div data-engine-card="overturemaps" style="padding:12px 14px; background:var(--surface-alt); border-radius:8px; border:1px solid var(--line)">
-            <strong style="color:var(--ink); display:block; font-size:13px">🗺️ Overture Maps + PyArrow v26</strong>
-            <small style="color:var(--muted)">AWS S3 GeoParquet Doğrudan Sütunsal Akış (2.3B+ POI)</small>
-            <div style="margin-top:6px"><span class="badge dist" data-engine-badge="overturemaps" style="font-size:11px">⏳ Denetleniyor…</span></div>
-          </div>
-          <div data-engine-card="splink" style="padding:12px 14px; background:var(--surface-alt); border-radius:8px; border:1px solid var(--line)">
-            <strong style="color:var(--ink); display:block; font-size:13px">🔗 Splink v5.0 Bayesian</strong>
-            <small style="color:var(--muted)">Kalibre Fellegi-Sunter Olasılıksal Şube/Firma Tekilleştirme</small>
-            <div style="margin-top:6px"><span class="badge dist" data-engine-badge="splink" style="font-size:11px">⏳ Denetleniyor…</span></div>
-          </div>
-          <div data-engine-card="rapidfuzz" style="padding:12px 14px; background:var(--surface-alt); border-radius:8px; border:1px solid var(--line)">
-            <strong style="color:var(--ink); display:block; font-size:13px">⚡ RapidFuzz v3.14 C++ SIMD</strong>
-            <small style="color:var(--muted)">WRatio &amp; Token-Set Bulanık Kurumsal Ünvan Eşleştirme</small>
-            <div style="margin-top:6px"><span class="badge dist" data-engine-badge="rapidfuzz" style="font-size:11px">⏳ Denetleniyor…</span></div>
-          </div>
-          <div data-engine-card="h3" style="padding:12px 14px; background:var(--surface-alt); border-radius:8px; border:1px solid var(--line)">
-            <strong style="color:var(--ink); display:block; font-size:13px">⬡ Uber H3 v4.5 Spatial</strong>
-            <small style="color:var(--muted)">Altıgen (Hexagonal) OSB, Sanayi Sitesi ve Küme Yoğunluk Radarı</small>
-            <div style="margin-top:6px"><span class="badge dist" data-engine-badge="h3" style="font-size:11px">⏳ Denetleniyor…</span></div>
-          </div>
-          <div data-engine-card="trafilatura_lexbor" style="padding:12px 14px; background:var(--surface-alt); border-radius:8px; border:1px solid var(--line)">
-            <strong style="color:var(--ink); display:block; font-size:13px">📄 Lexbor C + Trafilatura v2.3</strong>
-            <small style="color:var(--muted)">Selectolax C HTML5 DOM + Kurumsal Metin ve Metadata Çıkarımı</small>
-            <div style="margin-top:6px"><span class="badge dist" data-engine-badge="trafilatura_lexbor" style="font-size:11px">⏳ Denetleniyor…</span></div>
-          </div>
-          <div data-engine-card="curl_cffi" style="padding:12px 14px; background:var(--surface-alt); border-radius:8px; border:1px solid var(--line)">
-            <strong style="color:var(--ink); display:block; font-size:13px">🌐 curl_cffi v0.17 + HTTP/2</strong>
-            <small style="color:var(--muted)">Yerel libcurl HTTP/2 + robots.txt &amp; SSRF Korumalı İletişim</small>
-            <div style="margin-top:6px"><span class="badge dist" data-engine-badge="curl_cffi" style="font-size:11px">⏳ Denetleniyor…</span></div>
-          </div>
-          <div data-engine-card="phonenumbers" style="padding:12px 14px; background:var(--surface-alt); border-radius:8px; border:1px solid var(--line)">
-            <strong style="color:var(--ink); display:block; font-size:13px">📞 Google libphonenumber v9</strong>
-            <small style="color:var(--muted)">ITU-T E.164 Onarım, Mobil/Sabit Hat Ayrımı &amp; WhatsApp Doğrulama</small>
-            <div style="margin-top:6px"><span class="badge dist" data-engine-badge="phonenumbers" style="font-size:11px">⏳ Denetleniyor…</span></div>
-          </div>
-          <div data-engine-card="orjson_dns" style="padding:12px 14px; background:var(--surface-alt); border-radius:8px; border:1px solid var(--line)">
-            <strong style="color:var(--ink); display:block; font-size:13px">🦀 orjson + MX/SPF/DMARC</strong>
-            <small style="color:var(--muted)">Rust SIMD JSON + RFC 5322 IDNA Hijyen + Canlı DNS Altyapı</small>
-            <div style="margin-top:6px"><span class="badge dist" data-engine-badge="orjson_dns" style="font-size:11px">⏳ Denetleniyor…</span></div>
-          </div>
-          <div data-engine-card="aftership_go" style="padding:12px 14px; background:var(--surface-alt); border-radius:8px; border:1px solid var(--line)">
-            <strong style="color:var(--ink); display:block; font-size:13px">🛡️ AfterShip Go SMTP (:8089)</strong>
-            <small style="color:var(--muted)">Canlı MX / Catch-All / Mailbox SMTP Teslimat Doğrulayıcı</small>
-            <div style="margin-top:6px"><span class="badge dist" data-engine-badge="aftership_go" style="font-size:11px">⏳ Denetleniyor…</span></div>
-          </div>
-          <div data-engine-card="crawl4ai_scrapling" style="padding:12px 14px; background:var(--surface-alt); border-radius:8px; border:1px solid var(--line)">
-            <strong style="color:var(--ink); display:block; font-size:13px">🕷️ Crawl4AI + Scrapling Stealth</strong>
-            <small style="color:var(--muted)">Headless JS Render + Patchright Anti-Bot Cascade Tarayıcı</small>
-            <div style="margin-top:6px"><span class="badge dist" data-engine-badge="crawl4ai_scrapling" style="font-size:11px">⏳ Denetleniyor…</span></div>
-          </div>
-          <div data-engine-card="fastembed_model2vec" style="padding:12px 14px; background:var(--surface-alt); border-radius:8px; border:1px solid var(--line)">
-            <strong style="color:var(--ink); display:block; font-size:13px">🧠 FastEmbed + Model2Vec HNSW</strong>
-            <small style="color:var(--muted)">potion-multilingual-128M + USearch Semantik NACE Motoru</small>
-            <div style="margin-top:6px"><span class="badge dist" data-engine-badge="fastembed_model2vec" style="font-size:11px">⏳ Denetleniyor…</span></div>
-          </div>
-          <div data-engine-card="libpostal_c" style="padding:12px 14px; background:var(--surface-alt); border-radius:8px; border:1px solid var(--line)">
-            <strong style="color:var(--ink); display:block; font-size:13px">📍 OpenVenues libpostal C</strong>
-            <small style="color:var(--muted)">Türkiye OSB, Sanayi Bölgesi, İl/İlçe Doğal Dil Adres NLP</small>
-            <div style="margin-top:6px"><span class="badge dist" data-engine-badge="libpostal_c" style="font-size:11px">⏳ Denetleniyor…</span></div>
-          </div>
-          <div data-engine-card="docling_pdf" style="padding:12px 14px; background:var(--surface-alt); border-radius:8px; border:1px solid var(--line)">
-            <strong style="color:var(--ink); display:block; font-size:13px">📑 IBM Docling 2 PDF &amp; OCR</strong>
-            <small style="color:var(--muted)">Kurumsal PDF Kataloglardan E-posta, Telefon ve VKN Çıkarımı</small>
-            <div style="margin-top:6px"><span class="badge dist" data-engine-badge="docling_pdf" style="font-size:11px">⏳ Denetleniyor…</span></div>
-          </div>
-          <div data-engine-card="projectdiscovery" style="padding:12px 14px; background:var(--surface-alt); border-radius:8px; border:1px solid var(--line)">
-            <strong style="color:var(--ink); display:block; font-size:13px">🔎 ProjectDiscovery Go (dnsx/httpx/katana)</strong>
-            <small style="color:var(--muted)">WappalyzerGo Teknoloji Parmak İzi + Alt URL &amp; DNS Keşfi</small>
-            <div style="margin-top:6px"><span class="badge dist" data-engine-badge="projectdiscovery" style="font-size:11px">⏳ Denetleniyor…</span></div>
-          </div>
-          <div data-engine-card="mlx_apple_silicon" style="padding:12px 14px; background:var(--surface-alt); border-radius:8px; border:1px solid var(--line)">
-            <strong style="color:var(--ink); display:block; font-size:13px">⚡ Apple Silicon MLX Qwen2.5-7B</strong>
-            <small style="color:var(--muted)">Sıfır API Maliyetli Yerel Metal GPU Kurumsal Sınıflandırma</small>
-            <div style="margin-top:6px"><span class="badge dist" data-engine-badge="mlx_apple_silicon" style="font-size:11px">⏳ Denetleniyor…</span></div>
+            <strong>🐧 Linux</strong>
+            <span style="font-size:12.5px; font-weight:500">ZIP'i açın ve <code>bash install-linux-service.sh</code> çalıştırın.</span>
           </div>
         </div>
       </div>
@@ -1100,19 +826,17 @@
         <div class="netsis-win-titlebar">
           <div class="netsis-win-left">
             <span class="netsis-logo-l">Z</span>
-            <span id="kwViewTitle" class="netsis-win-title">B2B Haritalar \ 07. Tier-0 Anahtar Kelime Telefon &amp; Mail İstihbaratı</span>
+            <span id="kwViewTitle" class="netsis-win-title">07. Anahtar Kelime Telefon &amp; Mail İstihbaratı</span>
           </div>
-          <div class="netsis-win-meta">1.73M FTS5 + Flywheel · GLEIF/Wikidata · Crawl4AI SPA · GLiNER Transformer · Catch-All Çözücü · n8n/Redis SSE</div>
           <div class="netsis-win-controls">
-            <button type="button" class="netsis-win-ctrl-btn" data-trigger-click="flowBackBtn" title="Geri">_</button>
-            <button type="button" class="netsis-win-ctrl-btn close" data-trigger-click="flowHomeBtn" title="Masaüstü">✕</button>
+            <button type="button" class="netsis-win-ctrl-btn close" data-trigger-click="flowHomeBtn" title="Kapat">✕</button>
           </div>
         </div>
 
-        <div class="form-grid" style="margin-top:10px">
+        <div class="form-grid" style="margin-top:16px">
           <div class="field" style="grid-column: span 2">
-            <label for="kwInput">Anahtar Kelime (Örn: satın alma, ihracat, insan kaynakları, muhasebe, teklif)</label>
-            <input id="kwInput" type="text" placeholder="Örn: satın alma" value="satın alma" autocomplete="off">
+            <label for="kwInput">Anahtar Kelime veya Marka</label>
+            <input id="kwInput" type="text" placeholder="Örn: satın alma, mutfak, cnc makina" value="satın alma" autocomplete="off">
           </div>
 
           <div class="field">
@@ -1153,70 +877,58 @@
 
           <div class="field">
             <label for="kwCityInput">Şehir (İsteğe Bağlı)</label>
-            <input id="kwCityInput" type="text" placeholder="Örn: İstanbul, Bursa, Berlin, Dubai">
+            <input id="kwCityInput" type="text" placeholder="Örn: İstanbul, İzmir, Berlin">
           </div>
 
           <div class="field">
-            <label for="kwLimitSelect">Hedef Kayıt Kapasitesi</label>
+            <label for="kwLimitSelect">Hedef Kayıt Limiti</label>
             <select id="kwLimitSelect">
-              <option value="250">250 Firma (Çok Hızlı)</option>
-              <option value="500" selected>500 Firma (Önerilen Dengeli)</option>
-              <option value="1000">1.000 Firma (Yüksek Hacim)</option>
-              <option value="2500">2.500 Firma (Maksimum Havuz)</option>
+              <option value="250">250 Firma</option>
+              <option value="500" selected>500 Firma (Önerilen)</option>
+              <option value="1000">1.000 Firma</option>
+              <option value="2500">2.500 Firma</option>
             </select>
           </div>
         </div>
 
-        <div class="kw-presets-row">
-          <span class="kw-preset-label">Hızlı Örnekler:</span>
-          <button type="button" class="kw-preset-btn" data-kw="satın alma">🎯 Satın Alma</button>
-          <button type="button" class="kw-preset-btn" data-kw="ihracat">🌍 İhracat</button>
-          <button type="button" class="kw-preset-btn" data-kw="insan kaynakları">👥 İnsan Kaynakları</button>
-          <button type="button" class="kw-preset-btn" data-kw="muhasebe">🧾 Muhasebe / e-Fatura</button>
-          <button type="button" class="kw-preset-btn" data-kw="lojistik">🚚 Lojistik / Sevkiyat</button>
-          <button type="button" class="kw-preset-btn" data-kw="üretim">🏭 Üretim / Fason CNC</button>
-          <button type="button" class="kw-preset-btn" data-kw="teklif">📄 Teklif / İhale</button>
-          <button type="button" class="kw-preset-btn" data-kw="genel müdür">👔 Üst Yönetim (CEO/GM)</button>
+        <div hidden aria-hidden="true">
+          <input id="kwVecLocal" type="checkbox" checked>
+          <input id="kwVecMaps" type="checkbox" checked>
+          <input id="kwVecMarketplaces" type="checkbox" checked>
+          <input id="kwVecWeb" type="checkbox" checked>
+          <input id="kwVecGithub" type="checkbox" checked>
+          <input id="kwVecPermSmtp" type="checkbox" checked>
+          <input id="kwVecMx" type="checkbox" checked>
+          <input id="kwAutoStream" type="checkbox" checked>
         </div>
 
-        <div class="kw-checks-row">
-          <label class="kw-check-item"><input id="kwVecLocal" type="checkbox" checked> 1.73M FTS5 Yerel Havuz</label>
-          <label class="kw-check-item"><input id="kwVecMaps" type="checkbox" checked> Canlı Harita Motorları (Yandex Harita + Bing Maps + OSM)</label>
-          <label class="kw-check-item"><input id="kwVecWeb" type="checkbox" checked> SearXNG / DDGS Web OSINT</label>
-          <label class="kw-check-item"><input id="kwVecGithub" type="checkbox" checked> GitHub / Kurumsal Kod OSINT</label>
-          <label class="kw-check-item"><input id="kwVecPermSmtp" type="checkbox" checked> 16x Permütasyon + Reacher SMTP + O365/PGP/Gravatar Catch-All Çözücü</label>
-          <label class="kw-check-item"><input id="kwVecMx" type="checkbox" checked> DNS MX/SPF/DMARC Altyapı Doğrulama</label>
-          <label class="kw-check-item"><input id="kwAutoStream" type="checkbox" checked> Faz 2 Redis SSE + Crawl4AI + GLiNER + Flywheel Akışı</label>
+        <div id="kwMarketplaceBar" style="margin-top:14px; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px">
+          <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center">
+            <span style="font-size:12px; font-weight:600; color:var(--muted); margin-right:2px">Pazaryerleri:</span>
+            <button type="button" class="kw-kpi-pill is-active" data-mkt-region="both">🇹🇷 TR + 🌍 Global</button>
+            <button type="button" class="kw-kpi-pill" data-mkt-region="tr">🇹🇷 Sadece Türkiye</button>
+            <button type="button" class="kw-kpi-pill" data-mkt-region="global">🌍 Sadece Global</button>
+          </div>
+          <button id="kwMarketplaceDirectBtn" type="button" class="btn btn-secondary sm" title="Yalnızca pazaryeri satıcıları ve mağazalarını doğrudan tara">🛒 Sadece Pazaryerlerini Tara</button>
         </div>
 
-        <div class="kw-actions-bar">
+        <div class="kw-actions-bar" style="margin-top:14px">
           <div class="kw-actions-left">
             <button id="kwHarvestBtn" type="button" class="btn btn-primary">⚡ Hızlı Tara + Canlı Akış</button>
             <button id="kwStopStreamBtn" type="button" class="btn btn-danger-outline" hidden>⏹ Akışı Durdur</button>
-            <button id="kwDiscoverMoreBtn" type="button" class="btn btn-secondary">🌐 Daha Fazla Canlı Site Bul</button>
-            <button id="kwCopyEmailsBtn" type="button" class="btn btn-secondary">✉ Tüm Mailleri Kopyala</button>
-            <button id="kwCopyPhonesBtn" type="button" class="btn btn-secondary">📞 Tüm Telefonları Kopyala</button>
+            <button id="kwDiscoverMoreBtn" type="button" class="btn btn-secondary">🌐 Ek Site Bul</button>
+            <button id="kwCopyEmailsBtn" type="button" class="btn btn-secondary">✉ Mailleri Kopyala</button>
+            <button id="kwCopyPhonesBtn" type="button" class="btn btn-secondary">📞 Telefonları Kopyala</button>
           </div>
           <div class="kw-actions-right">
-            <button id="kwExportXlsxBtn" type="button" class="btn btn-emerald">Excel İndir (.xlsx)</button>
-            <button id="kwExportCsvBtn" type="button" class="btn btn-secondary">CSV İndir</button>
+            <button id="kwExportXlsxBtn" type="button" class="btn btn-emerald">Excel (.xlsx)</button>
+            <button id="kwExportCsvBtn" type="button" class="btn btn-secondary">CSV</button>
           </div>
-        </div>
-
-        <div id="kwEnterpriseBar" class="kw-enterprise-bar">
-          <span class="kw-ent-chip" data-ent-chip="redis">Redis SSE: …</span>
-          <span class="kw-ent-chip" data-ent-chip="postgres">PostgreSQL Flywheel: …</span>
-          <span class="kw-ent-chip" data-ent-chip="n8n">n8n DAG: …</span>
-          <span class="kw-ent-chip" data-ent-chip="crawl4ai">Crawl4AI SPA: …</span>
-          <span class="kw-ent-chip" data-ent-chip="maps">Harita Motoru: …</span>
-          <span class="kw-ent-chip" data-ent-chip="gliner">GLiNER Transformer: …</span>
-          <span class="kw-ent-chip" data-ent-chip="reacher">Reacher FCrDNS: …</span>
-          <span class="kw-ent-chip" data-ent-chip="dlq">DLQ: 0</span>
         </div>
 
         <div class="kw-stream-strip" id="kwStreamStrip">
           <div class="kw-stream-top">
-            <span id="kwStreamStatus">Anahtar kelime girip "Hızlı Tara + Canlı Akış" butonuna basın; 1.73M şirket kataloğu 1-2 saniyede açılırken canlı siteler arkadan akışla tabloya eklenir.</span>
+            <span id="kwStreamStatus">Anahtar kelime girip taramayı başlatın.</span>
             <span class="kw-stream-badges">
               <span id="kwElapsedTag" class="badge dist">Hazır</span>
               <span id="kwSourcesTag" class="badge"></span>
@@ -1234,6 +946,7 @@
           <button type="button" class="kw-kpi-pill" data-kw-filter="has_dm">👤 Karar Verici <strong id="kwKpiExecs">0</strong></button>
           <button type="button" class="kw-kpi-pill" data-kw-filter="dept_email">🏢 Departman Maili <strong id="kwKpiDeptEmails">0</strong></button>
           <button type="button" class="kw-kpi-pill" data-kw-filter="smtp_ok">✓ SMTP Doğrulanmış <strong id="kwKpiSmtp">0</strong></button>
+          <button type="button" class="kw-kpi-pill" data-kw-filter="has_mkt">🛒 Pazaryeri Satıcısı <strong id="kwKpiMarketplaces">0</strong></button>
           <button type="button" class="kw-kpi-pill" data-kw-filter="tr_only">🇹🇷 Türkiye <strong id="kwKpiTr">0</strong></button>
           <button type="button" class="kw-kpi-pill" data-kw-filter="intl_only">🌍 Yurtdışı <strong id="kwKpiIntl">0</strong></button>
         </div>
@@ -1283,7 +996,6 @@
         <span class="netsis-logo-l">E</span>
         <span class="netsis-win-title">Cari Hesap Kayıtları (Yeni Kart Ekle)</span>
       </div>
-      <div class="netsis-win-meta">MSSQL | DOKUMAN / 0 | Karşıyaka Şubesi</div>
       <div class="netsis-win-controls">
         <button id="quickCloseBtn" type="button" class="netsis-win-ctrl-btn close" aria-label="Kapat" title="Kapat">✕</button>
       </div>
@@ -1382,7 +1094,6 @@
       </div>
     </div>
     <div class="netsis-taskbar-right">
-      <span class="taskbar-status-item">MSSQL | DOKUMAN / 0</span>
       <span class="taskbar-clock" id="taskbarClock">16:25</span>
     </div>
   </aside>

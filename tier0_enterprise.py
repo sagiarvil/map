@@ -185,6 +185,15 @@ def get_enterprise_capabilities() -> Dict[str, Any]:
         if hub_dir.is_dir() and any("gliner" in p.name.lower() for p in hub_dir.iterdir()):
             gliner_cached = True
 
+    mkt_available = False
+    mkt_count = 0
+    try:
+        import marketplace_engine as _mkt
+        mkt_available = True
+        mkt_count = len(_mkt.MARKETPLACE_PLATFORMS)
+    except Exception:
+        mkt_available = False
+
     return {
         "redis_active": rds,
         "postgres_active": pg_active,
@@ -198,6 +207,8 @@ def get_enterprise_capabilities() -> Dict[str, Any]:
         "gliner_model_warm": _GLINER_MODEL is not None or gliner_cached,
         "maps_engines_active": True,
         "maps_browser_engines_active": bool(crawl4ai_url),
+        "marketplace_engines_active": mkt_available,
+        "marketplace_platforms_count": mkt_count,
     }
 
 

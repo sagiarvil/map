@@ -1,0 +1,1095 @@
+"""Tier-0 Turkish & Global Marketplace Merchant Intelligence Engine.
+
+Extracts real 3rd-party B2B/B2C sellers, manufacturers, official legal names,
+VKN/MERSIS/EU-VAT/GSTIN tax identifiers, direct storefront metadata, and resolves
+merchant identities to their official corporate websites for contact harvesting.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import html as _html
+import json
+import logging
+import os
+import re
+import time
+import unicodedata
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from urllib.parse import quote_plus, urljoin, urlsplit
+
+try:
+    import httpx
+except ImportError:  # pragma: no cover
+    httpx = None  # type: ignore[assignment]
+
+try:
+    from duckduckgo_search import DDGS as _DDGS
+except ImportError:  # pragma: no cover
+    try:
+        from ddgs import DDGS as _DDGS
+    except ImportError:
+        _DDGS = None  # type: ignore[assignment]
+
+_TR_TRANS = str.maketrans("çğıöşüÇĞIİÖŞÜ", "cgiosuCGIIOSU")
+
+
+def _fold(val: Any) -> str:
+    s = unicodedata.normalize("NFKD", str(val or "").translate(_TR_TRANS))
+    s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
+    return " ".join(s.lower().split())
+
+
+# Declarative platform matrix: Türkiye (tr) + Global (global) major marketplaces.
+MARKETPLACE_PLATFORMS: Tuple[Dict[str, Any], ...] = (
+    # --- Türkiye Pazaryerleri ---
+    {
+        "key": "trendyol",
+        "name": "Trendyol",
+        "region": "tr",
+        "country": "Türkiye",
+        "iso": "TR",
+        "domains": ("trendyol.com",),
+        "store_dork": "site:trendyol.com/magaza",
+        "store_path_hints": ("/magaza/",),
+        "direct_open": False,
+    },
+    {
+        "key": "hepsiburada",
+        "name": "Hepsiburada",
+        "region": "tr",
+        "country": "Türkiye",
+        "iso": "TR",
+        "domains": ("hepsiburada.com",),
+        "store_dork": "site:hepsiburada.com/magaza",
+        "store_path_hints": ("/magaza/",),
+        "direct_open": True,
+    },
+    {
+        "key": "n11",
+        "name": "N11",
+        "region": "tr",
+        "country": "Türkiye",
+        "iso": "TR",
+        "domains": ("n11.com",),
+        "store_dork": "site:n11.com/magaza",
+        "store_path_hints": ("/magaza/",),
+        "search_url": "https://www.n11.com/arama?q={query}",
+        "direct_open": True,
+    },
+    {
+        "key": "ciceksepeti",
+        "name": "ÇiçekSepeti",
+        "region": "tr",
+        "country": "Türkiye",
+        "iso": "TR",
+        "domains": ("ciceksepeti.com",),
+        "store_dork": "site:ciceksepeti.com/tum-urunler",
+        "store_path_hints": ("/tum-urunler", "/magaza/"),
+        "direct_open": True,
+    },
+    {
+        "key": "pazarama",
+        "name": "Pazarama",
+        "region": "tr",
+        "country": "Türkiye",
+        "iso": "TR",
+        "domains": ("pazarama.com",),
+        "store_dork": "site:pazarama.com/magaza",
+        "store_path_hints": ("/magaza/",),
+        "direct_open": False,
+    },
+    {
+        "key": "pttavm",
+        "name": "PTTAVM",
+        "region": "tr",
+        "country": "Türkiye",
+        "iso": "TR",
+        "domains": ("pttavm.com",),
+        "store_dork": "site:pttavm.com/magaza",
+        "store_path_hints": ("/magaza/",),
+        "direct_open": False,
+    },
+    {
+        "key": "sahibinden",
+        "name": "Sahibinden",
+        "region": "tr",
+        "country": "Türkiye",
+        "iso": "TR",
+        "domains": ("sahibinden.com",),
+        "store_dork": "site:sahibinden.com",
+        "store_path_hints": (".sahibinden.com",),
+        "subdomain_store": True,
+        "direct_open": False,
+    },
+    {
+        "key": "idefix",
+        "name": "İdefix",
+        "region": "tr",
+        "country": "Türkiye",
+        "iso": "TR",
+        "domains": ("idefix.com",),
+        "store_dork": "site:idefix.com/satici",
+        "store_path_hints": ("/satici/", "/magaza/"),
+        "direct_open": False,
+    },
+    {
+        "key": "koctas",
+        "name": "Koçtaş",
+        "region": "tr",
+        "country": "Türkiye",
+        "iso": "TR",
+        "domains": ("koctas.com.tr",),
+        "store_dork": "site:koctas.com.tr/magaza",
+        "store_path_hints": ("/magaza/", "/satici/"),
+        "direct_open": False,
+    },
+    {
+        "key": "teknosa",
+        "name": "Teknosa",
+        "region": "tr",
+        "country": "Türkiye",
+        "iso": "TR",
+        "domains": ("teknosa.com",),
+        "store_dork": "site:teknosa.com/magaza",
+        "store_path_hints": ("/magaza/",),
+        "direct_open": False,
+    },
+    # --- Global Pazaryerleri (B2B & B2C) ---
+    {
+        "key": "amazon",
+        "name": "Amazon",
+        "region": "global",
+        "country": "Global",
+        "iso": "US",
+        "domains": (
+            "amazon.com", "amazon.de", "amazon.co.uk", "amazon.com.tr",
+            "amazon.fr", "amazon.it", "amazon.es", "amazon.ae", "amazon.sa",
+        ),
+        "store_dork": "(site:amazon.de/sp OR site:amazon.co.uk/sp OR site:amazon.com/sp OR site:amazon.com.tr/sp)",
+        "store_path_hints": ("/sp", "/stores/"),
+        "direct_open": False,
+    },
+    {
+        "key": "alibaba",
+        "name": "Alibaba.com",
+        "region": "global",
+        "country": "Çin",
+        "iso": "CN",
+        "domains": ("alibaba.com",),
+        "store_dork": "site:alibaba.com/company_profile",
+        "store_path_hints": ("/company_profile", ".en.alibaba.com"),
+        "direct_open": False,
+    },
+    {
+        "key": "made_in_china",
+        "name": "Made-in-China",
+        "region": "global",
+        "country": "Çin",
+        "iso": "CN",
+        "domains": ("made-in-china.com",),
+        "store_dork": "site:made-in-china.com",
+        "store_path_hints": (".en.made-in-china.com", "/company-"),
+        "subdomain_store": True,
+        "direct_open": True,
+    },
+    {
+        "key": "indiamart",
+        "name": "IndiaMART",
+        "region": "global",
+        "country": "Hindistan",
+        "iso": "IN",
+        "domains": ("indiamart.com",),
+        "store_dork": "site:indiamart.com -inurl:impcat -inurl:proddetail -inurl:city",
+        "store_path_hints": ("www.indiamart.com/",),
+        "direct_open": True,
+    },
+    {
+        "key": "ebay",
+        "name": "eBay",
+        "region": "global",
+        "country": "Global",
+        "iso": "DE",
+        "domains": ("ebay.com", "ebay.de", "ebay.co.uk"),
+        "store_dork": "(site:ebay.de/str OR site:ebay.co.uk/str OR site:ebay.com/str)",
+        "store_path_hints": ("/str/", "/usr/"),
+        "direct_open": True,
+    },
+    {
+        "key": "etsy",
+        "name": "Etsy",
+        "region": "global",
+        "country": "Global",
+        "iso": "US",
+        "domains": ("etsy.com",),
+        "store_dork": "site:etsy.com/shop",
+        "store_path_hints": ("/shop/",),
+        "direct_open": False,
+    },
+    {
+        "key": "mercadolibre",
+        "name": "MercadoLibre",
+        "region": "global",
+        "country": "Meksika",
+        "iso": "MX",
+        "domains": ("mercadolibre.com.mx", "mercadolivre.com.br", "mercadolibre.com.ar", "mercadolibre.com"),
+        "store_dork": "(site:mercadolibre.com.mx/tienda OR site:mercadolivre.com.br/tienda OR site:mercadolibre.com.ar/tienda)",
+        "store_path_hints": ("/tienda/", "/perfil/"),
+        "direct_open": False,
+    },
+    {
+        "key": "allegro",
+        "name": "Allegro",
+        "region": "global",
+        "country": "Polonya",
+        "iso": "PL",
+        "domains": ("allegro.pl",),
+        "store_dork": "site:allegro.pl/uzytkownik",
+        "store_path_hints": ("/uzytkownik/", "/sklep/"),
+        "direct_open": False,
+    },
+    {
+        "key": "otto",
+        "name": "OTTO",
+        "region": "global",
+        "country": "Almanya",
+        "iso": "DE",
+        "domains": ("otto.de",),
+        "store_dork": "site:otto.de",
+        "store_path_hints": ("/shoppages/", "/marken/"),
+        "direct_open": False,
+    },
+    {
+        "key": "aliexpress",
+        "name": "AliExpress",
+        "region": "global",
+        "country": "Çin",
+        "iso": "CN",
+        "domains": ("aliexpress.com",),
+        "store_dork": "site:aliexpress.com/store",
+        "store_path_hints": ("/store/",),
+        "direct_open": False,
+    },
+    {
+        "key": "walmart",
+        "name": "Walmart",
+        "region": "global",
+        "country": "ABD",
+        "iso": "US",
+        "domains": ("walmart.com",),
+        "store_dork": "site:walmart.com/seller",
+        "store_path_hints": ("/seller/", "/reviews/seller/"),
+        "direct_open": False,
+    },
+    {
+        "key": "rakuten",
+        "name": "Rakuten",
+        "region": "global",
+        "country": "Japonya",
+        "iso": "JP",
+        "domains": ("rakuten.co.jp", "rakuten.com"),
+        "store_dork": "site:rakuten.co.jp",
+        "store_path_hints": ("rakuten.co.jp/",),
+        "direct_open": False,
+    },
+    {
+        "key": "europages",
+        "name": "Europages",
+        "region": "global",
+        "country": "Global",
+        "iso": "DE",
+        "domains": ("europages.com", "europages.com.tr", "europages.co.uk", "europages.de", "europages.fr"),
+        "store_dork": "(site:europages.com/companies OR site:europages.com.tr/firmalar OR site:europages.co.uk/companies OR site:europages.com/en/company)",
+        "store_path_hints": ("/companies/", "/firmalar/", "/enterprise/", "/company/"),
+        "direct_open": False,
+    },
+    {
+        "key": "kompass",
+        "name": "Kompass",
+        "region": "global",
+        "country": "Global",
+        "iso": "FR",
+        "domains": ("kompass.com",),
+        "store_dork": "site:kompass.com/c",
+        "store_path_hints": ("/c/",),
+        "direct_open": False,
+    },
+    {
+        "key": "globalsources",
+        "name": "Global Sources",
+        "region": "global",
+        "country": "Çin",
+        "iso": "CN",
+        "domains": ("globalsources.com",),
+        "store_dork": "site:globalsources.com",
+        "store_path_hints": (".globalsources.com", "/si/"),
+        "direct_open": False,
+    },
+)
+
+PLATFORM_BY_KEY: Dict[str, Dict[str, Any]] = {p["key"]: p for p in MARKETPLACE_PLATFORMS}
+
+MARKETPLACE_ROOT_DOMAINS: frozenset[str] = frozenset(
+    dom for plat in MARKETPLACE_PLATFORMS for dom in plat["domains"]
+)
+
+# Operator entities that MUST never be mistaken for 3rd-party marketplace sellers.
+_PLATFORM_OPERATOR_FOLDS: frozenset[str] = frozenset({
+    "trendyol", "dsm grup", "dsm grup danismanlik", "trendyol.com",
+    "hepsiburada", "d-market", "d market elektronik", "hepsiburada.com",
+    "n11", "dogus planet", "n11.com",
+    "ciceksepeti", "ciceksepeti internet", "ciceksepeti.com",
+    "pazarama", "pttavm", "epttavm", "ptt avm",
+    "sahibinden", "sahibinden bilgi", "sahibinden.com",
+    "idefix", "koctas", "teknosa",
+    "amazon", "amazon europe", "amazon eu", "amazon services", "amazon.com", "amazon.de",
+    "alibaba", "alibaba group", "alibaba.com", "aliexpress",
+    "made-in-china", "focus technology", "indiamart", "indiamart intermesh",
+    "ebay", "ebay gmbh", "ebay inc", "etsy", "etsy ireland",
+    "mercadolibre", "mercadolivre", "allegro", "otto gmbh", "walmart",
+    "rakuten", "europages", "kompass", "global sources", "globalsources",
+    "cloudflare", "just a moment", "attention required", "access denied", "error page",
+})
+
+_DOMAIN_COUNTRY_MAP: Dict[str, Tuple[str, str]] = {
+    "amazon.de": ("Almanya", "DE"),
+    "otto.de": ("Almanya", "DE"),
+    "ebay.de": ("Almanya", "DE"),
+    "europages.de": ("Almanya", "DE"),
+    "amazon.co.uk": ("İngiltere", "GB"),
+    "ebay.co.uk": ("İngiltere", "GB"),
+    "europages.co.uk": ("İngiltere", "GB"),
+    "amazon.com.tr": ("Türkiye", "TR"),
+    "europages.com.tr": ("Türkiye", "TR"),
+    "amazon.fr": ("Fransa", "FR"),
+    "europages.fr": ("Fransa", "FR"),
+    "amazon.it": ("İtalya", "IT"),
+    "amazon.es": ("İspanya", "ES"),
+    "amazon.ae": ("BAE", "AE"),
+    "amazon.sa": ("Suudi Arabistan", "SA"),
+    "amazon.com": ("ABD", "US"),
+    "walmart.com": ("ABD", "US"),
+    "allegro.pl": ("Polonya", "PL"),
+    "mercadolibre.com.mx": ("Meksika", "MX"),
+    "mercadolivre.com.br": ("Brezilya", "BR"),
+    "mercadolibre.com.ar": ("Arjantin", "AR"),
+    "rakuten.co.jp": ("Japonya", "JP"),
+    "indiamart.com": ("Hindistan", "IN"),
+    "alibaba.com": ("Çin", "CN"),
+    "made-in-china.com": ("Çin", "CN"),
+    "aliexpress.com": ("Çin", "CN"),
+    "globalsources.com": ("Çin", "CN"),
+}
+
+_TR_CITIES_FOLDED: Tuple[str, ...] = (
+    "adana", "adiyaman", "afyonkarahisar", "agri", "aksaray", "amasya", "ankara", "antalya",
+    "ardahan", "artvin", "aydin", "balikesir", "bartin", "batman", "bayburt", "bilecik",
+    "bingol", "bitlis", "bolu", "burdur", "bursa", "canakkale", "cankiri", "corum",
+    "denizli", "diyarbakir", "duzce", "edirne", "elazig", "erzincan", "erzurum", "eskisehir",
+    "gaziantep", "giresun", "gumushane", "hakkari", "hatay", "igdir", "isparta", "istanbul",
+    "izmir", "kahramanmaras", "karabuk", "karaman", "kars", "kastamonu", "kayseri", "kilis",
+    "kirikkale", "kirklareli", "kirsehir", "kocaeli", "konya", "kutahya", "malatya", "manisa",
+    "mardin", "mersin", "mugla", "mus", "nevsehir", "nigde", "ordu", "osmaniye", "rize",
+    "sakarya", "samsun", "sanliurfa", "siirt", "sinop", "sirnak", "sivas", "tekirdag",
+    "tokat", "trabzon", "tunceli", "usak", "van", "yalova", "yozgat", "zonguldak",
+)
+
+_BLOCK_SIGNATURES: Tuple[str, ...] = (
+    "just a moment...", "cf-browser-verification", "attention required!",
+    "verify you are human", "robot check", "access denied", "g-recaptcha",
+    "h-captcha", "turnstile",
+)
+
+_STORE_SUFFIX_RE = re.compile(
+    r"\s*(?:"
+    r"[-–|]\s*(?:trendyol|hepsiburada|n11(?:\.com)?|pazarama|pttavm|çiceksepeti|ciceksepeti|idefix|sahibinden(?:\.com)?|amazon(?:\.[a-z.]+)?|alibaba(?:\.com)?|made-in-china(?:\.com)?|indiamart|ebay|etsy|mercadolibre|mercadolivre|allegro|otto|walmart|rakuten|europages|kompass|global\s*sources).*$"
+    r"|\s+[-–|]\s*sayfa\s*\d+.*$|\s+mağazası.*$|\s+ürünleri,?\s*modelleri.*$|\s+online\s+alışveriş.*$|\s+vasıta\s+ilanları.*$|\s+emlak\s+ilanları.*$|\s+-\s+contact\s+details.*$"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def is_valid_storefront_hit(url: str, plat: Dict[str, Any]) -> bool:
+    """Ensure URL represents an actual seller storefront / manufacturer company profile, not a category directory."""
+    parsed = urlsplit(str(url or ""))
+    host = (parsed.hostname or "").lower()
+    path = (parsed.path or "").lower()
+    key = plat.get("key", "")
+    if re.search(r"/(?:arama|search|impcat|proddetail|products-search|hot-china-products|product-directory|market|c/|b\b)", path):
+        return False
+    if key == "sahibinden":
+        return host != "sahibinden.com" and host != "www.sahibinden.com" and host.endswith(".sahibinden.com")
+    if key == "made_in_china":
+        return ".en.made-in-china.com" in host or "/company-" in path
+    if key == "indiamart":
+        segs = [s for s in path.strip("/").split("/") if s]
+        return len(segs) >= 1 and "dir.indiamart.com" not in host and segs[0] not in ("impcat", "proddetail", "city", "search", "aboutus")
+    if key == "alibaba":
+        return "/company_profile" in path or ".en.alibaba.com" in host
+    if key == "europages":
+        return any(h in path for h in ("/company", "/enterprise/", "/firmalar/")) and "/companies/" not in path
+    hints = plat.get("store_path_hints") or ()
+    return any(h in (host + path) for h in hints) if hints else True
+
+
+def match_marketplace_platform(url_or_host: str) -> Optional[Dict[str, Any]]:
+    """Identify marketplace platform configuration from any storefront/product/host string."""
+    raw = str(url_or_host or "").strip().lower()
+    if not raw:
+        return None
+    host = (urlsplit(raw).hostname if "://" in raw else raw).lower().lstrip("www.")
+    if not host:
+        return None
+    for plat in MARKETPLACE_PLATFORMS:
+        for dom in plat["domains"]:
+            if host == dom or host.endswith("." + dom):
+                return plat
+    return None
+
+
+def is_marketplace_domain(host: str) -> bool:
+    """Return True if host belongs to a recognized Turkish or Global marketplace."""
+    return match_marketplace_platform(host) is not None
+
+
+def is_platform_operator_name(name: Any) -> bool:
+    """Guard against mistaking a marketplace platform operator for a 3rd-party seller."""
+    f = _fold(name)
+    if not f or len(f) < 2:
+        return True
+    if f in _PLATFORM_OPERATOR_FOLDS:
+        return True
+    return any(
+        f.startswith(op + " ") and len(f) <= len(op) + 28
+        for op in (
+            "trendyol", "hepsiburada", "ciceksepeti", "dsm grup", "d-market",
+            "dogus planet", "amazon europe", "amazon eu", "indiamart intermesh",
+        )
+    )
+
+
+def clean_marketplace_seller_name(raw_title: Any, url: str = "", platform: Optional[Dict[str, Any]] = None) -> str:
+    """Extract crisp merchant/seller/brand name from storefront page title, URL slug, or company field."""
+    plat = platform or match_marketplace_platform(url)
+    title = re.sub(r"\s+", " ", _html.unescape(str(raw_title or ""))).strip()
+    if title:
+        cleaned = _STORE_SUFFIX_RE.sub("", title).strip(" -–|·:,")
+        if cleaned and not is_platform_operator_name(cleaned):
+            low_f = _fold(cleaned)
+            # Strip generic Sahibinden/search wrappers around actual shop title
+            if plat and plat["key"] == "sahibinden":
+                cleaned = re.sub(
+                    r"\s*(?:ilanları|galeri|emlak|mağaza).*$", "", cleaned, flags=re.I
+                ).strip()
+                parts = cleaned.split()
+                if len(parts) >= 3 and parts[0].lower() in _TR_CITIES_FOLDED:
+                    cleaned = " ".join(parts[2:]) if _fold(parts[1]) not in ("ilanlari",) else cleaned
+            if cleaned and not any(g in low_f for g in (
+                "modelleri ve fiyatlari", "aradigin urun", "online alisveris sitesi",
+                "search results", "products search", "hot china products",
+            )):
+                return cleaned[:140]
+
+    # Fallback: clean URL storefront slug (/magaza/<slug>, <sub>.sahibinden.com, /shop/<slug>)
+    parsed = urlsplit(str(url or ""))
+    host = (parsed.hostname or "").lower()
+    path = parsed.path or ""
+    if plat:
+        if plat.get("subdomain_store") and host:
+            sub = host.split(".")[0]
+            if sub not in ("www", "m", "tr", "en", "dir", "shop") and len(sub) >= 3:
+                return sub.replace("-", " ").title()[:100]
+        m = re.search(r"/(?:magaza/profil|magaza|satici|shop|store|tienda|uzytkownik|seller|companies|firmalar)/([^/?#]+)", path, re.I)
+        if m:
+            slug = re.sub(r"-(?:m|s)-\d+$", "", m.group(1)).replace("-", " ").replace("_", " ").strip()
+            if slug and not is_platform_operator_name(slug):
+                return slug.title()[:100]
+        if plat["key"] == "indiamart":
+            segs = [seg for seg in path.strip("/").split("/") if seg]
+            if segs and segs[0] not in ("impcat", "proddetail", "city", "search"):
+                return segs[0].replace("-", " ").title()[:100]
+    return ""
+
+
+def _extract_balanced_json_object(text: str, key_marker: str) -> Optional[Dict[str, Any]]:
+    """Safely parse the JSON object immediately following a key like '\"seller\":{' in SSR hydration HTML."""
+    idx = text.find(key_marker)
+    if idx < 0:
+        return None
+    brace_start = text.find("{", idx)
+    if brace_start < 0 or brace_start - idx > 40:
+        return None
+    depth = 0
+    in_str = False
+    esc = False
+    limit = min(len(text), brace_start + 16000)
+    for pos in range(brace_start, limit):
+        ch = text[pos]
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                blob = text[brace_start : pos + 1]
+                try:
+                    obj = json.loads(blob)
+                    return obj if isinstance(obj, dict) else None
+                except Exception:
+                    return None
+    return None
+
+
+def _valid_gib_vkn(vkn: str) -> bool:
+    s = re.sub(r"\D", "", str(vkn or ""))
+    if len(s) != 10 or len(set(s)) == 1:
+        return False
+    total = 0
+    for i in range(9):
+        tmp = (int(s[i]) + (9 - i)) % 10
+        total += 9 if tmp == 9 else ((tmp * (2 ** (9 - i))) % 9)
+    return ((10 - (total % 10)) % 10) == int(s[9])
+
+
+def _infer_country_city_for_marketplace(url: str, blob_text: str, plat: Dict[str, Any], default_country: str) -> Tuple[str, str]:
+    host = (urlsplit(str(url or "")).hostname or "").lower().lstrip("www.")
+    country = plat["country"]
+    if country == "Global":
+        for dom_k, (ctry, _iso) in _DOMAIN_COUNTRY_MAP.items():
+            if host == dom_k or host.endswith("." + dom_k):
+                country = ctry
+                break
+        if country == "Global":
+            low = _fold(blob_text[:4000])
+            if "turkey" in low or "turkiye" in low or "+90" in blob_text[:4000]:
+                country = "Türkiye"
+            elif "germany" in low or "deutschland" in low or "+49" in blob_text[:4000]:
+                country = "Almanya"
+            elif "china" in low or "guangdong" in low or "zhejiang" in low or "jiangsu" in low:
+                country = "Çin"
+            elif "india" in low or "mumbai" in low or "delhi" in low or "gujarat" in low:
+                country = "Hindistan"
+            elif "united kingdom" in low or "+44" in blob_text[:4000]:
+                country = "İngiltere"
+            elif default_country and default_country not in ("Global", "Dünya"):
+                country = default_country
+
+    city = ""
+    f_blob = _fold(blob_text[:5000])
+    if country == "Türkiye":
+        for c in _TR_CITIES_FOLDED:
+            if re.search(rf"\b{c}\b", f_blob):
+                city = c.capitalize()
+                if city == "Istanbul":
+                    city = "İstanbul"
+                elif city == "Izmir":
+                    city = "İzmir"
+                break
+    return country, city
+
+
+def parse_marketplace_storefront_html(
+    html_text: str,
+    url: str,
+    platform: Optional[Dict[str, Any]] = None,
+    snippet: str = "",
+) -> Dict[str, Any]:
+    """Parse real 3rd-party seller company, legal IDs (VKN/MERSIS/EU-VAT), phones, emails,
+    external company website links, and discovered sibling store URLs from storefront HTML."""
+    plat = platform or match_marketplace_platform(url) or {
+        "key": "marketplace", "name": "Pazaryeri", "region": "global", "country": "Global", "iso": "TR", "domains": ()
+    }
+    raw = str(html_text or "")
+    low = raw.lower()
+    blocked = any(sig in low[:6000] for sig in _BLOCK_SIGNATURES)
+
+    out: Dict[str, Any] = {
+        "platform_key": plat["key"],
+        "platform_name": plat["name"],
+        "marketplace_region": plat["region"],
+        "storefront_url": url,
+        "seller_name": "",
+        "legal_company_name": "",
+        "external_website": "",
+        "emails": [],
+        "phones": [],
+        "corporate_ids": {"vkn": "", "mersis": "", "kep": "", "eu_vat": ""},
+        "country": plat["country"],
+        "city": "",
+        "address": "",
+        "blocked": blocked,
+        "discovered_store_urls": [],
+    }
+    if not raw or blocked:
+        return out
+
+    # Discover linked store URLs (e.g. N11 search -> /magaza/<slug>, MIC search -> *.en.made-in-china.com)
+    if plat["key"] == "n11":
+        for slug in re.findall(r'href=["\'](?:https://www\.n11\.com)?(/magaza/[a-zA-Z0-9_-]{2,64})', raw):
+            cand = "https://www.n11.com" + slug
+            if cand not in out["discovered_store_urls"]:
+                out["discovered_store_urls"].append(cand)
+    elif plat["key"] == "made_in_china":
+        for sub_u in re.findall(r'https?://[a-z0-9-]+\.en\.made-in-china\.com(?:/contact-info\.html)?', raw, re.I):
+            base = sub_u if sub_u.lower().endswith("contact-info.html") else sub_u.rstrip("/") + "/contact-info.html"
+            if base not in out["discovered_store_urls"]:
+                out["discovered_store_urls"].append(base)
+
+    # 1. N11 exact hydrated seller JSON object (verified live schema)
+    if plat["key"] == "n11":
+        seller_obj = _extract_balanced_json_object(raw, '"seller":{')
+        if isinstance(seller_obj, dict):
+            bname = str(seller_obj.get("businessName") or seller_obj.get("companyName") or "").strip()
+            nick = str(seller_obj.get("nickName") or "").strip()
+            mersis = re.sub(r"\D", "", str(seller_obj.get("mersisNo") or ""))
+            reg_em = str(seller_obj.get("registeredEmail") or "").strip().lower()
+            if bname and not is_platform_operator_name(bname):
+                out["legal_company_name"] = bname[:160]
+                out["seller_name"] = bname[:160]
+            elif nick and not is_platform_operator_name(nick):
+                out["seller_name"] = nick[:120]
+            if len(mersis) == 16:
+                out["corporate_ids"]["mersis"] = mersis
+                if _valid_gib_vkn(mersis[1:11]):
+                    out["corporate_ids"]["vkn"] = mersis[1:11]
+            if reg_em and reg_em.endswith(".kep.tr"):
+                out["corporate_ids"]["kep"] = reg_em
+            elif reg_em and "@" in reg_em:
+                out["emails"].append(reg_em)
+
+    # 2. Generic SSR hydration seller fields (Trendyol / Hepsiburada / Pazarama / AliExpress / Amazon)
+    if not out["legal_company_name"]:
+        for key_rx in (
+            r'"businessName"\s*:\s*"([^"]{3,140})"',
+            r'"officialName"\s*:\s*"([^"]{3,140})"',
+            r'"companyName"\s*:\s*"([^"]{3,140})"',
+            r'"companyTitle"\s*:\s*"([^"]{3,140})"',
+            r'"traderName"\s*:\s*"([^"]{3,140})"',
+            r'"sellerName"\s*:\s*"([^"]{3,120})"',
+            r'"merchantName"\s*:\s*"([^"]{3,120})"',
+        ):
+            m = re.search(key_rx, raw)
+            if m:
+                cand_nm = _html.unescape(m.group(1)).strip()
+                if cand_nm and not is_platform_operator_name(cand_nm):
+                    out["legal_company_name"] = cand_nm[:160]
+                    out["seller_name"] = out["seller_name"] or cand_nm[:160]
+                    break
+
+    # 3. EU DSA / Amazon / eBay / Etsy Business Seller Disclosure HTML blocks
+    visible = re.sub(r"<script[^>]*>.*?</script>|<style[^>]*>.*?</style>", " ", raw, flags=re.S | re.I)
+    visible = re.sub(r"<[^>]+>", " ", _html.unescape(visible))
+    visible = re.sub(r"\s+", " ", visible).strip()
+
+    for lbl_rx in (
+        r"(?:Business Name|Geschäftsname|Firmenname|Legal Name|Trader Name|Şirket Ünvanı|Ticari Ünvan|Satıcı Ünvanı)\s*[:\-]\s*([^|;]{3,110}?)(?=\s+(?:Business|Adresse|Address|VAT|USt|Tax|Phone|Telefon|E-?mail|MERSİS|Handelsregister|$))",
+    ):
+        m_biz = re.search(lbl_rx, visible, re.I)
+        if m_biz:
+            cand_biz = m_biz.group(1).strip(" .,-:")
+            if cand_biz and not is_platform_operator_name(cand_biz):
+                out["legal_company_name"] = out["legal_company_name"] or cand_biz[:140]
+                out["seller_name"] = out["seller_name"] or cand_biz[:140]
+
+    # EU VAT / USt-IdNr / GSTIN / Turkish MERSIS & VKN (strict contextual prefix avoids SKU collisions)
+    m_vat = re.search(
+        r"(?:VAT(?:\s*(?:No|Number|ID))?|USt[\-\s]?IdNr\.?|Steuernummer|TVA|NIP|BTW|Partita\s*IVA|CIF|NIF)\s*[:#\-]?\s*((?:DE|AT|FR|NL|PL|IT|ES|BE|GB)[0-9A-Z]{8,12})\b",
+        visible,
+        re.I,
+    )
+    if m_vat and not out["corporate_ids"]["eu_vat"]:
+        v_code = m_vat.group(1).upper()
+        if not v_code.startswith("DE000"):
+            out["corporate_ids"]["eu_vat"] = v_code
+
+    m_mersis = re.search(r"\b(0[0-9]{15})\b", visible)
+    if m_mersis and not out["corporate_ids"]["mersis"] and _valid_gib_vkn(m_mersis.group(1)[1:11]):
+        out["corporate_ids"]["mersis"] = m_mersis.group(1)
+        out["corporate_ids"]["vkn"] = m_mersis.group(1)[1:11]
+
+    # Address line extraction for EU / Made-in-China / TR seller blocks
+    m_addr = re.search(
+        r"(?:Business Address|Adresse|Contact Address|Adres)\s*[:\-]\s*([^|]{8,160}?)(?=\s+(?:VAT|USt|Phone|Telefon|E-?mail|Send Inquiry|Back to|$))",
+        visible,
+        re.I,
+    )
+    if m_addr:
+        out["address"] = m_addr.group(1).strip(" .,-:")[:180]
+
+    # Title fallback only on storefront/profile pages, never on generic search-listing pages
+    is_search_listing = bool(re.search(r"/(?:arama|search|sr\b|impcat|products-search|sch/)|[?&](?:q|query|searchtext)=", url, re.I))
+    if not out["seller_name"] and not is_search_listing:
+        m_t = re.search(r"<title[^>]*>(.*?)</title>", raw, re.I | re.S)
+        t_txt = m_t.group(1) if m_t else ""
+        out["seller_name"] = clean_marketplace_seller_name(t_txt, url, plat)
+
+    # Extract usable external company website links (ignore platform, social, CDN, ad links)
+    for href in re.findall(r'href=["\'](https?://[^"\'\s<>]+)["\']', raw, re.I):
+        h_host = (urlsplit(href).hostname or "").lower().lstrip("www.")
+        if not h_host or is_marketplace_domain(h_host):
+            continue
+        if any(sk in h_host for sk in (
+            "google.", "facebook.", "instagram.", "twitter.", "x.com", "youtube.",
+            "linkedin.", "tiktok.", "pinterest.", "w3.org", "schema.org",
+            "cloudflare.", "akamaized.", "cloudfront.", "gstatic.", "googleapis.",
+            "apple.com", "play.google.com", "adjust.com", "branch.io", "appsflyer.",
+            "hepsipay.", "trendyoldan.", "n11cdn.", "micstatic.",
+        )):
+            continue
+        # Require reasonable domain length and prefer non-CDN hosts matching seller token if possible
+        if 4 <= len(h_host) <= 70 and "." in h_host:
+            s_toks = [tk for tk in re.findall(r"[a-z0-9]{3,}", _fold(out["seller_name"] or ""))]
+            if s_toks and any(tk in h_host.replace("-", "") for tk in s_toks[:2]):
+                out["external_website"] = f"https://{h_host}"
+                break
+
+    # Extract visible commercial emails (filter platform domains!) and phones
+    for em in re.findall(r"[a-zA-Z0-9._%+\-]{2,64}@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,12}", visible[:60000]):
+        em_l = em.lower()
+        em_dom = em_l.rpartition("@")[2]
+        if em_dom.endswith(".kep.tr"):
+            if not out["corporate_ids"]["kep"]:
+                out["corporate_ids"]["kep"] = em_l
+            continue
+        if is_marketplace_domain(em_dom) or em_dom.startswith("example.") or any(op in em_dom for op in ("sentry.", "wixpress.", "akamaized.")):
+            continue
+        if em_l not in out["emails"]:
+            out["emails"].append(em_l)
+
+    for ph_m in re.findall(r"(?:\+\d{1,3}[\s.\-()]*(?:\d[\s.\-()]*){7,13}|0(?:2\d{2}|3\d{2}|4\d{2}|5\d{2}|850)[\s.\-]*\d{3}[\s.\-]*\d{2}[\s.\-]*\d{2})", visible[:60000]):
+        cleaned_ph = re.sub(r"\s+", " ", ph_m).strip()
+        if cleaned_ph not in out["phones"]:
+            out["phones"].append(cleaned_ph)
+            if len(out["phones"]) >= 6:
+                break
+
+    ctry, cty = _infer_country_city_for_marketplace(url, f"{visible[:3000]} {snippet}", plat, plat["country"])
+    out["country"] = ctry
+    out["city"] = cty
+    return out
+
+
+def build_marketplace_dorks(
+    query: str,
+    scope: str = "hybrid",
+    country: str = "Türkiye",
+    city: str = "",
+    regions: Sequence[str] = ("tr", "global"),
+    platform_keys: Optional[Sequence[str]] = None,
+) -> List[Tuple[Dict[str, Any], str, str]]:
+    """Build targeted storefront & supplier dorks for selected Turkish and Global marketplaces."""
+    q = str(query or "").strip()
+    if not q:
+        return []
+    reg_set = {str(r).lower() for r in (regions or ("tr", "global"))}
+    if scope == "tr":
+        reg_set = {"tr"}
+    elif scope == "world":
+        reg_set = {"global"}
+
+    key_filter = {k.lower() for k in (platform_keys or ())}
+    city_part = f" {city.strip()}" if city and city.strip() else ""
+    out: List[Tuple[Dict[str, Any], str, str]] = []
+
+    if "tr" in reg_set and (not key_filter or any(PLATFORM_BY_KEY[k]["region"] == "tr" for k in key_filter if k in PLATFORM_BY_KEY)):
+        # Group Turkish marketplace storefront dorks cleanly into high-yield queries
+        if not key_filter or "trendyol" in key_filter or "hepsiburada" in key_filter:
+            parts = []
+            if not key_filter or "trendyol" in key_filter:
+                parts.append("site:trendyol.com/magaza")
+            if not key_filter or "hepsiburada" in key_filter:
+                parts.append("site:hepsiburada.com/magaza")
+            out.append((PLATFORM_BY_KEY["trendyol"], f'({" OR ".join(parts)}) "{q}"{city_part}', "tr-TR"))
+
+        if not key_filter or any(k in key_filter for k in ("n11", "pazarama", "pttavm", "ciceksepeti", "idefix")):
+            parts = [
+                PLATFORM_BY_KEY[k]["store_dork"]
+                for k in ("n11", "pazarama", "pttavm", "ciceksepeti", "idefix")
+                if k in PLATFORM_BY_KEY and (not key_filter or k in key_filter)
+            ]
+            if parts:
+                out.append((PLATFORM_BY_KEY["n11"], f'({" OR ".join(parts)}) "{q}"{city_part}', "tr-TR"))
+
+        if not key_filter or any(k in key_filter for k in ("sahibinden", "koctas", "teknosa")):
+            parts = []
+            if not key_filter or "sahibinden" in key_filter:
+                parts.append("site:sahibinden.com")
+            if not key_filter or "koctas" in key_filter:
+                parts.append("site:koctas.com.tr/magaza")
+            if not key_filter or "teknosa" in key_filter:
+                parts.append("site:teknosa.com/magaza")
+            if parts:
+                out.append((PLATFORM_BY_KEY["sahibinden"], f'({" OR ".join(parts)}) "{q}"{city_part}', "tr-TR"))
+
+    if "global" in reg_set and (not key_filter or any(PLATFORM_BY_KEY[k]["region"] == "global" for k in key_filter if k in PLATFORM_BY_KEY)):
+        c_hint = ""
+        if scope == "country" and country and _fold(country) not in ("turkiye", "turkey", "global", "dunya"):
+            c_hint = f" {country}"
+        if not key_filter or any(k in key_filter for k in ("amazon", "ebay", "etsy", "otto", "walmart")):
+            parts = [
+                PLATFORM_BY_KEY[k]["store_dork"]
+                for k in ("amazon", "ebay", "etsy")
+                if not key_filter or k in key_filter
+            ]
+            if parts:
+                out.append((PLATFORM_BY_KEY["amazon"], f'({" OR ".join(parts)}) "{q}"{c_hint}{city_part}', "all"))
+
+        if not key_filter or any(k in key_filter for k in ("alibaba", "made_in_china", "globalsources", "aliexpress")):
+            parts = [
+                PLATFORM_BY_KEY[k]["store_dork"]
+                for k in ("alibaba", "made_in_china", "globalsources")
+                if not key_filter or k in key_filter
+            ]
+            if parts:
+                out.append((PLATFORM_BY_KEY["alibaba"], f'({" OR ".join(parts)}) "{q}" manufacturer OR supplier', "all"))
+
+        if not key_filter or any(k in key_filter for k in ("indiamart", "europages", "kompass", "mercadolibre", "allegro", "rakuten")):
+            parts = [
+                PLATFORM_BY_KEY[k]["store_dork"]
+                for k in ("indiamart", "europages", "kompass", "mercadolibre", "allegro")
+                if not key_filter or k in key_filter
+            ]
+            if parts:
+                out.append((PLATFORM_BY_KEY["europages"], f'({" OR ".join(parts)}) "{q}"{c_hint}', "all"))
+
+    return out
+
+
+async def _fetch_search_results_async(query: str, searxng_url: str, lang: str = "all", max_results: int = 16) -> List[Dict[str, str]]:
+    """Query SearXNG JSON API asynchronously with DDGS fallback."""
+    rows: List[Dict[str, str]] = []
+    if searxng_url and httpx is not None:
+        try:
+            async with httpx.AsyncClient(timeout=4.5) as client:
+                r = await client.get(
+                    f"{searxng_url.rstrip('/')}/search",
+                    params={"q": query, "format": "json", "categories": "general", "language": lang, "pageno": 1},
+                )
+                if r.status_code == 200:
+                    for it in ((r.json() or {}).get("results") or [])[:max_results]:
+                        if it.get("url"):
+                            rows.append({
+                                "url": str(it["url"]),
+                                "title": str(it.get("title") or ""),
+                                "snippet": str(it.get("content") or ""),
+                                "engine": "SearXNG-Pazaryeri",
+                            })
+        except Exception as exc:
+            logging.getLogger(__name__).debug("marketplace searxng query fail: %s", exc)
+    if not rows and _DDGS is not None:
+        def _ddg_sync() -> List[Dict[str, str]]:
+            out_d: List[Dict[str, str]] = []
+            try:
+                with _DDGS(timeout=4.5) as ddgs:
+                    for r in (ddgs.text(query, region="tr-tr" if lang == "tr-TR" else "wt-wt", safesearch="off", max_results=max_results) or []):
+                        if r.get("href"):
+                            out_d.append({
+                                "url": str(r["href"]),
+                                "title": str(r.get("title") or ""),
+                                "snippet": str(r.get("body") or r.get("snippet") or ""),
+                                "engine": "Web-Pazaryeri",
+                            })
+            except Exception as exc:
+                logging.getLogger(__name__).debug("marketplace ddgs query fail: %s", exc)
+            return out_d
+        rows = await asyncio.to_thread(_ddg_sync)
+    return rows
+
+
+async def fetch_marketplace_merchants_intelligence(
+    query: str,
+    scope: str = "hybrid",
+    country: str = "Türkiye",
+    city: str = "",
+    regions: Sequence[str] = ("tr", "global"),
+    platform_keys: Optional[Sequence[str]] = None,
+    searxng_url: str = "",
+    include_live_storefront: bool = True,
+    limit: int = 36,
+    timeout: float = 9.5,
+) -> Dict[str, Any]:
+    """Unified Turkish & Global Marketplace Merchant Discovery + Live Storefront Extraction."""
+    q = str(query or "").strip()[:160]
+    if len(q) < 2:
+        return {"merchants": [], "platforms_used": [], "direct_stores_parsed": 0}
+
+    try:
+        import tier0_enterprise as _ent
+    except Exception:
+        _ent = None  # type: ignore[assignment]
+
+    if not searxng_url and _ent is not None:
+        searxng_url = _ent.resolve_service_url("SEARXNG_URL", "http://127.0.0.1:8088", "/", timeout=1.2)
+
+    rds = _ent.get_redis_client() if _ent is not None else None
+    reg_norm = ",".join(sorted({str(r).lower() for r in (regions or ("tr", "global"))}))
+    plat_norm = ",".join(sorted({k.lower() for k in (platform_keys or ())}))
+    cache_key = "haritalar:mkt:v1:" + hashlib.md5(f"{q.lower()}|{scope}|{country.lower()}|{city.lower()}|{reg_norm}|{plat_norm}".encode()).hexdigest()
+    if rds is not None:
+        try:
+            cached = rds.get(cache_key)
+            if cached:
+                return json.loads(cached)
+        except Exception as exc:
+            logging.getLogger(__name__).debug("marketplace cache read skip: %s", exc)
+
+    dorks = build_marketplace_dorks(q, scope=scope, country=country, city=city, regions=regions, platform_keys=platform_keys)
+    tasks = [
+        asyncio.create_task(_fetch_search_results_async(d_query, searxng_url, lang=d_lang, max_results=14))
+        for _p, d_query, d_lang in dorks
+    ]
+    if tasks:
+        await asyncio.wait(tasks, timeout=min(5.2, timeout * 0.58))
+
+    raw_hits: List[Dict[str, str]] = []
+    seen_urls: Set[str] = set()
+    for tk in tasks:
+        if tk.done() and not tk.cancelled() and not tk.exception():
+            for row in (tk.result() or []):
+                u = row.get("url") or ""
+                if u and u not in seen_urls:
+                    seen_urls.add(u)
+                    raw_hits.append(row)
+        elif not tk.done():
+            tk.cancel()
+
+    merchants_by_key: Dict[str, Dict[str, Any]] = {}
+    direct_crawl_targets: List[Tuple[Dict[str, Any], str, str]] = []
+    platforms_count: Dict[str, int] = {}
+
+    def _register_merchant(item: Dict[str, Any], plat: Dict[str, Any]) -> None:
+        sname = item.get("legal_company_name") or item.get("seller_name") or ""
+        if not sname or is_platform_operator_name(sname):
+            return
+        m_key = f"{plat['key']}:{_fold(sname)[:72]}"
+        platforms_count[plat["name"]] = platforms_count.get(plat["name"], 0) + 1
+        existing = merchants_by_key.get(m_key)
+        if existing is None:
+            merchants_by_key[m_key] = item
+        else:
+            for fk in ("emails", "phones"):
+                vals = list(existing.get(fk) or [])
+                for v in (item.get(fk) or []):
+                    if v not in vals:
+                        vals.append(v)
+                existing[fk] = vals
+            if not existing.get("external_website") and item.get("external_website"):
+                existing["external_website"] = item["external_website"]
+            if len(str(item.get("legal_company_name") or "")) > len(str(existing.get("legal_company_name") or "")):
+                existing["legal_company_name"] = item["legal_company_name"]
+                existing["seller_name"] = item["legal_company_name"]
+            cids = dict(existing.get("corporate_ids") or {})
+            for ck, cv in (item.get("corporate_ids") or {}).items():
+                if cv and not cids.get(ck):
+                    cids[ck] = cv
+            existing["corporate_ids"] = cids
+
+    for hit in raw_hits:
+        u = hit["url"]
+        plat = match_marketplace_platform(u)
+        if not plat:
+            continue
+        if not is_valid_storefront_hit(u, plat):
+            continue
+        # Strip noisy pagination query params on storefronts while preserving seller/store identifiers
+        parsed_clean = urlsplit(u)
+        if parsed_clean.query and not any(k in parsed_clean.query.lower() for k in ("seller=", "sellername=", "merchant")):
+            u = f"{parsed_clean.scheme}://{parsed_clean.netloc}{parsed_clean.path}"
+        title = hit.get("title") or ""
+        snip = hit.get("snippet") or ""
+        seller_nm = clean_marketplace_seller_name(title, u, plat)
+        ctry, cty = _infer_country_city_for_marketplace(u, f"{title} {snip}", plat, country)
+
+        # Queue open storefront URLs (N11 stores, Made-in-China contacts, non-blocked pages) for live extraction
+        if include_live_storefront and plat.get("direct_open"):
+            target_u = u
+            if plat["key"] == "made_in_china" and ".en.made-in-china.com" in u.lower() and "contact-info.html" not in u.lower():
+                parsed_u = urlsplit(u)
+                target_u = f"{parsed_u.scheme}://{parsed_u.netloc}/contact-info.html"
+            if len(direct_crawl_targets) < 6 and any(h in target_u.lower() for h in plat.get("store_path_hints", ())):
+                direct_crawl_targets.append((plat, target_u, snip))
+
+        if seller_nm:
+            # Extract inline phones/emails from snippet (ignoring marketplace boilerplate)
+            parsed_snip = parse_marketplace_storefront_html(f"<html><title>{_html.escape(title)}</title><body>{_html.escape(snip)}</body></html>", u, plat, snippet=snip)
+            parsed_snip["seller_name"] = seller_nm
+            if city and not parsed_snip["city"] and _fold(city) in _fold(f"{title} {snip}"):
+                parsed_snip["city"] = city
+            if not parsed_snip["country"]:
+                parsed_snip["country"] = ctry
+            if not parsed_snip["city"] and cty:
+                parsed_snip["city"] = cty
+            _register_merchant(parsed_snip, plat)
+
+    # Inject direct N11 search discovery only if few direct store URLs were already discovered
+    want_tr = ("tr" in {str(r).lower() for r in (regions or ("tr", "global"))} and scope != "world")
+    key_filter = {k.lower() for k in (platform_keys or ())}
+    if include_live_storefront and _ent is not None and want_tr and (not key_filter or "n11" in key_filter) and len(direct_crawl_targets) < 3:
+        n11_search_u = f"https://www.n11.com/arama?q={quote_plus(q)}"
+        direct_crawl_targets.append((PLATFORM_BY_KEY["n11"], n11_search_u, ""))
+
+    direct_parsed = 0
+    if include_live_storefront and _ent is not None and direct_crawl_targets:
+        c4_ready = bool(_ent.resolve_service_url("CRAWL4AI_URL", "http://127.0.0.1:11235", "/health", timeout=0.9))
+        if c4_ready:
+            async def _crawl_one(plat_cfg: Dict[str, Any], target_url: str, snip_txt: str) -> Optional[Dict[str, Any]]:
+                html_res = await _ent._crawl4ai_fetch_html(target_url, timeout=5.5, delay_before_return=0.3)
+                if not html_res:
+                    return None
+                return parse_marketplace_storefront_html(html_res, target_url, plat_cfg, snippet=snip_txt)
+
+            c_tasks = [
+                asyncio.create_task(_crawl_one(p, u, sn))
+                for p, u, sn in direct_crawl_targets[:6]
+            ]
+            await asyncio.wait(c_tasks, timeout=min(6.0, timeout * 0.6))
+            discovered_n11_stores: List[str] = []
+            for tk in c_tasks:
+                if tk.done() and not tk.cancelled() and not tk.exception():
+                    res = tk.result()
+                    if isinstance(res, dict) and not res.get("blocked"):
+                        direct_parsed += 1
+                        if res.get("seller_name"):
+                            _register_merchant(res, PLATFORM_BY_KEY.get(res["platform_key"], {"key": res["platform_key"], "name": res["platform_name"]}))
+                        for su in (res.get("discovered_store_urls") or [])[:3]:
+                            if su not in discovered_n11_stores and len(discovered_n11_stores) < 3:
+                                discovered_n11_stores.append(su)
+                elif not tk.done():
+                    tk.cancel()
+
+            # Follow up to 3 freshly discovered N11 seller storefronts to get exact VKN/MERSIS/Unvan
+            if discovered_n11_stores:
+                n11_plat = PLATFORM_BY_KEY["n11"]
+                s_tasks = [asyncio.create_task(_crawl_one(n11_plat, su, "")) for su in discovered_n11_stores[:3]]
+                await asyncio.wait(s_tasks, timeout=4.2)
+                for stk in s_tasks:
+                    if stk.done() and not stk.cancelled() and not stk.exception():
+                        sres = stk.result()
+                        if isinstance(sres, dict) and not sres.get("blocked") and sres.get("seller_name"):
+                            direct_parsed += 1
+                            _register_merchant(sres, n11_plat)
+                    elif not stk.done():
+                        stk.cancel()
+
+    merchants_list = list(merchants_by_key.values())[:limit]
+    platforms_used = [f"L2:Pazaryeri-{pname} ({cnt})" for pname, cnt in platforms_count.items()]
+    result_payload = {
+        "merchants": merchants_list,
+        "platforms_used": platforms_used,
+        "direct_stores_parsed": direct_parsed,
+    }
+    if merchants_list and rds is not None:
+        try:
+            rds.setex(cache_key, 1800, json.dumps(result_payload, ensure_ascii=False))
+        except Exception as exc:
+            logging.getLogger(__name__).debug("marketplace cache write skip: %s", exc)
+    return result_payload

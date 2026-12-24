@@ -159,6 +159,13 @@ BAD_EMAIL_DOMAINS = (
     'cpanel.net', 'plesk.com', 'noreply.github.com', 'users.noreply.github.com',
     'kep.tr', 'destek.yandex.com.tr', 'support.yandex.ru', 'yandex-team.ru', 'support.google.com',
     'search-engine-record.com', 'searxng.org', 'bing.com', 'duckduckgo.com',
+    'trendyol.com', 'hepsiburada.com', 'n11.com', 'sahibinden.com', 'pazarama.com',
+    'pttavm.com', 'ciceksepeti.com', 'idefix.com', 'koctas.com.tr', 'teknosa.com',
+    'amazon.com', 'amazon.de', 'amazon.co.uk', 'amazon.com.tr', 'amazon.fr', 'amazon.it', 'amazon.es',
+    'alibaba.com', 'alibaba-inc.com', 'aliexpress.com', 'made-in-china.com', 'indiamart.com',
+    'ebay.com', 'ebay.de', 'ebay.co.uk', 'etsy.com', 'mercadolibre.com', 'mercadolibre.com.mx',
+    'mercadolivre.com.br', 'allegro.pl', 'otto.de', 'walmart.com', 'rakuten.co.jp', 'rakuten.com',
+    'europages.com', 'kompass.com', 'globalsources.com',
     'mailinator.com', 'tempmail.com', 'guerrillamail.com', '10minutemail.com', 'yopmail.com',
 )
 BAD_EMAIL_SUBDOMAIN_ROOTS = (

@@ -569,6 +569,13 @@
     'wordpress.org', 'w3.org', 'schema.org', 'creativecommons.org', 'cloudflare.com', 'gravatar.com',
     'destek.yandex.com.tr', 'support.yandex.ru', 'yandex-team.ru', 'support.google.com',
     'search-engine-record.com', 'searxng.org', 'bing.com', 'duckduckgo.com',
+    'trendyol.com', 'hepsiburada.com', 'n11.com', 'sahibinden.com', 'pazarama.com',
+    'pttavm.com', 'ciceksepeti.com', 'idefix.com', 'koctas.com.tr', 'teknosa.com',
+    'amazon.com', 'amazon.de', 'amazon.co.uk', 'amazon.com.tr', 'amazon.fr', 'amazon.it', 'amazon.es',
+    'alibaba.com', 'alibaba-inc.com', 'aliexpress.com', 'made-in-china.com', 'indiamart.com',
+    'ebay.com', 'ebay.de', 'ebay.co.uk', 'etsy.com', 'mercadolibre.com', 'mercadolibre.com.mx',
+    'mercadolivre.com.br', 'allegro.pl', 'otto.de', 'walmart.com', 'rakuten.co.jp', 'rakuten.com',
+    'europages.com', 'kompass.com', 'globalsources.com',
     'noreply.github.com', 'users.noreply.github.com', 'mailinator.com', 'tempmail.com', 'guerrillamail.com', 'yopmail.com'
   ]);
   const JUNK_EMAIL_SUBDOMAIN_ROOTS = [
@@ -4459,6 +4466,7 @@
     launchpad: { id: 'viewLaunchpad', breadcrumb: 'B2B Haritalar', title: 'Kısayollarım', taskbarTitle: 'Masaüstü' },
     search: { id: 'viewSearch', breadcrumb: 'B2B Haritalar / İstihbarat', title: '01. Firma & İstihbarat Arama', taskbarTitle: 'B2B Haritalar \\ Firma Arama' },
     maps_harvester: { id: 'viewKeywordHarvester', breadcrumb: 'B2B Haritalar / Canlı Harita Avcısı', title: '08. Canlı Harita Avcısı (Yandex · Bing · OSM)', taskbarTitle: 'B2B Haritalar \\ Canlı Harita Avcısı' },
+    marketplace_harvester: { id: 'viewKeywordHarvester', breadcrumb: 'B2B Haritalar / Pazaryerleri Avcısı', title: '09. Pazaryerleri Avcısı (TR & Global Satıcılar)', taskbarTitle: 'B2B Haritalar \\ Pazaryerleri Avcısı' },
     keyword_harvester: { id: 'viewKeywordHarvester', breadcrumb: 'B2B Haritalar / Anahtar Kelime Avcısı', title: '07. Tier-0 Anahtar Kelime Telefon & Mail Avcısı', taskbarTitle: 'B2B Haritalar \\ Anahtar Kelime Avcısı' },
     export: { id: 'viewExport', breadcrumb: 'B2B Haritalar / Veri İhracatı', title: '02. Toplu Excel & Veri İhracatı', taskbarTitle: 'B2B Haritalar \\ Toplu Excel' },
     enrich: { id: 'viewEnrich', breadcrumb: 'B2B Haritalar / İletişim', title: '03. E-Posta & İletişim Tarama', taskbarTitle: 'B2B Haritalar \\ E-Posta Tarama' },
@@ -4528,12 +4536,20 @@
 
     const kwWinTitle = $('kwViewTitle');
     if (kwWinTitle) {
-      kwWinTitle.textContent = key === 'maps_harvester'
-        ? 'B2B Haritalar \\ 08. Canlı Harita Avcısı (Yandex Harita + Bing Maps + OSM)'
-        : 'B2B Haritalar \\ 07. Tier-0 Anahtar Kelime Telefon & Mail İstihbaratı';
+      if (key === 'maps_harvester') {
+        kwWinTitle.textContent = 'B2B Haritalar \\ 08. Canlı Harita Avcısı (Yandex Harita + Bing Maps + OSM)';
+      } else if (key === 'marketplace_harvester') {
+        kwWinTitle.textContent = 'B2B Haritalar \\ 09. Türkiye & Global Pazaryerleri Satıcı Avcısı';
+      } else {
+        kwWinTitle.textContent = 'B2B Haritalar \\ 07. Tier-0 Anahtar Kelime Telefon & Mail İstihbaratı';
+      }
     }
     if (key === 'maps_harvester') {
       if ($('kwVecMaps')) $('kwVecMaps').checked = true;
+      setTimeout(() => { if ($('kwInput')) $('kwInput').focus(); }, 60);
+    } else if (key === 'marketplace_harvester') {
+      if ($('kwVecMarketplaces')) $('kwVecMarketplaces').checked = true;
+      if ($('kwMarketplaceBar')) $('kwMarketplaceBar').hidden = false;
       setTimeout(() => { if ($('kwInput')) $('kwInput').focus(); }, 60);
     }
 
@@ -5427,6 +5443,7 @@
       crawlQueue: [],
       sourcesUsed: [],
       kpiFilter: 'all',
+      mktRegion: 'both',
       textFilter: '',
       page: 0,
       abortCtrl: null,
@@ -5449,6 +5466,8 @@
       setChip('n8n', Boolean(ent.n8n_active), `n8n DAG: ${ent.n8n_active ? 'Aktif' : 'Yerel'}`);
       setChip('crawl4ai', Boolean(ent.crawl4ai_spa_active), `Crawl4AI SPA: ${ent.crawl4ai_spa_active ? 'Aktif' : 'Kapalı'}`);
       setChip('maps', ent.maps_engines_active !== false, `Harita Motoru: ${ent.maps_browser_engines_active ? 'Yandex+Bing+OSM' : 'OSM+Nominatim'}`);
+      const mktCnt = Number(ent.marketplace_platforms_count || 25);
+      setChip('marketplaces', ent.marketplace_engines_active !== false, `Pazaryerleri: ${fmt(mktCnt)} Platform`);
       setChip('gliner', Boolean(ent.gliner_model_warm || ent.gliner_package_available), `GLiNER NER: ${ent.gliner_model_warm ? 'Hazır' : (ent.gliner_package_available ? 'Yüklenir' : 'Regex')}`);
       setChip('reacher', Boolean(ent.reacher_smtp_active), `Reacher SMTP: ${ent.reacher_smtp_active ? (ent.reacher_fcrdns_host || 'Açık') : 'DNS MX'}`);
       const dlqN = (dlq && dlq.total) || 0;
@@ -5577,6 +5596,7 @@
         if (state.kpiFilter === 'has_wa' && !hasWa) return false;
         if (state.kpiFilter === 'has_dm' && !hasDm) return false;
         if (state.kpiFilter === 'smtp_ok' && !eds.some(ed => ed.smtp_status === 'deliverable' || ed.smtp_status === 'resolved_verified')) return false;
+        if (state.kpiFilter === 'has_mkt' && !(r.storefront_url || r.marketplace_platform)) return false;
         if (state.kpiFilter === 'dept_email' && !hasDept) return false;
         if (state.kpiFilter === 'tr_only' && !isTr) return false;
         if (state.kpiFilter === 'intl_only' && isTr) return false;
@@ -5587,6 +5607,8 @@
             r.city,
             r.country,
             r.website,
+            r.marketplace_platform,
+            r.storefront_url,
             (r.emails || []).join(' '),
             (r.phone_numbers || []).join(' '),
             (r.decision_makers || []).map(d => `${d.name} ${d.title}`).join(' '),
@@ -5605,6 +5627,7 @@
       let dm = 0;
       let dept = 0;
       let smtp = 0;
+      let mkt = 0;
       let tr = 0;
 
       for (const r of state.records) {
@@ -5617,6 +5640,7 @@
         if ((r.decision_makers || []).length) dm += r.decision_makers.length;
         const eds = r.email_details || [];
         if (eds.some(ed => ed.smtp_status === 'deliverable' || ed.smtp_status === 'resolved_verified')) smtp++;
+        if (r.storefront_url || r.marketplace_platform) mkt++;
         if (eds.some(ed => String(ed.role || '').startsWith('🎯') || String(ed.role || '').startsWith('👤'))) dept++;
         if (String(r.country || '').toLowerCase().includes('türkiye') || rsPh.some(p => String(p).startsWith('+90'))) tr++;
       }
@@ -5629,6 +5653,7 @@
       if ($('kwKpiExecs')) $('kwKpiExecs').textContent = fmt(dm);
       if ($('kwKpiDeptEmails')) $('kwKpiDeptEmails').textContent = fmt(dept);
       if ($('kwKpiSmtp')) $('kwKpiSmtp').textContent = fmt(smtp);
+      if ($('kwKpiMarketplaces')) $('kwKpiMarketplaces').textContent = fmt(mkt);
       if ($('kwKpiTr')) $('kwKpiTr').textContent = fmt(tr);
       if ($('kwKpiIntl')) $('kwKpiIntl').textContent = fmt(Math.max(0, state.records.length - tr));
     }
@@ -5682,6 +5707,10 @@
         ).join('');
         const wsUrl = safeHttpUrl(r.website);
         const wsHtml = wsUrl ? `<a href="${esc(wsUrl)}" target="_blank" rel="noopener">${esc(r.domain || wsUrl)}</a>` : '';
+        const storeUrl = safeHttpUrl(r.storefront_url);
+        const mktHtml = (r.marketplace_platform || storeUrl)
+          ? `<div style="margin-top:4px">${storeUrl ? `<a class="kw-stage-chip" href="${esc(storeUrl)}" target="_blank" rel="noopener">🛒 ${esc(r.marketplace_platform || 'Mağaza')}</a>` : `<span class="kw-stage-chip">🛒 ${esc(r.marketplace_platform)}</span>`}</div>`
+          : '';
         const cids = r.corporate_ids || {};
         const cidParts = ['vkn', 'mersis', 'eu_vat', 'lei', 'wikidata_qid'].filter(k => cids[k]).map(k => `${k.toUpperCase()}: ${esc(cids[k])}`);
         const cidHtml = cidParts.length ? `<div style="margin-top:4px; font-size:11px; color:var(--muted)">${cidParts.join(' · ')}</div>` : '';
@@ -5694,7 +5723,7 @@
           <td>${esc([r.city, r.country].filter(Boolean).join(', ') || '—')}</td>
           <td>${phones || '<span style="color:var(--muted)">—</span>'}<div style="margin-top:4px">${was}</div></td>
           <td>${emails || '<span style="color:var(--muted)">—</span>'}</td>
-          <td>${wsHtml || '<span style="color:var(--muted)">—</span>'}${cidHtml}</td>
+          <td>${wsHtml || (mktHtml ? '' : '<span style="color:var(--muted)">—</span>')}${mktHtml}${cidHtml}</td>
         </tr>`;
       }).join('');
 
@@ -5863,6 +5892,8 @@
         limit: Number(kwLimit ? kwLimit.value : 500) || 500,
         useLocal: $('kwVecLocal') ? $('kwVecLocal').checked : true,
         useMaps: $('kwVecMaps') ? $('kwVecMaps').checked : true,
+        useMarketplaces: $('kwVecMarketplaces') ? $('kwVecMarketplaces').checked : true,
+        marketplaceRegions: state.mktRegion === 'tr' ? ['tr'] : (state.mktRegion === 'global' ? ['global'] : ['tr', 'global']),
         useWeb: $('kwVecWeb') ? $('kwVecWeb').checked : true,
         useGithub: $('kwVecGithub') ? $('kwVecGithub').checked : true,
         usePermSmtp: $('kwVecPermSmtp') ? $('kwVecPermSmtp').checked : true,
@@ -5870,7 +5901,7 @@
         autoStream: $('kwAutoStream') ? $('kwAutoStream').checked : true,
       };
 
-      setUiRunning(true, 18, `Faz 1: "${kw}" için 1.73M FTS5 + Canlı Haritalar (Yandex/Bing/OSM) + Web OSINT taranıyor…`);
+      setUiRunning(true, 18, `Faz 1: "${kw}" için 1.73M FTS5 + Canlı Haritalar + TR & Global Pazaryerleri + Web OSINT taranıyor…`);
       if (elapsedTag) {
         elapsedTag.textContent = 'Çalışıyor…';
         elapsedTag.className = 'badge dist';
@@ -5904,6 +5935,8 @@
           target_limit: opts.limit,
           use_local_db: opts.useLocal,
           use_maps: opts.useMaps,
+          use_marketplaces: opts.useMarketplaces,
+          marketplace_regions: opts.marketplaceRegions,
           use_web: opts.useWeb,
           use_github: opts.useGithub,
           use_permutation_smtp: opts.usePermSmtp,
@@ -5964,9 +5997,82 @@
         } else {
           if (elapsedTag) {
             elapsedTag.textContent = 'Hata';
-            elapsedTag.className = 'badge dist';
+            elapsedTag.className = 'badge danger';
           }
-          setUiRunning(false, 0, `Tarama hatası: ${err.message || err}`);
+          setUiRunning(false, 0, `Hata: ${err.message || err}`);
+        }
+      }
+    }
+
+    async function runMarketplaceDirectSearch() {
+      const kw = (kwInput.value || '').trim();
+      if (kw.length < 2) {
+        streamStatus.textContent = 'Pazaryeri araması için en az 2 karakterlik terim girin.';
+        return;
+      }
+      if (state.abortCtrl) state.abortCtrl.abort();
+      const ctrl = new AbortController();
+      state.abortCtrl = ctrl;
+      state.keyword = kw;
+      state.page = 0;
+
+      const regs = state.mktRegion === 'tr' ? ['tr'] : (state.mktRegion === 'global' ? ['global'] : ['tr', 'global']);
+      setUiRunning(true, 28, `"${kw}" için Türkiye & Global Pazaryerleri (Trendyol · HB · N11 · Sahibinden · Amazon · Alibaba · Made-in-China · IndiaMART · eBay) taranıyor…`);
+      if (elapsedTag) {
+        elapsedTag.textContent = 'Pazaryerleri…';
+        elapsedTag.className = 'badge dist';
+      }
+      if (!turboConnected) await probeTurboBridge(true);
+      if (!turboConnected) {
+        setUiRunning(false, 0, 'Canlı pazaryeri taraması için sunucu bağlantısı gerekli.');
+        return;
+      }
+      try {
+        const res = await turboApi('keyword/marketplaces_search', {
+          query: kw,
+          scope: kwScope ? kwScope.value : 'hybrid',
+          country: kwCountry ? kwCountry.value : 'Türkiye',
+          city: kwCity ? kwCity.value.trim() : '',
+          regions: regs,
+          include_live_storefront: true,
+          crawl_sites: true,
+          limit: 40,
+        }, 24000, ctrl.signal);
+
+        state.records = (Array.isArray(res.records) ? res.records : []).map(rec => ({
+          ...rec,
+          emails: (rec.emails || []).filter(isUsableCommercialEmail),
+          email_details: (rec.email_details || []).filter(ed => isUsableCommercialEmail(ed.email)),
+        }));
+        state.crawlQueue = Array.isArray(res.crawl_queue) ? res.crawl_queue : [];
+        state.sourcesUsed = Array.isArray(res.sources_used) ? res.sources_used : [];
+        state.lastElapsedMs = Number(res.elapsed_ms || 0);
+        updateKpis();
+        renderTable();
+        if (sourcesTag) sourcesTag.textContent = state.sourcesUsed.join(' · ');
+
+        if (state.crawlQueue.length && $('kwAutoStream') && $('kwAutoStream').checked && !ctrl.signal.aborted) {
+          await streamEnrichQueue(state.crawlQueue.slice(0, 16), {
+            scope: kwScope ? kwScope.value : 'hybrid',
+            country: kwCountry ? kwCountry.value : 'Türkiye',
+            usePermSmtp: $('kwVecPermSmtp') ? $('kwVecPermSmtp').checked : true,
+            verifyMx: $('kwVecMx') ? $('kwVecMx').checked : true,
+          }, ctrl.signal);
+        }
+        if (elapsedTag) {
+          elapsedTag.textContent = `${Math.round(state.lastElapsedMs)} ms · Pazaryeri`;
+          elapsedTag.className = 'badge mx-ok';
+        }
+        setUiRunning(false, 100, `Pazaryeri araması tamamlandı: "${kw}" için ${fmt(state.records.length)} satıcı/marka kaydı (${state.sourcesUsed.join(' · ') || 'Pazaryerleri'}).`);
+      } catch (err) {
+        if (err.name === 'AbortError') {
+          setUiRunning(false, 100, `Pazaryeri araması durduruldu (${fmt(state.records.length)} kayıt).`);
+        } else {
+          if (elapsedTag) {
+            elapsedTag.textContent = 'Hata';
+            elapsedTag.className = 'badge danger';
+          }
+          setUiRunning(false, 0, `Pazaryeri arama hatası: ${err.message || err}`);
         }
       }
     }
@@ -6084,6 +6190,22 @@
     }
     setTimeout(refreshEnterpriseStatus, 900);
     window.addEventListener('tier0:bridge-ready', refreshEnterpriseStatus);
+    document.querySelectorAll('[data-mkt-region]').forEach(pill => {
+      pill.addEventListener('click', () => {
+        document.querySelectorAll('[data-mkt-region]').forEach(x => x.classList.remove('is-active'));
+        pill.classList.add('is-active');
+        state.mktRegion = pill.getAttribute('data-mkt-region') || 'both';
+        if ($('kwVecMarketplaces')) $('kwVecMarketplaces').checked = true;
+      });
+    });
+    const mktDirectBtn = $('kwMarketplaceDirectBtn');
+    if (mktDirectBtn) mktDirectBtn.addEventListener('click', runMarketplaceDirectSearch);
+    const kwVecMkt = $('kwVecMarketplaces');
+    if (kwVecMkt && $('kwMarketplaceBar')) {
+      kwVecMkt.addEventListener('change', () => {
+        $('kwMarketplaceBar').hidden = !kwVecMkt.checked;
+      });
+    }
     if (discoverMoreBtn) discoverMoreBtn.addEventListener('click', discoverAndStreamMore);
     if (kwCountry) {
       kwCountry.addEventListener('change', () => {
@@ -6114,8 +6236,8 @@
     }
     if (prevBtn) prevBtn.addEventListener('click', () => { state.page--; renderTable(); });
     if (nextBtn) nextBtn.addEventListener('click', () => { state.page++; renderTable(); });
-    if (copyEmailsBtn) copyEmailsBtn.addEventListener('click', () => copyList('emails', copyEmailsBtn, '✉ Tüm Mailleri Kopyala'));
-    if (copyPhonesBtn) copyPhonesBtn.addEventListener('click', () => copyList('phone_numbers', copyPhonesBtn, '📞 Tüm Telefonları Kopyala'));
+    if (copyEmailsBtn) copyEmailsBtn.addEventListener('click', () => copyList('emails', copyEmailsBtn, '✉ Mailleri Kopyala'));
+    if (copyPhonesBtn) copyPhonesBtn.addEventListener('click', () => copyList('phone_numbers', copyPhonesBtn, '📞 Telefonları Kopyala'));
     if (exportXlsxBtn) exportXlsxBtn.addEventListener('click', () => triggerExport('xlsx'));
     if (exportCsvBtn) exportCsvBtn.addEventListener('click', () => triggerExport('csv'));
   }

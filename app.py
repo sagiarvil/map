@@ -860,6 +860,10 @@ class Handler(BaseHTTPRequestHandler):
                         'enterprise': _tier0_ent.get_enterprise_capabilities(),
                         'flywheel': _tier0_ent.get_flywheel_stats(),
                         'dlq': _tier0_ent.get_dlq_summary(limit=10),
+                        'marketplaces': [
+                            {'key': m['key'], 'name': m['name'], 'region': m['region']}
+                            for m in getattr(keyword_harvester, 'list_marketplace_platforms', lambda: [])()
+                        ],
                     })
                 return
             if p.path == '/api/keyword/stream':
@@ -1011,6 +1015,9 @@ class Handler(BaseHTTPRequestHandler):
                 use_gh = bool(d.get('use_github', True))
                 use_ct = bool(d.get('use_ct', False))
                 use_maps = bool(d.get('use_maps', True))
+                use_mkts = bool(d.get('use_marketplaces', True))
+                mkt_regions = tuple(d.get('marketplace_regions') or ('tr', 'global'))
+                mkt_platforms = d.get('marketplace_platforms') or None
                 fast_p1 = bool(d.get('fast_phase1', True))
                 if fast_p1:
                     res = keyword_harvester.harvest_phase1_instant(
@@ -1025,6 +1032,9 @@ class Handler(BaseHTTPRequestHandler):
                         use_github=use_gh,
                         use_ct=use_ct,
                         use_maps=use_maps,
+                        use_marketplaces=use_mkts,
+                        marketplace_regions=mkt_regions,
+                        marketplace_platforms=mkt_platforms,
                     )
                     if bool(d.get('start_stream', False)):
                         res['job_id'] = keyword_harvester.start_persistent_stream_job(
@@ -1038,6 +1048,9 @@ class Handler(BaseHTTPRequestHandler):
                             use_permutation_smtp=bool(d.get('use_permutation_smtp', True)),
                             verify_mx=bool(d.get('verify_mx', True)),
                             use_maps=use_maps,
+                            use_marketplaces=use_mkts,
+                            marketplace_regions=mkt_regions,
+                            marketplace_platforms=mkt_platforms,
                         )
                 else:
                     res = keyword_harvester.harvest_contacts_by_keyword(
@@ -1054,7 +1067,28 @@ class Handler(BaseHTTPRequestHandler):
                         use_permutation_smtp=bool(d.get('use_permutation_smtp', True)),
                         verify_mx=bool(d.get('verify_mx', True)),
                         use_maps=use_maps,
+                        use_marketplaces=use_mkts,
+                        marketplace_regions=mkt_regions,
+                        marketplace_platforms=mkt_platforms,
                     )
+                self.out(res)
+                return
+            if p == '/api/keyword/marketplaces_search':
+                q_str = str(d.get('query', '') or d.get('keyword', '')).strip()
+                if len(q_str) < 2:
+                    raise ValueError('Pazaryeri araması için en az 2 karakter gerekli')
+                res = keyword_harvester.search_live_marketplaces_direct(
+                    query=q_str,
+                    scope=str(d.get('scope', 'hybrid')).strip().lower() or 'hybrid',
+                    country=str(d.get('country', 'Türkiye')).strip() or 'Türkiye',
+                    city=str(d.get('city', '')).strip()[:100],
+                    regions=tuple(d.get('regions') or d.get('marketplace_regions') or ('tr', 'global')),
+                    platforms=d.get('platforms') or d.get('marketplace_platforms') or None,
+                    include_live_storefront=bool(d.get('include_live_storefront', True)),
+                    crawl_sites=bool(d.get('crawl_sites', True)),
+                    limit=max(5, min(80, int(d.get('limit', 36)))),
+                    db_path=getattr(s, 'path', DATA / 'leads.sqlite3'),
+                )
                 self.out(res)
                 return
             if p == '/api/keyword/maps_search':
