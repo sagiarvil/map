@@ -5,12 +5,11 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>B2B Haritalar — İstihbarat &amp; Cari Keşif Fabrikası</title>
   <meta name="description" content="B2B Haritalar mimarisiyle 81 ilde kurumsal firma arama, NACE Rev. 2, WhatsApp, e-Fatura istihbaratı ve ERP cari kartı oluşturma merkezi.">
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%237C3532'/%3E%3Cpath d='M9 22V10h3.5v4.5h7V10H23v12h-3.5v-4.5h-7V22z' fill='%23fff'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="/style.css?v=11.2.0">
-  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" defer></script>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%230F172A'/%3E%3Crect y='28' width='32' height='4' fill='%23009999'/%3E%3Cpath d='M9 21V10h3.5v4.5h7V10H23v11h-3.5v-4.5h-7V21z' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://unpkg.com" crossorigin>
+  <link rel="stylesheet" href="/style.css?v=12.0.0">
   <script src="/xlsx-engine.js?v=7.5.5" defer></script>
-  <script src="/app.js?v=11.8.0" defer></script>
+  <script src="/app.js?v=12.0.0" defer></script>
 </head>
 <body class="flow-home">
   <!-- AppFlow Header Bar -->
@@ -427,16 +426,12 @@
 
       <section id="searchMapWrap" class="card map-panel" hidden>
         <div class="map-panel-head">
-          <strong id="searchMapTitle">🗺️ Kurumsal Konum &amp; Dağılım Haritası (Açık Tema Vektör)</strong>
-          <small class="text-muted">Pinlere tıklayarak firma iletişim bilgilerini görebilir ve tek tıkla ERP cari kartı açabilirsiniz.</small>
+          <strong id="searchMapTitle">🗺️ Kurumsal Konum Haritası</strong>
         </div>
         <div id="searchMapCanvas" class="map-canvas"></div>
       </section>
 
-      <section id="emptyPrompt" class="empty-hero">
-        <p class="empty-title">Aramaya Başlayın</p>
-        <p class="empty-desc">Yukarıdan <strong>Sektör</strong> ve <strong>İl / Şehir</strong> seçip <strong>Firmaları Listele</strong> butonuna basın.</p>
-      </section>
+      <section id="emptyPrompt" class="empty-hero" hidden></section>
 
       <section id="resultsSection" class="card results-card" aria-label="Firma sonuç listesi" hidden>
         <div class="summary-bar">
@@ -507,9 +502,7 @@
       </div>
 
       <div class="card">
-        <h3>Toplu Excel (.xlsx) &amp; CSV Dışa Aktarım</h3>
-        <p class="text-muted">Seçili ülke, il ve sektöre ait doğrulanmış firmaları tek tıkla indirin.</p>
-        <div class="form-grid" style="margin-top:16px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr))">
+        <div class="form-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr))">
           <div class="field">
             <label for="exportSectorInput">Sektör / Faaliyet Alanı</label>
             <input id="exportSectorInput" type="text" list="sectorSuggestions" value="Mobilya" placeholder="Örn: İnşaat, Mutfak, Mobilya…">
@@ -530,15 +523,15 @@
           </div>
         </div>
 
-        <p style="margin:14px 0 0; font-size:13px; color:var(--muted)">
-          <strong id="exportStatusTitle" style="color:var(--ink)">Hazır Portföy:</strong>
-          <span id="exportStatusDesc">Sektör ve il seçip Excel (.xlsx) veya CSV olarak indirin.</span>
-        </p>
+        <div style="margin-top:12px; font-size:12.5px; color:var(--muted)">
+          <strong id="exportStatusTitle" style="color:var(--ink)">Hazır Portföy</strong> ·
+          <span id="exportStatusDesc"></span>
+        </div>
 
-        <div class="action-bar" style="margin-top:20px; display:flex; gap:10px; flex-wrap:wrap">
-          <button id="exportWorkspaceXlsxBtn" type="button" class="btn btn-primary">Seçili Listeyi Excel (.xlsx) İndir</button>
-          <button id="exportWorkspaceCsvBtn" type="button" class="btn btn-secondary">CSV Olarak İndir</button>
-          <button id="jumpSearchFromExportBtn" type="button" class="btn btn-secondary">← Firma &amp; İstihbarat Arama Ekranına Git</button>
+        <div class="action-bar" style="margin-top:14px; display:flex; gap:10px; flex-wrap:wrap">
+          <button id="exportWorkspaceXlsxBtn" type="button" class="btn btn-primary">Excel (.xlsx) İndir</button>
+          <button id="exportWorkspaceCsvBtn" type="button" class="btn btn-secondary">CSV İndir</button>
+          <button id="jumpSearchFromExportBtn" type="button" class="btn btn-secondary">← Firma Arama</button>
         </div>
       </div>
     </section>
@@ -559,67 +552,61 @@
 
       <div class="card">
         <h3>Toplu Web İletişim Tarayıcısı</h3>
-        <p class="text-muted">Seçilen il ve sektördeki firma web sitelerinden doğrulanmış e-posta ve telefonları çıkarın.</p>
-        <div class="action-bar" style="margin-top:16px">
-          <button id="enrichStartBtn" type="button" class="btn btn-primary">Taramayı Başlat &amp; Kuyruğa Ekle</button>
+        <div class="action-bar" style="margin-top:12px">
+          <button id="enrichStartBtn" type="button" class="btn btn-primary">Taramayı Başlat</button>
           <button id="enrichPauseBtn" type="button" class="btn btn-secondary">Duraklat</button>
-        </div>
-        <div id="enrichLiveStatus" style="margin-top:14px; font-weight:550; color:var(--text-muted)">
-          Durum: Hazır.
+          <span id="enrichLiveStatus" style="font-size:12.5px; font-weight:600; color:var(--muted)">Hazır</span>
         </div>
       </div>
 
-      <div class="card" style="margin-top:16px">
-        <h3>🔍 Tekil Site İletişim &amp; DNS İstihbaratı</h3>
-        <p class="text-muted">Şirket web sitesinden canlı telefon, e-posta ve DNS doğrulama bilgisini çıkarın.</p>
-        <div class="form-grid" style="margin-top:12px; grid-template-columns: 2fr auto">
+      <div class="card" style="margin-top:14px">
+        <h3>🔍 Tekil Site İletişim &amp; DNS</h3>
+        <div class="form-grid" style="margin-top:10px; grid-template-columns: 1fr auto">
           <div class="field">
-            <label for="singleCrawlUrlInput">Şirket Web Sitesi veya Alan Adı</label>
-            <input id="singleCrawlUrlInput" type="text" placeholder="Örn: https://sirket.com.tr veya arcelik.com.tr">
+            <label for="singleCrawlUrlInput">Web Sitesi / Alan Adı</label>
+            <input id="singleCrawlUrlInput" type="text" placeholder="https://sirket.com.tr">
           </div>
           <div class="field" style="justify-content:flex-end">
-            <button id="singleCrawlBtn" type="button" class="btn btn-primary" style="height:42px">Canlı İstihbarat Çıkar</button>
+            <button id="singleCrawlBtn" type="button" class="btn btn-primary" style="height:40px">İstihbarat Çıkar</button>
           </div>
         </div>
-        <div id="singleCrawlResultBox" style="margin-top:16px; padding:14px 16px; background:var(--surface-alt); border:1px solid var(--line); border-radius:8px" hidden></div>
+        <div id="singleCrawlResultBox" style="margin-top:14px; padding:12px 14px; background:var(--surface-alt); border:1px solid var(--line); border-radius:4px" hidden></div>
       </div>
 
-      <div class="card" style="margin-top:16px">
-        <h3>📄 PDF Katalog &amp; Fiyat Listesi Okuyucu</h3>
-        <p class="text-muted">Kurumsal <code>.pdf</code> dosyasından veya URL'sinden e-posta, telefon ve VKN çıkarın.</p>
-        <div class="form-grid" style="margin-top:12px; grid-template-columns: 1fr 1.5fr auto">
+      <div class="card" style="margin-top:14px">
+        <h3>📄 PDF Katalog Analizi</h3>
+        <div class="form-grid" style="margin-top:10px; grid-template-columns: 1fr 1fr auto">
           <div class="field">
-            <label for="pdfExtractFileInput">Yerel PDF Seç (Maks. 10 MB)</label>
+            <label for="pdfExtractFileInput">Yerel PDF (Maks. 10 MB)</label>
             <input id="pdfExtractFileInput" type="file" accept=".pdf,application/pdf" style="padding:7px 10px">
           </div>
           <div class="field">
-            <label for="pdfExtractUrlInput">VEYA Kurumsal PDF URL'si</label>
+            <label for="pdfExtractUrlInput">PDF URL</label>
             <input id="pdfExtractUrlInput" type="url" placeholder="https://sirket.com.tr/katalog.pdf">
           </div>
           <div class="field" style="justify-content:flex-end">
-            <button id="pdfExtractBtn" type="button" class="btn btn-primary" style="height:42px">📄 PDF Analiz Et</button>
+            <button id="pdfExtractBtn" type="button" class="btn btn-primary" style="height:40px">PDF Analiz Et</button>
           </div>
         </div>
-        <div id="pdfExtractResultBox" style="margin-top:16px; padding:14px 16px; background:var(--surface-alt); border:1px solid var(--line); border-radius:8px" hidden></div>
+        <div id="pdfExtractResultBox" style="margin-top:14px; padding:12px 14px; background:var(--surface-alt); border:1px solid var(--line); border-radius:4px" hidden></div>
       </div>
 
-      <div class="card" style="margin-top:16px">
+      <div class="card" style="margin-top:14px">
         <h3>🧠 Semantik NACE &amp; Rol Sınıflandırıcı</h3>
-        <p class="text-muted">Firma ünvanı ve faaliyet özetinden en uygun NACE Rev. 2 kodunu belirleyin.</p>
-        <div class="form-grid" style="margin-top:12px; grid-template-columns: 1fr 1.6fr auto">
+        <div class="form-grid" style="margin-top:10px; grid-template-columns: 1fr 1fr auto">
           <div class="field">
             <label for="naceClassifyNameInput">Firma Ünvanı</label>
             <input id="naceClassifyNameInput" type="text" placeholder="Örn: Anadolu Lazer CNC San. Tic. A.Ş.">
           </div>
           <div class="field">
-            <label for="naceClassifySummaryInput">Faaliyet / Web Özeti</label>
-            <input id="naceClassifySummaryInput" type="text" placeholder="Örn: ISO 9001 belgeli CNC talaşlı imalat ve Almanya'ya ihracat">
+            <label for="naceClassifySummaryInput">Faaliyet Özeti</label>
+            <input id="naceClassifySummaryInput" type="text" placeholder="CNC talaşlı imalat ve ihracat">
           </div>
           <div class="field" style="justify-content:flex-end">
-            <button id="naceClassifyBtn" type="button" class="btn btn-primary" style="height:42px">🧠 Sınıflandır (MLX + NACE)</button>
+            <button id="naceClassifyBtn" type="button" class="btn btn-primary" style="height:40px">NACE Sınıflandır</button>
           </div>
         </div>
-        <div id="naceClassifyResultBox" style="margin-top:16px; padding:14px 16px; background:var(--surface-alt); border:1px solid var(--line); border-radius:8px" hidden></div>
+        <div id="naceClassifyResultBox" style="margin-top:14px; padding:12px 14px; background:var(--surface-alt); border:1px solid var(--line); border-radius:4px" hidden></div>
       </div>
     </section>
 
@@ -722,14 +709,13 @@
         </div>
       </div>
 
-      <div class="card" style="margin-bottom:16px">
+      <div class="card" style="margin-bottom:14px">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px">
           <div>
-            <h3 style="margin:0">⬡ Uber H3 OSB &amp; Sanayi Yoğunluk Radarı</h3>
-            <p class="text-muted" style="margin:4px 0 0">Altıgen (Hexagonal Res-7, ~5.16 km²) mekansal indeksleme ile il bazında en yoğun sanayi siteleri, OSB ve ticaret kümelerini tespit edin.</p>
+            <h3 style="margin:0">⬡ Uber H3 OSB &amp; Sanayi Radarı</h3>
           </div>
         </div>
-        <div class="form-grid" style="margin-top:14px; grid-template-columns: 1fr 1fr auto">
+        <div class="form-grid" style="margin-top:12px; grid-template-columns: 1fr 1fr auto">
           <div class="field">
             <label for="h3CitySelect">Analiz Edilecek İl</label>
             <select id="h3CitySelect">
@@ -790,29 +776,28 @@
       </div>
 
       <div class="card">
-        <h3>Masaüstü Turbo Paketi (macOS · Windows · Linux)</h3>
-        <p class="text-muted">Tek tıkla masaüstü paketi indirin ve yerel tarama motorunu kendi bilgisayarınızda çalıştırın.</p>
-        <div style="margin-top:16px; display:flex; gap:10px; flex-wrap:wrap; align-items:center">
+        <h3>Masaüstü Paketi (macOS · Windows · Linux)</h3>
+        <div style="margin-top:14px; display:flex; gap:10px; flex-wrap:wrap; align-items:center">
           <a href="/downloads/lead-intelligence-pro.zip" class="btn btn-primary" download style="display:inline-flex; align-items:center; gap:8px; text-decoration:none">
-            <span>↓ Masaüstü Paketi (.zip) İndir</span>
+            <span>↓ Paketi İndir (.zip)</span>
           </a>
           <button id="retryLocalBridgeBtn" type="button" class="btn btn-secondary">🔌 Yerel Motoru Bağla</button>
-          <a id="openDirectLocalLink" href="http://127.0.0.1:8765" target="_blank" rel="noopener noreferrer" class="btn btn-secondary" style="text-decoration:none">🚀 127.0.0.1:8765 Aç ↗</a>
-          <button id="testOvertureBtn" type="button" class="btn btn-secondary">🗺️ Overture Sına</button>
-          <span id="overtureStatusText" style="font-size:13px; color:var(--muted)"></span>
+          <a id="openDirectLocalLink" href="http://127.0.0.1:8765" target="_blank" rel="noopener noreferrer" class="btn btn-secondary" style="text-decoration:none">127.0.0.1:8765 ↗</a>
+          <button id="testOvertureBtn" type="button" class="btn btn-secondary">Overture Sına</button>
+          <span id="overtureStatusText" style="font-size:12.5px; color:var(--muted)"></span>
         </div>
-        <div class="export-spec-grid" style="margin-top:18px">
+        <div class="export-spec-grid" style="margin-top:16px">
           <div class="spec-card">
-            <strong>🍎 macOS</strong>
-            <span style="font-size:12.5px; font-weight:500">ZIP'i açın ve <code>bash install-mac-service.command</code> çalıştırın.</span>
+            <strong>macOS</strong>
+            <code>bash install-mac-service.command</code>
           </div>
           <div class="spec-card">
-            <strong>🪟 Windows 10 / 11</strong>
-            <span style="font-size:12.5px; font-weight:500">ZIP'i açın ve <code>setup-windows.bat</code> çalıştırın.</span>
+            <strong>Windows</strong>
+            <code>setup-windows.bat</code>
           </div>
           <div class="spec-card">
-            <strong>🐧 Linux</strong>
-            <span style="font-size:12.5px; font-weight:500">ZIP'i açın ve <code>bash install-linux-service.sh</code> çalıştırın.</span>
+            <strong>Linux</strong>
+            <code>bash install-linux-service.sh</code>
           </div>
         </div>
       </div>
@@ -833,16 +818,16 @@
           </div>
         </div>
 
-        <div class="form-grid" style="margin-top:16px">
-          <div class="field" style="grid-column: span 2">
-            <label for="kwInput">Anahtar Kelime veya Marka</label>
-            <input id="kwInput" type="text" placeholder="Örn: satın alma, mutfak, cnc makina" value="satın alma" autocomplete="off">
+        <div class="form-grid kw-form-grid" style="margin-top:14px">
+          <div class="field">
+            <label for="kwInput">Anahtar Kelime / Firma</label>
+            <input id="kwInput" type="text" placeholder="Örn: holding satın alma, mutfak" value="satın alma" autocomplete="off">
           </div>
 
           <div class="field">
-            <label for="kwScopeSelect">Coğrafi Kapsam</label>
+            <label for="kwScopeSelect">Kapsam</label>
             <select id="kwScopeSelect">
-              <option value="hybrid" selected>🇹🇷 + 🌍 Türkiye ve Dünya (Hibrit)</option>
+              <option value="hybrid" selected>🇹🇷 + 🌍 Türkiye ve Dünya</option>
               <option value="tr">🇹🇷 Sadece Türkiye (81 İl)</option>
               <option value="world">🌍 Dünya Geneli (Global)</option>
               <option value="country">🏳️ Seçili Hedef Ülke</option>
@@ -876,15 +861,15 @@
           </div>
 
           <div class="field">
-            <label for="kwCityInput">Şehir (İsteğe Bağlı)</label>
-            <input id="kwCityInput" type="text" placeholder="Örn: İstanbul, İzmir, Berlin">
+            <label for="kwCityInput">Şehir</label>
+            <input id="kwCityInput" type="text" placeholder="İstanbul, İzmir, Berlin">
           </div>
 
           <div class="field">
-            <label for="kwLimitSelect">Hedef Kayıt Limiti</label>
+            <label for="kwLimitSelect">Kayıt Limiti</label>
             <select id="kwLimitSelect">
               <option value="250">250 Firma</option>
-              <option value="500" selected>500 Firma (Önerilen)</option>
+              <option value="500" selected>500 Firma</option>
               <option value="1000">1.000 Firma</option>
               <option value="2500">2.500 Firma</option>
             </select>
@@ -967,7 +952,7 @@
         </div>
 
         <div class="kw-table-toolbar">
-          <input id="kwQuickFilter" type="search" placeholder="Tablo içinde filtrele (firma, e-posta, telefon, şehir, ünvan…)" style="max-width:380px">
+          <input id="kwQuickFilter" type="search" placeholder="Tablo içinde filtrele (firma, e-posta, telefon, şehir, ünvan…)" style="width:100%; max-width:380px">
           <div class="kw-pager">
             <button id="kwPrevPageBtn" type="button" class="btn btn-secondary sm" disabled>← Önceki</button>
             <span id="kwPageInfo" style="font-size:12px; color:var(--muted)">Sayfa 1 / 1</span>
@@ -991,8 +976,8 @@
             </thead>
             <tbody id="kwResultsBody">
               <tr>
-                <td colspan="8" style="text-align:center; padding:28px; color:var(--muted)">
-                  Henüz tarama başlatılmadı. Yukarıdan anahtar kelime seçip taramayı başlatın.
+                <td colspan="8" style="text-align:center; padding:22px; color:var(--muted)">
+                  Hazır
                 </td>
               </tr>
             </tbody>
@@ -1021,8 +1006,8 @@
         ✓ Cari kart yerel ERP veritabanına başarıyla kaydedildi!
       </div>
 
-      <div class="form-grid">
-        <div class="field" style="grid-column: span 2">
+      <div class="form-grid" style="grid-template-columns: repeat(2, minmax(0, 1fr))">
+        <div class="field" style="grid-column: 1 / -1">
           <label for="partyNameInput">Firma Ünvanı</label>
           <input id="partyNameInput" type="text" required>
         </div>
@@ -1037,7 +1022,7 @@
 
         <div class="field">
           <label for="partyCodeInput">Cari Kodu</label>
-          <input id="partyCodeInput" type="text" placeholder="Örn: CARI-001">
+          <input id="partyCodeInput" type="text" placeholder="CARI-001">
         </div>
 
         <div class="field">
@@ -1050,7 +1035,7 @@
           <input id="partyDistrictInput" type="text">
         </div>
 
-        <div class="field" style="grid-column: span 2">
+        <div class="field" style="grid-column: 1 / -1">
           <label for="partyAddressInput">Adres</label>
           <input id="partyAddressInput" type="text">
         </div>
@@ -1066,23 +1051,23 @@
         </div>
 
         <div class="field">
-          <label for="partyNaceInput">NACE Rev. 2 Kodu</label>
+          <label for="partyNaceInput">NACE Rev. 2</label>
           <input id="partyNaceInput" type="text" readonly>
         </div>
 
         <div class="field">
-          <label for="partyEfaturaInput">e-Fatura Mükellefiyeti</label>
+          <label for="partyEfaturaInput">e-Fatura</label>
           <input id="partyEfaturaInput" type="text" readonly>
         </div>
 
         <div class="field">
-          <label for="partyVknInput">VKN / Vergi No (GİB Modulo-10)</label>
+          <label for="partyVknInput">VKN / TCKN</label>
           <input id="partyVknInput" type="text" maxlength="16" placeholder="10 haneli VKN veya 11 haneli TCKN">
         </div>
 
-        <div class="field" style="grid-column: span 2">
-          <label for="partyWebhookUrlInput">Canlı ERP / CRM Webhook URL (n8n, Odoo, Özel ERP, Mikro, Kurumsal REST)</label>
-          <input id="partyWebhookUrlInput" type="url" placeholder="https://erp.sirketiniz.com/api/webhook/lead">
+        <div class="field">
+          <label for="partyWebhookUrlInput">ERP Webhook URL</label>
+          <input id="partyWebhookUrlInput" type="url" placeholder="https://erp.sirket.com/api/webhook">
         </div>
       </div>
 

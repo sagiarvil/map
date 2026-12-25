@@ -24,6 +24,7 @@ import threading
 import time
 import weakref
 import webbrowser
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -581,9 +582,24 @@ class Handler(BaseHTTPRequestHandler):
         code: int = 200,
         extra: dict[str, str] | None = None,
     ) -> None:
+        out_body = body
+        use_gzip = False
+        ae = (self.headers.get('Accept-Encoding') or '').lower()
+        if (
+            'gzip' in ae
+            and len(body) > 1024
+            and typ.startswith(('application/json', 'text/'))
+            and not (extra and 'Content-Encoding' in extra)
+        ):
+            comp = zlib.compressobj(level=4, wbits=16 + zlib.MAX_WBITS)
+            out_body = comp.compress(body) + comp.flush()
+            use_gzip = True
         self.send_response(code)
         self.send_header('Content-Type', typ)
-        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Content-Length', str(len(out_body)))
+        if use_gzip:
+            self.send_header('Content-Encoding', 'gzip')
+            self.send_header('Vary', 'Accept-Encoding')
         self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('X-Frame-Options', 'DENY')
@@ -606,7 +622,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header(k, v)
         try:
             self.end_headers()
-            self.wfile.write(body)
+            self.wfile.write(out_body)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             return
 

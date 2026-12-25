@@ -955,107 +955,95 @@
           if ($('enrichBtn')) $('enrichBtn').textContent = 'Web Sitelerinden E-posta Tara';
           window.dispatchEvent(new CustomEvent('tier0:bridge-ready'));
 
-          // Check Industrial & V8 Engine matrix when local V8 desktop engine is active
+          // Probe Industrial & V8 Engine matrix in parallel without expensive selftest on initial page load
           if (data.engine === 'v8-apex') {
-            try {
-              const indRes = await turboApi('industrial/status?selftest=1', undefined, 9000);
-            if (indRes && (indRes.status === 'active' || indRes.status === 'degraded')) {
-              const indBadge = $('industrialBadge');
-              if (indBadge) indBadge.style.display = 'inline-flex';
-              const indText = $('industrialBadgeText');
-              const actN = Number(indRes.active_engines || 0);
-              const totN = Number(indRes.total_engines || 9);
-              if (indText) {
-                indText.innerHTML = actN === totN
-                  ? `<span class="badge-long">${actN}/${totN} Pro Motor (DuckDB · H3 · Splink · MLX · Go)</span><span class="badge-short">${actN}/${totN} Pro Motor</span>`
-                  : `<span class="badge-long">${actN}/${totN} Pro Motor (${totN - actN} Devre Dışı)</span><span class="badge-short">${actN}/${totN} Pro Motor</span>`;
-              }
-              if ($('engineMatrixTitle')) {
-                $('engineMatrixTitle').textContent = actN === totN
-                  ? `Endüstriyel & V8 Motor Matrisi — ${actN}/${totN} C/C++/Rust + Açık Kaynak V8 Motorları Canlı`
-                  : `Endüstriyel Motor Matrisi — Kısmi Çalışma (${actN}/${totN} Aktif, ${totN - actN} Devre Dışı)`;
-              }
-              if ($('engineMatrixSubtitle')) {
-                $('engineMatrixSubtitle').textContent = 'Yerel masaüstü servisi bağlı; her motor gerçek girdi üzerinde canlı öz-test ve sağlık kontrolü ile doğrulandı:';
-              }
-              if (indRes.engines && typeof indRes.engines === 'object') {
-                for (const [key, eng] of Object.entries(indRes.engines)) {
-                  const badgeEl = document.querySelector(`[data-engine-badge="${key}"]`);
-                  if (badgeEl && eng) {
-                    if (eng.verified) {
-                      const ver = eng.version ? `v${eng.version}` : 'Aktif';
-                      const lat = typeof eng.latency_ms === 'number' ? ` · ${eng.latency_ms.toFixed(1)} ms` : '';
-                      badgeEl.textContent = `● Doğrulandı (${ver}${lat})`;
-                      badgeEl.className = 'badge mx-ok';
-                    } else {
-                      badgeEl.textContent = `⚠ Devre Dışı (${eng.state || 'Hata'})`;
-                      badgeEl.className = 'badge dist';
+            Promise.allSettled([
+              turboApi('industrial/status', undefined, 5000),
+              turboApi('v8/health', undefined, 5000)
+            ]).then(([indSettled, v8Settled]) => {
+              const indRes = indSettled.status === 'fulfilled' ? indSettled.value : null;
+              if (indRes && (indRes.status === 'active' || indRes.status === 'degraded')) {
+                const indBadge = $('industrialBadge');
+                if (indBadge) indBadge.style.display = 'inline-flex';
+                const indText = $('industrialBadgeText');
+                const actN = Number(indRes.active_engines || 0);
+                const totN = Number(indRes.total_engines || 9);
+                if (indText) {
+                  indText.innerHTML = actN === totN
+                    ? `<span class="badge-long">${actN}/${totN} Pro Motor (DuckDB · H3 · Splink · Go)</span><span class="badge-short">${actN}/${totN} Pro Motor</span>`
+                    : `<span class="badge-long">${actN}/${totN} Pro Motor (${totN - actN} Devre Dışı)</span><span class="badge-short">${actN}/${totN} Pro Motor</span>`;
+                }
+                if (indRes.engines && typeof indRes.engines === 'object') {
+                  for (const [key, eng] of Object.entries(indRes.engines)) {
+                    const badgeEl = document.querySelector(`[data-engine-badge="${key}"]`);
+                    if (badgeEl && eng) {
+                      if (eng.verified || eng.installed) {
+                        const ver = eng.version ? `v${eng.version}` : 'Aktif';
+                        badgeEl.textContent = `● Doğrulandı (${ver})`;
+                        badgeEl.className = 'badge mx-ok';
+                      } else {
+                        badgeEl.textContent = `⚠ Devre Dışı (${eng.state || 'Hata'})`;
+                        badgeEl.className = 'badge dist';
+                      }
                     }
                   }
                 }
               }
-            }
-          } catch (err) { console.debug(err); }
-          }
-
-          // Probe live V8 open-source engines health telemetry (AfterShip, Crawl4AI, Scrapling, FastEmbed, libpostal, Docling, ProjectDiscovery, MLX)
-          if (data.engine === 'v8-apex') {
-            try {
-              const v8h = await turboApi('v8/health', undefined, 5000);
-            if (v8h && typeof v8h === 'object') {
-              const setV8Badge = (key, ok, labelOk, labelFail) => {
-                const elBadge = document.querySelector(`[data-engine-badge="${key}"]`);
-                if (!elBadge) return;
-                elBadge.textContent = ok ? labelOk : labelFail;
-                elBadge.className = ok ? 'badge mx-ok' : 'badge dist';
-              };
-              setV8Badge(
-                'aftership_go',
-                Boolean(v8h.aftership_sidecar_running),
-                '● Canlı SMTP Yan Servisi (:8089)',
-                '⚠ Yan Servis Beklemede (DNS MX Yedeği)'
-              );
-              setV8Badge(
-                'crawl4ai_scrapling',
-                Boolean(v8h.crawl4ai && v8h.scrapling),
-                `● Aktif (Crawl4AI + Scrapling${v8h.patchright ? ' + Patchright' : ''})`,
-                '⚠ Kısmi / Devre Dışı'
-              );
-              setV8Badge(
-                'fastembed_model2vec',
-                Boolean(v8h.fastembed && v8h.model2vec && v8h.usearch_hnsw),
-                `● Aktif (Potion-128M${v8h.potion_multilingual_cached ? ' Çevrimdışı Önbellekli' : ''} + HNSW)`,
-                '⚠ Devre Dışı'
-              );
-              setV8Badge(
-                'libpostal_c',
-                Boolean(v8h.libpostal),
-                '● Doğrulandı (C NLP Adres Motoru)',
-                '⚠ Regex Adres Yedeği'
-              );
-              setV8Badge(
-                'docling_pdf',
-                Boolean(v8h.docling),
-                '● Aktif (Docling 2 Layout + OCR)',
-                '⚠ Kurulu Değil'
-              );
-              const pd = v8h.projectdiscovery || {};
-              const pdCnt = ['dnsx', 'httpx', 'katana'].filter(k => Boolean(pd[k])).length;
-              setV8Badge(
-                'projectdiscovery',
-                pdCnt === 3,
-                '● Aktif (3/3 Go İkili: dnsx · httpx · katana)',
-                pdCnt > 0 ? `⚠ Kısmi (${pdCnt}/3 İkili)` : '⚠ İkililer Eksik'
-              );
-              const mlxOk = Boolean(v8h.mlx_lm && v8h.mlx_model_cached);
-              setV8Badge(
-                'mlx_apple_silicon',
-                mlxOk,
-                `● Aktif (Qwen2.5-7B-4bit${v8h.mlx_loaded_in_memory ? ' · GPU Bellekte Hazır' : ' · Önbellekte'})`,
-                v8h.mlx_lm ? '⚠ Ağırlık İndirilmedi (Kural Yedeği)' : '⚠ Desteklenmiyor'
-              );
-            }
-          } catch (err) { console.debug(err); }
+              const v8h = v8Settled.status === 'fulfilled' ? v8Settled.value : null;
+              if (v8h && typeof v8h === 'object') {
+                const setV8Badge = (key, ok, labelOk, labelFail) => {
+                  const elBadge = document.querySelector(`[data-engine-badge="${key}"]`);
+                  if (!elBadge) return;
+                  elBadge.textContent = ok ? labelOk : labelFail;
+                  elBadge.className = ok ? 'badge mx-ok' : 'badge dist';
+                };
+                setV8Badge(
+                  'aftership_go',
+                  Boolean(v8h.aftership_sidecar_running),
+                  '● Canlı SMTP Yan Servisi (:8089)',
+                  '⚠ Yan Servis Beklemede (DNS MX Yedeği)'
+                );
+                setV8Badge(
+                  'crawl4ai_scrapling',
+                  Boolean(v8h.crawl4ai && v8h.scrapling),
+                  `● Aktif (Crawl4AI + Scrapling${v8h.patchright ? ' + Patchright' : ''})`,
+                  '⚠ Kısmi / Devre Dışı'
+                );
+                setV8Badge(
+                  'fastembed_model2vec',
+                  Boolean(v8h.fastembed && v8h.model2vec && v8h.usearch_hnsw),
+                  `● Aktif (Potion-128M${v8h.potion_multilingual_cached ? ' Çevrimdışı Önbellekli' : ''} + HNSW)`,
+                  '⚠ Devre Dışı'
+                );
+                setV8Badge(
+                  'libpostal_c',
+                  Boolean(v8h.libpostal),
+                  '● Doğrulandı (C NLP Adres Motoru)',
+                  '⚠ Regex Adres Yedeği'
+                );
+                setV8Badge(
+                  'docling_pdf',
+                  Boolean(v8h.docling),
+                  '● Aktif (Docling 2 Layout + OCR)',
+                  '⚠ Kurulu Değil'
+                );
+                const pd = v8h.projectdiscovery || {};
+                const pdCnt = ['dnsx', 'httpx', 'katana'].filter(k => Boolean(pd[k])).length;
+                setV8Badge(
+                  'projectdiscovery',
+                  pdCnt === 3,
+                  '● Aktif (3/3 Go İkili: dnsx · httpx · katana)',
+                  pdCnt > 0 ? `⚠ Kısmi (${pdCnt}/3 İkili)` : '⚠ İkililer Eksik'
+                );
+                const mlxOk = Boolean(v8h.mlx_lm && v8h.mlx_model_cached);
+                setV8Badge(
+                  'mlx_apple_silicon',
+                  mlxOk,
+                  `● Aktif (Qwen2.5-7B-4bit${v8h.mlx_loaded_in_memory ? ' · GPU Bellekte Hazır' : ' · Önbellekte'})`,
+                  v8h.mlx_lm ? '⚠ Ağırlık İndirilmedi (Kural Yedeği)' : '⚠ Desteklenmiyor'
+                );
+              }
+            }).catch(() => {});
           }
 
           try {
@@ -4005,9 +3993,31 @@
     }
   }
 
-  function renderSearchVectorMap(rows, f) {
+  let _mapLibrePromise = null;
+  function ensureMapLibreLoaded() {
+    if (typeof window.maplibregl !== 'undefined') return Promise.resolve(true);
+    if (_mapLibrePromise) return _mapLibrePromise;
+    _mapLibrePromise = new Promise(resolve => {
+      if (!document.querySelector('link[href*="maplibre-gl.css"]')) {
+        const css = document.createElement('link');
+        css.rel = 'stylesheet';
+        css.href = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css';
+        document.head.appendChild(css);
+      }
+      const scr = document.createElement('script');
+      scr.src = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js';
+      scr.async = true;
+      scr.onload = () => resolve(typeof window.maplibregl !== 'undefined');
+      scr.onerror = () => resolve(false);
+      document.head.appendChild(scr);
+    });
+    return _mapLibrePromise;
+  }
+
+  async function renderSearchVectorMap(rows, f) {
     const canvas = $('searchMapCanvas');
-    if (!canvas || typeof window.maplibregl === 'undefined') return;
+    if (!canvas) return;
+    if (!(await ensureMapLibreLoaded())) return;
     const valid = (rows || []).filter(r => typeof r.lat === 'number' && typeof r.lon === 'number' && Math.abs(r.lat) <= 90 && Math.abs(r.lon) <= 180);
     const cityLabel = f.cityDisplay || f.city;
     const titleEl = $('searchMapTitle');
@@ -4051,7 +4061,7 @@
       popRoot.append(quickBtn);
 
       const popup = new window.maplibregl.Popup({ offset: 18 }).setDOMContent(popRoot);
-      const marker = new window.maplibregl.Marker({ color: (r.hasWhatsapp || r.whatsapp) ? '#059669' : '#7C3532' })
+      const marker = new window.maplibregl.Marker({ color: (r.hasWhatsapp || r.whatsapp) ? '#059669' : '#009999' })
         .setLngLat([r.lon, r.lat])
         .setPopup(popup)
         .addTo(searchMapInstance);
@@ -4065,15 +4075,16 @@
     }
   }
 
-  function renderH3VectorMap(clusters, city) {
+  async function renderH3VectorMap(clusters, city) {
     const wrap = $('h3MapWrap');
     const canvas = $('h3MapCanvas');
-    if (!wrap || !canvas || typeof window.maplibregl === 'undefined') return;
+    if (!wrap || !canvas) return;
     if (!clusters || !clusters.length) {
       wrap.hidden = true;
       return;
     }
     wrap.hidden = false;
+    if (!(await ensureMapLibreLoaded())) return;
     const maxCnt = Math.max(1, ...clusters.map(c => c.firm_count || 1));
 
     const features = clusters.map(c => {
@@ -4081,7 +4092,7 @@
         ? c.boundary
         : buildRegularHexagonRing(c.center_lon, c.center_lat, 0.014);
       const ratio = (c.firm_count || 1) / maxCnt;
-      const fill = ratio > 0.66 ? '#7C3532' : (ratio > 0.33 ? '#B96D6B' : '#E8C9C8');
+      const fill = ratio > 0.66 ? '#005F6B' : (ratio > 0.33 ? '#009999' : '#99E2E2');
       return {
         type: 'Feature',
         geometry: { type: 'Polygon', coordinates: [ring] },

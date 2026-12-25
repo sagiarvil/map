@@ -108,12 +108,43 @@ try:
 except ImportError:
     AsyncWebCrawler = None  # type: ignore
 
-try:
-    from postal.expand import expand_address  # type: ignore  # https://github.com/openvenues/libpostal
-    from postal.parser import parse_address  # type: ignore
-except Exception:
-    expand_address = None  # type: ignore
-    parse_address = None  # type: ignore
+expand_address = None  # type: ignore
+parse_address = None  # type: ignore
+_LIBPOSTAL_INIT_DONE = False
+_LIBPOSTAL_LOCK = threading.Lock()
+
+
+def _has_libpostal_available() -> bool:
+    if parse_address is not None:
+        return True
+    if importlib.util.find_spec("postal") is None:
+        return False
+    env_dir = os.environ.get("LIBPOSTAL_DATA_DIR", "").strip()
+    if env_dir and pathlib.Path(env_dir).is_dir():
+        return True
+    return any(
+        pathlib.Path(d).is_dir()
+        for d in ("/opt/homebrew/share/libpostal", "/usr/local/share/libpostal", "/usr/share/libpostal")
+    )
+
+
+def _ensure_libpostal_loaded() -> bool:
+    global expand_address, parse_address, _LIBPOSTAL_INIT_DONE
+    if _LIBPOSTAL_INIT_DONE:
+        return parse_address is not None
+    with _LIBPOSTAL_LOCK:
+        if _LIBPOSTAL_INIT_DONE:
+            return parse_address is not None
+        try:
+            from postal.expand import expand_address as _exp  # type: ignore
+            from postal.parser import parse_address as _prs  # type: ignore
+            expand_address = _exp
+            parse_address = _prs
+        except Exception:
+            expand_address = None
+            parse_address = None
+        _LIBPOSTAL_INIT_DONE = True
+    return parse_address is not None
 
 try:
     from stdnum import lei as stdnum_lei  # type: ignore  # https://github.com/arthurdejong/python-stdnum
@@ -1287,7 +1318,7 @@ def normalize_b2b_address(raw_address: str) -> Dict[str, str]:
     if postal_match:
         parsed_dict["postcode"] = postal_match.group(0)
 
-    if parse_address is not None:
+    if _ensure_libpostal_loaded() and parse_address is not None:
         components = dict((label, val) for val, label in parse_address(clean))
         state_val = str(components.get("state") or "").strip()
         city_val = str(components.get("city") or "").strip()
@@ -3072,7 +3103,7 @@ def handle_apex_http_request(
             "crawl4ai": AsyncWebCrawler is not None,
             "scrapling": HAS_SCRAPLING,
             "patchright": HAS_PATCHRIGHT,
-            "libpostal": parse_address is not None,
+            "libpostal": _has_libpostal_available(),
             "usearch_hnsw": USearchIndex is not None,
             "fastembed": HAS_FASTEMBED,
             "model2vec": HAS_MODEL2VEC,
