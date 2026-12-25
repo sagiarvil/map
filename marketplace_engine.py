@@ -128,6 +128,17 @@ MARKETPLACE_PLATFORMS: Tuple[Dict[str, Any], ...] = (
         "direct_open": False,
     },
     {
+        "key": "sahibinden_hizmetler",
+        "name": "Sahibinden Hizmetler",
+        "region": "tr",
+        "country": "Türkiye",
+        "iso": "TR",
+        "domains": ("sahibinden.com",),
+        "store_dork": "site:sahibinden.com/hizmetler/p",
+        "store_path_hints": ("/hizmetler/p/",),
+        "direct_open": False,
+    },
+    {
         "key": "idefix",
         "name": "İdefix",
         "region": "tr",
@@ -554,6 +565,101 @@ def extract_sahibinden_corporate_profile(raw_title: Any, raw_snippet: Any, url: 
     }
 
 
+_HIZMETLER_NON_NAME_WORDS: frozenset[str] = frozenset({
+    "mutfak", "mobilya", "dekorasyon", "dekarasyon", "tadilat", "nakliyat", "nakliye",
+    "depolama", "insaat", "yapi", "mimarlik", "ic", "dis", "tesisat", "elektrik",
+    "boya", "badana", "temizlik", "servis", "servisi", "teknik", "oto", "tamir",
+    "cilingir", "klima", "kombi", "cam", "balkon", "pvc", "dogalgaz", "kalorifer",
+    "izolasyon", "cati", "parke", "fayans", "mermer", "granit", "celik", "kapi",
+    "demir", "dograma", "aluminyum", "peyzaj", "bahce", "organizasyon", "fotograf",
+    "ozel", "ders", "hizmet", "hizmetleri", "magazasi", "usta", "ustasi", "grup",
+    "group", "ticaret", "sanayi", "ltd", "sti", "evden", "eve", "sehir", "arasi",
+    "banyo", "tasimacilik", "transport", "lojistik", "merkezi", "atolyesi",
+})
+
+_HIZMETLER_TITLE_TAIL_RE = re.compile(
+    r"\s*(?:[-–|]\s*Her\s+İşin\s+Ustası.*$|[-–|]\s*sahibinden(?:\.com)?.*$|\.\.\.\s*[-–|]\s*Sahibinden.*$)",
+    re.IGNORECASE,
+)
+
+
+def extract_sahibinden_hizmetler_profile(raw_title: Any, raw_snippet: Any, url: str) -> Dict[str, str]:
+    """Extract verified service business name, owner full name, city, and brand slug from sahibinden.com/hizmetler/p/<slug>."""
+    parsed = urlsplit(str(url or ""))
+    path = parsed.path or ""
+    m_slug = re.search(r"/hizmetler/p/([a-zA-Z0-9_-]+)", path, re.I)
+    raw_slug = re.sub(r"-\d{3,}$", "", (m_slug.group(1) if m_slug else "")).strip("-_").lower()
+    slug_parts = [p for p in raw_slug.split("-") if p]
+
+    if len(slug_parts) >= 4 and len(slug_parts) % 2 == 0:
+        half = len(slug_parts) // 2
+        if slug_parts[:half] == slug_parts[half:]:
+            slug_parts = slug_parts[:half]
+
+    t = re.sub(r"\s+", " ", _html.unescape(str(raw_title or ""))).strip()
+    t = _HIZMETLER_TITLE_TAIL_RE.sub("", t).strip(" -–|·:,")
+    t = _STORE_SUFFIX_RE.sub("", t).strip(" -–|·:,")
+
+    owner_from_title = ""
+    if "-" in t and " - " not in t:
+        left_t, right_t = [x.strip() for x in t.rsplit("-", 1)]
+        r_words = right_t.split()
+        if 2 <= len(r_words) <= 3 and all(_fold(w) not in _HIZMETLER_NON_NAME_WORDS for w in r_words):
+            t = left_t
+            owner_from_title = right_t
+
+    t_fold_toks = set(re.findall(r"[a-z0-9]{2,}", _fold(t)))
+    owner_toks: List[str] = []
+    biz_slug_toks = list(slug_parts)
+    if len(slug_parts) >= 3:
+        cand_owner: List[str] = []
+        idx = len(slug_parts) - 1
+        while idx >= 1 and len(cand_owner) < 3:
+            tk = slug_parts[idx]
+            if not tk.isalpha() or len(tk) < 2 or tk in _HIZMETLER_NON_NAME_WORDS or tk in _TR_CITY_DISPLAY_BY_FOLD:
+                break
+            if len(cand_owner) >= 2 and tk in t_fold_toks:
+                break
+            cand_owner.insert(0, tk)
+            idx -= 1
+        if len(cand_owner) >= 2:
+            owner_toks = cand_owner
+            biz_slug_toks = slug_parts[: len(slug_parts) - len(cand_owner)]
+
+    owner_name = owner_from_title or (" ".join(w.capitalize() for w in owner_toks) if owner_toks else "")
+    snip = re.sub(r"\s+", " ", _html.unescape(str(raw_snippet or ""))).strip()
+    city_out = ""
+    f_blob = _fold(f"{t} {snip}")
+    for c_fold, c_disp in _TR_CITY_DISPLAY_BY_FOLD.items():
+        if re.search(rf"\b{c_fold}\b", f_blob):
+            city_out = c_disp
+            break
+    if not city_out and "didim" in f_blob:
+        city_out = "Aydın"
+    elif not city_out and any(x in f_blob for x in ("bodrum", "fethiye", "marmaris")):
+        city_out = "Muğla"
+    elif not city_out and any(x in f_blob for x in ("alanya", "manavgat")):
+        city_out = "Antalya"
+    elif not city_out and any(x in f_blob for x in ("corlu", "cerkezkoy")):
+        city_out = "Tekirdağ"
+    elif not city_out and "gebze" in f_blob:
+        city_out = "Kocaeli"
+    elif not city_out and "inegol" in f_blob:
+        city_out = "Bursa"
+
+    seller_name = t if (t and not is_platform_operator_name(t)) else " ".join(w.capitalize() for w in (biz_slug_toks or slug_parts))
+    store_slug = "".join(biz_slug_toks) if biz_slug_toks else "".join(slug_parts[:2])
+    legal_nm = seller_name if _LEGAL_ENTITY_MARKER_RE.search(seller_name) else ""
+    return {
+        "seller_name": seller_name[:140],
+        "legal_company_name": legal_nm[:160],
+        "owner_name": owner_name[:80],
+        "city": city_out,
+        "district": "",
+        "store_slug": store_slug[:64],
+    }
+
+
 def is_valid_storefront_hit(url: str, plat: Dict[str, Any]) -> bool:
     """Ensure URL represents an actual seller storefront / manufacturer company profile, not a category directory."""
     parsed = urlsplit(str(url or ""))
@@ -567,6 +673,13 @@ def is_valid_storefront_hit(url: str, plat: Dict[str, Any]) -> bool:
             return False
         sub = host.split(".")[0]
         return bool(sub) and sub not in _SAHIBINDEN_SYSTEM_SUBDOMAINS and "/ilan/" not in path
+    if key == "sahibinden_hizmetler":
+        return (
+            host in ("www.sahibinden.com", "sahibinden.com")
+            and path.startswith("/hizmetler/p/")
+            and not path.startswith("/hizmetler/p/hizmetler-magazasi")
+            and len(path) > len("/hizmetler/p/") + 3
+        )
     if key == "made_in_china":
         return ".en.made-in-china.com" in host or "/company-" in path
     if key == "indiamart":
@@ -585,10 +698,16 @@ def match_marketplace_platform(url_or_host: str) -> Optional[Dict[str, Any]]:
     raw = str(url_or_host or "").strip().lower()
     if not raw:
         return None
-    host = (urlsplit(raw).hostname if "://" in raw else raw).lower().lstrip("www.")
+    parsed = urlsplit(raw) if "://" in raw else None
+    host = (parsed.hostname if parsed is not None else raw.split("/")[0]).lower().lstrip("www.") if raw else ""
     if not host:
         return None
+    path_low = (parsed.path.lower() if parsed is not None else ("/" + raw.split("/", 1)[1] if "/" in raw else ""))
+    if (host == "sahibinden.com" or host.endswith(".sahibinden.com")) and path_low.startswith("/hizmetler/"):
+        return PLATFORM_BY_KEY.get("sahibinden_hizmetler")
     for plat in MARKETPLACE_PLATFORMS:
+        if plat["key"] == "sahibinden_hizmetler":
+            continue
         for dom in plat["domains"]:
             if host == dom or host.endswith("." + dom):
                 return plat
@@ -803,6 +922,7 @@ def parse_marketplace_storefront_html(
         "city": "",
         "district": "",
         "store_slug": "",
+        "owner_name": "",
         "address": "",
         "blocked": blocked,
         "discovered_store_urls": [],
@@ -1007,6 +1127,12 @@ def build_marketplace_dorks(
                     "tr-TR",
                 ))
 
+        if not key_filter or "sahibinden_hizmetler" in key_filter:
+            sh_hiz_dork = PLATFORM_BY_KEY["sahibinden_hizmetler"]["store_dork"]
+            out.append((PLATFORM_BY_KEY["sahibinden_hizmetler"], f'{sh_hiz_dork} "{q}"{city_part}', "tr-TR"))
+            if "sahibinden_hizmetler" in key_filter:
+                out.append((PLATFORM_BY_KEY["sahibinden_hizmetler"], f'{sh_hiz_dork} {q}{city_part}', "tr-TR"))
+
         if not key_filter or any(k in key_filter for k in ("koctas", "teknosa")):
             parts = []
             if not key_filter or "koctas" in key_filter:
@@ -1134,7 +1260,7 @@ async def fetch_marketplace_merchants_intelligence(
     plat_norm = ",".join(sorted({k.lower() for k in (platform_keys or ())}))
     want_regions = {str(r).lower() for r in (regions or ("tr", "global"))}
     key_filter = {k.lower() for k in (platform_keys or ())}
-    cache_key = "haritalar:mkt:v8:" + hashlib.md5(f"{q.lower()}|{scope}|{country.lower()}|{city.lower()}|{reg_norm}|{plat_norm}".encode()).hexdigest()
+    cache_key = "haritalar:mkt:v9:" + hashlib.md5(f"{q.lower()}|{scope}|{country.lower()}|{city.lower()}|{reg_norm}|{plat_norm}".encode()).hexdigest()
     if rds is not None:
         try:
             cached = rds.get(cache_key)
@@ -1211,6 +1337,8 @@ async def fetch_marketplace_merchants_intelligence(
         parsed_clean = urlsplit(u)
         if plat["key"] == "sahibinden":
             u = f"{parsed_clean.scheme or 'https'}://{parsed_clean.netloc}/"
+        elif plat["key"] == "sahibinden_hizmetler":
+            u = f"{parsed_clean.scheme or 'https'}://{parsed_clean.netloc}{parsed_clean.path.rstrip('/')}"
         elif parsed_clean.query and not any(k in parsed_clean.query.lower() for k in ("seller=", "sellername=", "merchant")):
             u = f"{parsed_clean.scheme}://{parsed_clean.netloc}{parsed_clean.path}"
         title = hit.get("title") or ""
@@ -1218,6 +1346,9 @@ async def fetch_marketplace_merchants_intelligence(
         sh_info: Dict[str, str] = {}
         if plat["key"] == "sahibinden":
             sh_info = extract_sahibinden_corporate_profile(title, snip, u)
+            seller_nm = sh_info["seller_name"]
+        elif plat["key"] == "sahibinden_hizmetler":
+            sh_info = extract_sahibinden_hizmetler_profile(title, snip, u)
             seller_nm = sh_info["seller_name"]
         else:
             seller_nm = clean_marketplace_seller_name(title, u, plat)
@@ -1244,6 +1375,8 @@ async def fetch_marketplace_merchants_intelligence(
                 parsed_snip["district"] = sh_info["district"]
             if sh_info.get("store_slug"):
                 parsed_snip["store_slug"] = sh_info["store_slug"]
+            if sh_info.get("owner_name"):
+                parsed_snip["owner_name"] = sh_info["owner_name"]
             if city and not parsed_snip["city"] and _fold(city) in _fold(f"{title} {snip}"):
                 parsed_snip["city"] = city
             if sh_info.get("city"):

@@ -5449,6 +5449,7 @@
       kpiFilter: 'all',
       mktRegion: 'both',
       mktPlatforms: [],
+      compound: null,
       textFilter: '',
       page: 0,
       abortCtrl: null,
@@ -5471,7 +5472,7 @@
       setChip('n8n', Boolean(ent.n8n_active), `n8n DAG: ${ent.n8n_active ? 'Aktif' : 'Yerel'}`);
       setChip('crawl4ai', Boolean(ent.crawl4ai_spa_active), `Crawl4AI SPA: ${ent.crawl4ai_spa_active ? 'Aktif' : 'Kapalı'}`);
       setChip('maps', ent.maps_engines_active !== false, `Harita Motoru: ${ent.maps_browser_engines_active ? 'Yandex+Bing+OSM' : 'OSM+Nominatim'}`);
-      const mktCnt = Number(ent.marketplace_platforms_count || 25);
+      const mktCnt = Number(ent.marketplace_platforms_count || 26);
       setChip('marketplaces', ent.marketplace_engines_active !== false, `Pazaryerleri: ${fmt(mktCnt)} Platform`);
       setChip('gliner', Boolean(ent.gliner_model_warm || ent.gliner_package_available), `GLiNER NER: ${ent.gliner_model_warm ? 'Hazır' : (ent.gliner_package_available ? 'Yüklenir' : 'Regex')}`);
       setChip('reacher', Boolean(ent.reacher_smtp_active), `Reacher SMTP: ${ent.reacher_smtp_active ? (ent.reacher_fcrdns_host || 'Açık') : 'DNS MX'}`);
@@ -5713,7 +5714,11 @@
         const wsUrl = safeHttpUrl(r.website);
         const wsHtml = wsUrl ? `<a href="${esc(wsUrl)}" target="_blank" rel="noopener">${esc(r.domain || wsUrl)}</a>` : '';
         const storeUrl = safeHttpUrl(r.storefront_url);
-        const mktIcon = r.marketplace_platform === 'Sahibinden' ? '🏪 Sahibinden İşletme' : `🛒 ${r.marketplace_platform || 'Mağaza'}`;
+        const mktIcon = r.marketplace_platform === 'Sahibinden'
+          ? '🏪 Sahibinden Mağaza'
+          : (r.marketplace_platform === 'Sahibinden Hizmetler'
+            ? '🛠️ Sahibinden Hizmetler'
+            : `🛒 ${r.marketplace_platform || 'Mağaza'}`);
         const mktHtml = (r.marketplace_platform || storeUrl)
           ? `<div style="margin-top:4px">${storeUrl ? `<a class="kw-stage-chip" href="${esc(storeUrl)}" target="_blank" rel="noopener">${esc(mktIcon)}</a>` : `<span class="kw-stage-chip">${esc(mktIcon)}</span>`}</div>`
           : '';
@@ -5971,7 +5976,7 @@
           verify_mx: opts.verifyMx,
           fast_phase1: true,
           start_stream: opts.autoStream,
-        }, 16000, ctrl.signal);
+        }, 35000, ctrl.signal);
 
         state.records = (Array.isArray(p1.records) ? p1.records : []).map(rec => ({
           ...rec,
@@ -5993,6 +5998,10 @@
           elapsedTag.className = 'badge mx-ok';
         }
         if (sourcesTag) sourcesTag.textContent = state.sourcesUsed.join(' · ');
+        state.compound = (p1.compound_query && p1.compound_query.stage1_entity) ? p1.compound_query : null;
+        if (state.compound) {
+          setUiRunning(true, 34, `Kademeli Filtre Aktif → Kademe 1: "${state.compound.stage1_entity}" olan kurumlar · Kademe 2: "${state.compound.stage2_department}" birimi doğrulanmış olanlar (${fmt(state.records.length)} kayıt). Canlı site taraması sürüyor…`);
+        }
 
         if (opts.autoStream && !ctrl.signal.aborted) {
           if (state.activeJobId) {
@@ -6011,9 +6020,12 @@
         }
 
         refreshEnterpriseStatus();
+        const compTxt = state.compound
+          ? ` (Kademe 1: "${state.compound.stage1_entity}" → Kademe 2: "${state.compound.stage2_department}" birim bilgisi olanlar)`
+          : '';
         const finMsg = ctrl.signal.aborted
           ? `Akış kullanıcı tarafından durduruldu. Ekranda ${fmt(state.records.length)} şirket korunuyor.`
-          : `Tamamlandı: "${kw}" için ${fmt(state.records.length)} şirket · ${$('kwKpiPhones').textContent} telefon · ${$('kwKpiEmails').textContent} e-posta hazır.`;
+          : `Tamamlandı: "${kw}" için ${fmt(state.records.length)} şirket${compTxt} · ${$('kwKpiPhones').textContent} telefon · ${$('kwKpiEmails').textContent} e-posta hazır.`;
         if (elapsedTag) {
           elapsedTag.textContent = `${Math.round(state.lastElapsedMs)} ms + SSE Akış`;
           elapsedTag.className = 'badge mx-ok';
@@ -6083,6 +6095,7 @@
         updateKpis();
         renderTable();
         if (sourcesTag) sourcesTag.textContent = state.sourcesUsed.join(' · ');
+        state.compound = null;
 
         if (state.crawlQueue.length && $('kwAutoStream') && $('kwAutoStream').checked && !ctrl.signal.aborted) {
           await streamEnrichQueue(state.crawlQueue.slice(0, 16), {

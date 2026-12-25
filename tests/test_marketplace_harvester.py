@@ -405,6 +405,141 @@ class MarketplaceHarvesterTests(unittest.TestCase):
         self.assertGreaterEqual(len(dorks), 2)
         self.assertTrue(all("-site:www.sahibinden.com" in q for _p, q, _l in dorks))
 
+    def test_sahibinden_hizmetler_business_and_owner_extraction(self) -> None:
+        plat_hiz = marketplace_engine.PLATFORM_BY_KEY["sahibinden_hizmetler"]
+        self.assertEqual(
+            marketplace_engine.match_marketplace_platform("https://www.sahibinden.com/hizmetler/p/cam-mutfak-arif-burak-zengi")["key"],
+            "sahibinden_hizmetler",
+        )
+        self.assertFalse(marketplace_engine.is_valid_storefront_hit("https://www.sahibinden.com/hizmetler/sss", plat_hiz))
+        self.assertFalse(marketplace_engine.is_valid_storefront_hit("https://www.sahibinden.com/hizmetler/p/hizmetler-magazasi-hizmet-magazasi", plat_hiz))
+        self.assertTrue(marketplace_engine.is_valid_storefront_hit("https://www.sahibinden.com/hizmetler/p/cam-mutfak-arif-burak-zengi", plat_hiz))
+
+        h1 = marketplace_engine.extract_sahibinden_hizmetler_profile(
+            "Tezgah Arası Cam Mutfak - Sahibinden",
+            "CamMutfak olarak firmamız mutfak tezgah arası 3d cam üretimi yapmaktadır.",
+            "https://www.sahibinden.com/hizmetler/p/cam-mutfak-arif-burak-zengi",
+        )
+        self.assertEqual(h1["seller_name"], "Tezgah Arası Cam Mutfak")
+        self.assertEqual(h1["owner_name"], "Arif Burak Zengi")
+        self.assertEqual(h1["store_slug"], "cammutfak")
+
+        h2 = marketplace_engine.extract_sahibinden_hizmetler_profile(
+            "Didim Mutfak-Sadık Zeybek - Sahibinden",
+            "Didim Mutfak-Sadık Zeybek hakkında detaylı bilgi almak için tıklayın!",
+            "https://www.sahibinden.com/hizmetler/p/didim-mutfak-sadik-zeybek",
+        )
+        self.assertEqual(h2["seller_name"], "Didim Mutfak")
+        self.assertEqual(h2["owner_name"], "Sadık Zeybek")
+        self.assertEqual(h2["city"], "Aydın")
+
+        scope_info = keyword_harvester.resolve_country_scope("tr", "Türkiye", "")
+        leads, _q = keyword_harvester._marketplace_merchants_to_leads(
+            [{
+                "platform_key": "sahibinden_hizmetler",
+                "platform_name": "Sahibinden Hizmetler",
+                "marketplace_region": "tr",
+                "storefront_url": "https://www.sahibinden.com/hizmetler/p/didim-mutfak-sadik-zeybek",
+                "seller_name": h2["seller_name"],
+                "legal_company_name": "",
+                "owner_name": h2["owner_name"],
+                "store_slug": h2["store_slug"],
+                "external_website": "",
+                "emails": [],
+                "phones": [],
+                "corporate_ids": {"vkn": "", "mersis": "", "kep": "", "eu_vat": ""},
+                "country": "Türkiye",
+                "city": h2["city"],
+                "district": "",
+                "address": "",
+            }],
+            "mutfak",
+            scope_info,
+            resolve_domains=False,
+            include_bare_stores=True,
+        )
+        self.assertEqual(len(leads), 1)
+        self.assertEqual(leads[0]["decision_makers"][0]["name"], "Sadık Zeybek")
+        self.assertTrue(leads[0]["decision_makers"][0]["is_target_role"])
+
+    def test_two_stage_compound_entity_department_query_holding_satinalma(self) -> None:
+        prof = keyword_harvester.expand_keyword_profile("holding satın alma")
+        self.assertTrue(prof["is_compound_entity_dept"])
+        self.assertEqual(prof["entity_terms"], ["holding"])
+        self.assertIn("satın alma", prof["matched_profiles"])
+
+        pure_dept = keyword_harvester.expand_keyword_profile("satın alma")
+        self.assertFalse(pure_dept["is_compound_entity_dept"])
+
+        scope_tr = keyword_harvester.resolve_country_scope("tr", "Türkiye", "")
+        dorks = keyword_harvester.build_osint_dorks(prof, scope_tr)
+        self.assertTrue(all("holding" in q.lower() for _k, q, _r in dorks))
+
+        # 1. Non-holding company with satinalma@ must FAIL Stage-1
+        non_holding = keyword_harvester._score_and_enrich_lead({
+            "company_name": "ABC Plastik Sanayi Ltd. Şti.",
+            "website": "https://abcplastik.example.com.tr",
+            "domain": "abcplastik.example.com.tr",
+            "country": "Türkiye",
+            "category": "holding satın alma",
+            "emails": ["satinalma@abcplastik.example.com.tr"],
+            "phones": ["+902124440101"],
+            "decision_makers": [],
+        }, prof)
+        self.assertFalse(keyword_harvester._passes_compound_two_stage_gate(non_holding, prof))
+
+        # 2. Holding company WITHOUT purchasing department info (only generic info@) must FAIL Stage-2
+        bare_holding = keyword_harvester._score_and_enrich_lead({
+            "company_name": "Örnek Yatırım Holding A.Ş.",
+            "website": "https://ornekyatirimholding.example.com.tr",
+            "domain": "ornekyatirimholding.example.com.tr",
+            "country": "Türkiye",
+            "category": "Holding",
+            "emails": ["info@ornekyatirimholding.example.com.tr"],
+            "phones": ["+902123332211"],
+            "decision_makers": [],
+        }, prof)
+        self.assertFalse(keyword_harvester._passes_compound_two_stage_gate(bare_holding, prof))
+
+        # 3. Holding company WITH satinalma@ or Purchasing Manager must PASS both Stage-1 and Stage-2
+        valid_holding = keyword_harvester._score_and_enrich_lead({
+            "company_name": "Anadolu Endüstri Holding A.Ş.",
+            "website": "https://anadoluholding.example.com.tr",
+            "domain": "anadoluholding.example.com.tr",
+            "country": "Türkiye",
+            "category": "Holding",
+            "emails": ["satinalma@anadoluholding.example.com.tr"],
+            "phones": ["+902165788500"],
+            "decision_makers": [],
+        }, prof)
+        self.assertTrue(keyword_harvester._passes_compound_two_stage_gate(valid_holding, prof))
+
+        # 4. Department-labelled contact block on the holding's own contact page must PASS Stage-2
+        page_text = (
+            "Genel Müdürlük Tel: 0212 555 10 10 info@anadoluholding.example.com.tr\n"
+            "Satın Alma Müdürlüğü\nTel: 0216 578 85 22 E-posta: tedarikci@anadoluholding.example.com.tr\n"
+            "Kişisel Verilerin Korunması: kvkk@anadoluholding.example.com.tr"
+        )
+        blocks = keyword_harvester._extract_department_contact_blocks(page_text, prof, "TR")
+        self.assertIn("tedarikci@anadoluholding.example.com.tr", blocks["emails"])
+        self.assertNotIn("kvkk@anadoluholding.example.com.tr", blocks["emails"])
+        self.assertNotIn("info@anadoluholding.example.com.tr", blocks["emails"])
+        self.assertIn("+902165788522", [p["e164"] for p in blocks["phones"]])
+        ctx_holding = keyword_harvester._score_and_enrich_lead({
+            "company_name": "Anadolu Endüstri Holding A.Ş.",
+            "website": "https://anadoluholding.example.com.tr",
+            "domain": "anadoluholding.example.com.tr",
+            "country": "Türkiye",
+            "category": "Holding",
+            "emails": ["tedarikci@anadoluholding.example.com.tr", "info@anadoluholding.example.com.tr"],
+            "phones": [p for p in blocks["phones"]],
+            "decision_makers": [],
+            "dept_contacts": blocks,
+        }, prof)
+        self.assertTrue(keyword_harvester._passes_compound_two_stage_gate(ctx_holding, prof))
+        roles = {ed["email"]: ed["role"] for ed in ctx_holding["email_details"]}
+        self.assertTrue(roles["tedarikci@anadoluholding.example.com.tr"].startswith("🎯"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/style.css?v=11.2.0">
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" defer></script>
   <script src="/xlsx-engine.js?v=7.5.5" defer></script>
-  <script src="/app.js?v=11.7.0" defer></script>
+  <script src="/app.js?v=11.8.0" defer></script>
 </head>
 <body class="flow-home">
   <!-- AppFlow Header Bar -->
@@ -914,8 +914,9 @@
           </div>
           <div id="kwMarketplacePlatformsRow" style="display:flex; flex-wrap:wrap; gap:6px; align-items:center">
             <span style="font-size:12px; font-weight:600; color:var(--muted); margin-right:2px">Platformlar:</span>
-            <button type="button" class="kw-kpi-pill is-active" data-mkt-platform="all">Tümü (25)</button>
-            <button type="button" class="kw-kpi-pill" data-mkt-platform="sahibinden" data-mkt-plat-region="tr" title="Sahibinden.com Kurumsal Mağaza &amp; İşletmeleri (*.sahibinden.com)">🏪 Sahibinden (İşletme)</button>
+            <button type="button" class="kw-kpi-pill is-active" data-mkt-platform="all">Tümü (26)</button>
+            <button type="button" class="kw-kpi-pill" data-mkt-platform="sahibinden,sahibinden_hizmetler" data-mkt-plat-region="tr" title="Sahibinden Kurumsal Mağazalar (*.sahibinden.com) + Ustalar ve Hizmetler (/hizmetler/p/)">🏪 Sahibinden (Mağaza + Hizmetler)</button>
+            <button type="button" class="kw-kpi-pill" data-mkt-platform="sahibinden_hizmetler" data-mkt-plat-region="tr" title="Yalnızca sahibinden.com/hizmetler/ altındaki vergi levhalı ustalar ve hizmet işletmeleri">🛠️ Sahibinden Hizmetler</button>
             <button type="button" class="kw-kpi-pill" data-mkt-platform="trendyol" data-mkt-plat-region="tr">Trendyol</button>
             <button type="button" class="kw-kpi-pill" data-mkt-platform="hepsiburada" data-mkt-plat-region="tr">Hepsiburada</button>
             <button type="button" class="kw-kpi-pill" data-mkt-platform="n11" data-mkt-plat-region="tr">N11</button>
