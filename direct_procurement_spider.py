@@ -18,13 +18,16 @@ from __future__ import annotations
 
 import concurrent.futures
 import datetime as dt
+import hashlib
 import html as html_mod
 import io
 import json
 import logging
+import os
 import re
 import sqlite3
 import ssl
+import threading
 import unicodedata
 import urllib.parse
 import urllib.request
@@ -504,6 +507,60 @@ VERIFIED_PRIVATE_AND_SEMIPUBLIC_DIRECT_HUBS: Tuple[Dict[str, str], ...] = (
         "portal_url": "https://www.memorial.com.tr/iletisim",
         "scope": "A+ özel hastane lobileri, VIP check-up ve yabancı hasta salonları için özel tasarım karşılama bankosu ve self-servis kahve/ikram adaları",
     },
+    {
+        "name": "Acıbadem Sağlık Grubu (24+ Hastane & Tıp Merkezi) Yatırım ve Satın Alma Direktörlüğü",
+        "lookup": "Acıbadem Hastanesi",
+        "tier": "ozel_holding",
+        "city": "İstanbul",
+        "website": "https://www.acibadem.com.tr",
+        "portal_url": "https://www.acibadem.com.tr/iletisim/",
+        "scope": "Özel hastane kampüsleri lobi karşılama/hasta kabul bankoları, kat hemşire masaları, doktor lounge kahve hücreleri ve sabit mobilya tefrişatı",
+    },
+    {
+        "name": "Divan Grubu (Koç Topluluğu — Divan Otelleri, Kongre & Pastane/Kafeterya Zinciri) Satın Alma",
+        "lookup": "Divan Oteli",
+        "tier": "ozel_holding",
+        "city": "İstanbul",
+        "website": "https://www.divan.com.tr",
+        "portal_url": "https://www.divan.com.tr/iletisim",
+        "scope": "5★ Divan otelleri renovasyon projeleri, resepsiyon/concierge karşılama bankoları, balo/kongre fuaye kahve barları ve lobi sabit ahşap mobilyaları",
+    },
+    {
+        "name": "Dedeman Hotels & Resorts International (Otel Yatırım, Renovasyon & Teknik Satın Alma)",
+        "lookup": "Dedeman Otel",
+        "tier": "ozel_holding",
+        "city": "İstanbul",
+        "website": "https://www.dedeman.com",
+        "portal_url": "https://www.dedeman.com/iletisim",
+        "scope": "Türkiye geneli yeni açılan ve tadilata giren Dedeman otelleri için lobi resepsiyon bankoları, self-servis kahve köşeleri, vestiyer ve sabit oda/genel mekan mobilyaları",
+    },
+    {
+        "name": "Rixos Hotels Türkiye (5★ Resort & Kongre Otelleri Mimari Tefrişat ve Satın Alma)",
+        "lookup": "Rixos Hotels",
+        "tier": "ozel_holding",
+        "city": "Antalya",
+        "website": "https://www.rixos.com",
+        "portal_url": "https://www.rixos.com/tr/contact-us",
+        "scope": "5★ resort ve şehir/kongre otelleri VIP check-in karşılama bankoları, lobi/fuaye kahve istasyonları, bölme duvar ve özel tasarım sabit mobilya alımları",
+    },
+    {
+        "name": "Titanic Hotels Group (5★ Kongre, Golf & Şehir Otelleri Merkez Satın Alma)",
+        "lookup": "Titanic Hotels",
+        "tier": "ozel_holding",
+        "city": "İstanbul",
+        "website": "https://www.titanichotels.com",
+        "portal_url": "https://www.titanichotels.com/tr/iletisim",
+        "scope": "Antalya, Bodrum ve İstanbul 5★ kongre otelleri resepsiyon/danışma bankosu, kongre fuaye kahve/ikram üniteleri, kafeterya ve sabit mobilya tefrişatı",
+    },
+    {
+        "name": "Barut Hotels & Bayou Villas (5★ Otel Renovasyon, Tefrişat & Satın Alma Müdürlüğü)",
+        "lookup": "Barut Hotels",
+        "tier": "ozel_holding",
+        "city": "Antalya",
+        "website": "https://www.baruthotels.com",
+        "portal_url": "https://www.baruthotels.com/tr/contact",
+        "scope": "5★ otel lobi tadilatları, karşılama/danışma masaları, kahve & patisserie servis bankoları, vestiyer ve sabit ahşap tefrişat doğrudan alımları",
+    },
     # --- YARI-KAMU / ÖZERK / İŞTİRAK A.Ş. (4734 KİK İstisnası — 3 Teklifle Hızlı Direkt Alım) ---
     {
         "name": "BELTUR A.Ş. (İstanbul Büyükşehir Belediyesi Kafe, Hastane Kafeterya & Sosyal Tesis İşletmesi)",
@@ -611,31 +668,120 @@ CURATED_LIVE_DT_BOARDS: Tuple[Tuple[str, str, str], ...] = (
     ("Hatay İl Sağlık Müdürlüğü Satın Alma", "Hatay", "https://hatayism.saglik.gov.tr/TR-19971/satin-alma.html"),
     ("Konya İl Sağlık Müdürlüğü İhale & Doğrudan Temin", "Konya", "https://konyaism.saglik.gov.tr/TR-56464/ihale-ilanlari.html"),
     ("Mersin İl Sağlık Müdürlüğü Satın Alma", "Mersin", "https://mersinism.saglik.gov.tr/TR-8345/ihale-ilani.html"),
+    ("Malatya Battalgazi Devlet Hastanesi Doğrudan Temin", "Malatya", "https://battalgazidh.saglik.gov.tr/TR-860937/dogrudan-temin.html"),
+    ("Konya Cihanbeyli Devlet Hastanesi Doğrudan Temin", "Konya", "https://cihanbeylidh.saglik.gov.tr/TR-811348/ihale-dogrudan-temin-ilanlari.html"),
+    ("Batman İluh Devlet Hastanesi Doğrudan Temin", "Batman", "https://batmaniluhdh.saglik.gov.tr/TR,8412/dogrudan-temin.html"),
+    ("Erciyes Üniversitesi Döner Sermaye & Hastane Doğrudan Temin Sistemi", "Kayseri", "https://erudsim.erciyes.edu.tr/PurchaseList"),
+    ("Ağrı Valiliği İhale & Doğrudan Temin Yönetim Sistemi", "Ağrı", "https://agriihale.gov.tr/"),
     ("Şanlıurfa Büyükşehir Belediyesi Doğrudan Temin", "Şanlıurfa", "https://www.sanliurfa.bel.tr/kategori/455/0/dogrudan-temin"),
+    ("Gaziantep Büyükşehir Belediyesi İhale & Doğrudan Temin", "Gaziantep", "https://www.gaziantep.bel.tr/tr/ihaleler"),
+    ("Ankara Büyükşehir Belediyesi İhale Duyuruları", "Ankara", "https://www.ankara.bel.tr/ihale-duyurulari"),
+    ("Antalya Büyükşehir Belediyesi İhale İlanları", "Antalya", "https://www.antalya.bel.tr/ihale-ilanlari"),
+    ("Adana Büyükşehir Belediyesi Doğrudan Temin", "Adana", "https://www.adana.bel.tr/tr/dogrudan-temin"),
+    ("Konya Karatay Belediyesi Doğrudan Temin Alımları", "Konya", "https://www.karatay.bel.tr/dogrudan-temin-alimlari"),
     ("Kayseri Büyükşehir Belediyesi İhale & Alımlar", "Kayseri", "https://www.kayseri.bel.tr/ihalelerimiz"),
     ("Erzurum Büyükşehir Belediyesi İhale & Doğrudan Temin", "Erzurum", "https://www.erzurum.bel.tr/ihaleler"),
     ("Adana ASKİ Genel Müdürlüğü Doğrudan Temin", "Adana", "https://bys.adana-aski.gov.tr/public/ihaleWeb.xhtml"),
+    ("OSTİM Organize Sanayi Bölgesi İhale & Duyurular", "Ankara", "https://www.ostim.org.tr/duyurular"),
+    ("Çine Organize Sanayi Bölgesi İhale Duyuruları", "Aydın", "https://cineosb.org.tr/ihale-duyurulari/"),
+    ("İstanbul Sanayi Odası (İSO) Satın Alma & Duyurular", "İstanbul", "https://www.iso.org.tr/duyurular/"),
 )
 
-# 18 Precision Meta-Dork Queries covering Kamu + Yarı-Kamu + Özel Sektör/Holdingler (ONLY current month / 2027)
+# 20 High-Recall Flat-Syntax Multi-Engine Queries (Bing + Brave + DDG + Qwant + Startpage + Yandex)
 DEEP_DOGRUDAN_TEMIN_DORKS: Tuple[str, ...] = (
-    'site:meb.gov.tr "2026_12" "doğrudan temin"',
-    'site:meb.gov.tr "2027_01" "doğrudan temin"',
-    'site:gov.tr "26DT" (mobilya OR dolap OR tefrişat OR banko OR ahşap OR mutfak OR kafeterya)',
-    'site:gov.tr "27DT" (mobilya OR dolap OR tefrişat OR banko OR ahşap OR tadilat)',
-    'site:gov.tr "doğrudan temin" (mobilya OR tefrişat OR banko OR karşılama OR kafeterya) "Aralık 2026" OR "Ocak 2027"',
-    'site:saglik.gov.tr "doğrudan temin" (mobilya OR dolap OR banko OR tefrişat OR tadilat) 2026',
-    'site:bel.tr "doğrudan temin" (mobilya OR tefrişat OR banko OR ahşap OR dolap OR kafeterya) 2026',
-    'site:bel.tr "26DT" (mobilya OR tadilat OR tefrişat OR ahşap)',
-    'site:edu.tr "doğrudan temin" (mobilya OR tefrişat OR banko OR dolap OR kafeterya OR ahşap) 2026',
-    'site:edu.tr "teklif mektubu" (mobilya OR tefrişat OR banko OR dolap OR tadilat) 2026',
-    'site:org.tr ("doğrudan temin" OR "teklif isteme" OR "ihale duyurusu") (mobilya OR tefrişat OR banko OR ofis OR tadilat) 2026',
-    'site:org.tr ("organize sanayi" OR "ticaret odası") ("teklif" OR "ihale") (mobilya OR tefrişat OR tadilat) 2026',
-    'site:k12.tr ("teklif isteme" OR "satın alma" OR "ihale") (mobilya OR tefrişat OR banko OR kafeterya)',
-    'site:com.tr ("teklif isteme" OR "satın alma duyurusu" OR "ihale duyurusu") (mobilya OR tefrişat OR banko OR kafeterya OR tadilat) 2026',
-    'site:com.tr ("teknopark" OR "teknokent" OR "holding" OR "hastanesi") ("ihale" OR "teklif isteme") (mobilya OR tefrişat OR tadilat) 2026',
-    '("Doğrudan Temin Alım Kaydı" OR "Piyasa Fiyat Araştırması") (mobilya OR tefrişat OR banko OR dolap OR kafeterya) 2026',
+    'site:meb.gov.tr "2026_12" dogrudan temin',
+    'site:meb.gov.tr "2027_01" dogrudan temin',
+    'site:gov.tr "26DT" mobilya OR tefrisat OR dolap OR tadilat',
+    'site:gov.tr "27DT" mobilya OR tefrisat OR dolap OR tadilat',
+    'site:saglik.gov.tr dogrudan temin mobilya dolap banko tadilat 2026',
+    'site:saglik.gov.tr dogrudan temin tefrisat onarim 2027',
+    'site:bel.tr dogrudan temin teklif mobilya ahsap tadilat 2026',
+    'site:bel.tr "26DT" alim kaydi teklif',
+    'site:edu.tr dogrudan temin teklif mektubu mobilya tefrisat tadilat 2026',
+    'site:edu.tr birim fiyat teklif cetveli mobilya banko dolap 2026',
+    'site:org.tr ihale ilani mobilya tefrisat tadilat bina 2026',
+    'site:org.tr teklif isteme organize sanayi ticaret odasi tadilat mobilya 2026',
+    'site:k12.tr teklif isteme satinalma mobilya tefrisat tadilat 2026',
+    'site:com.tr ihale duyurusu otel hastane holding mobilya tadilat 2026',
+    'site:com.tr otel resort tadilat tefrisat banko mobilya ihale teklif 2026',
+    'site:com.tr holding fabrika idari bina tadilat mobilya banko teklif isteme 2026',
+    'site:com.tr teklif isteme satinalma duyurusu tefrisat mobilya 2026',
+    'site:com.tr teknopark teknokent ihale teklif isteme ofis tadilat 2026',
+    '"Dogrudan Temin Alim Kaydi" mobilya tefrisat dolap banko 2026',
+    '"Birim Fiyat Teklif Cetveli" banko mobilya mutfak dolabi vestiyer 2026',
 )
+
+# 32 Canonical High-Margin Interior / Fit-Out Spec Line-Item Patterns (Hidden Spec & BOQ Mining)
+HIDDEN_SPEC_ITEM_PATTERNS: Tuple[Tuple[str, str], ...] = (
+    ("karsilama banko", "Karşılama Bankosu"),
+    ("danisma banko", "Danışma Bankosu"),
+    ("danisma masa", "Danışma Masası"),
+    ("resepsiyon banko", "Resepsiyon Bankosu"),
+    ("hemsire banko", "Hemşire Bankosu"),
+    ("hasta kabul banko", "Hasta Kabul Bankosu"),
+    ("kayit banko", "Kayıt / Vezne Bankosu"),
+    ("banko yapim", "Özel İmalat Banko"),
+    ("banko alim", "Banko Alımı"),
+    ("kahve kosesi", "Kahve Köşesi"),
+    ("kahve hucresi", "Kahve Hücresi"),
+    ("kahve unitesi", "Kahve & İkram Ünitesi"),
+    ("kahve istasyon", "Kahve İstasyonu"),
+    ("cay ocagi tezgah", "Çay/Kahve Ocağı Tezgahı"),
+    ("servis banko", "Kafeterya Servis Bankosu"),
+    ("kafeterya tefrisat", "Kafeterya Tefrişatı"),
+    ("kafeterya mobilya", "Kafeterya Mobilyası"),
+    ("sabit mobilya", "Sabit Mobilya"),
+    ("buro mobilya", "Büro Mobilyası"),
+    ("ofis mobilya", "Ofis Mobilyası"),
+    ("mutfak dolab", "Mutfak Dolabı"),
+    ("mutfak tezgah", "Mutfak Tezgahı"),
+    ("vestiyer", "Vestiyer / Soyunma Dolabı"),
+    ("soyunma dolab", "Soyunma Dolabı"),
+    ("arsiv dolab", "Arşiv & Dosya Dolabı"),
+    ("bolme duvar", "Bölme Duvar Sistemi"),
+    ("cam bolme", "Ofis Cam Bölme"),
+    ("akustik kabin", "Akustik Görüşme/Toplantı Kabini"),
+    ("akustik panel", "Akustik Ahşap Panel"),
+    ("konferans koltu", "Konferans / Amfi Koltuğu"),
+    ("toplanti masa", "Toplantı Masası"),
+    ("bekleme koltu", "Lobi & Bekleme Koltuğu"),
+    ("ahsap dograma", "Ahşap Doğrama & Kaplama"),
+    ("ahsap kaplama", "Mimari Ahşap Duvar Kaplama"),
+    ("mefrusat", "Mefruşat & Tefrişat"),
+    ("teshir ve tanzim", "Teşhir & Tanzim Üniteleri"),
+    ("otel mobilya", "Otel / Misafirhane Mobilyası"),
+    ("misafirhane tefrisat", "Misafirhane Tefrişatı"),
+)
+
+
+def extract_hidden_spec_items(title: str, spec_text: str) -> Tuple[List[str], bool]:
+    """Scans a full specification / BOQ body for 38 interior, reception-desk, coffee-corner,
+    and fixed-furniture line items — catching tenders whose title merely says
+    'Bina Tadilatı', 'Kampüs Tefrişatı', 'Bakım Onarım' or 'Muhtelif Mal Alımı'.
+    Returns (matched_item_labels, is_hidden_in_spec).
+    """
+    if not spec_text:
+        return [], False
+    f_title = _fold(title)
+    f_spec = _fold(spec_text)
+    found_labels: List[str] = []
+    hidden_hit = False
+
+    for needle, label in HIDDEN_SPEC_ITEM_PATTERNS:
+        if needle in f_spec:
+            if label not in found_labels:
+                found_labels.append(label)
+            if needle not in f_title:
+                hidden_hit = True
+
+    # Secondary broad check for generic 'mobilya' inside non-furniture wrapper titles
+    if not found_labels and re.search(r"\b(mobilya|mobilyasi|tefrisat|tefrisati|bankosu)\b", f_spec):
+        if not any(bad in f_spec[:400] for bad in ("sokak hayvan", "arac kiralama", "tibbi sarf")):
+            found_labels.append("Kurumsal Mobilya & Tefrişat")
+            if not any(w in f_title for w in ("mobilya", "tefrisat", "banko")):
+                hidden_hit = True
+
+    return found_labels[:6], hidden_hit
 
 _DT_FIT_KEYWORDS: Tuple[str, ...] = (
     "mobilya", "tefrisat", "banko", "karsilama", "danisma banko", "danisma masasi",
@@ -662,7 +808,8 @@ _DT_NOISE_KEYWORDS: Tuple[str, ...] = (
     "akaryakit", "komur", "dogalgaz", "elektrik malzemesi", "kirtasiye", "toner",
     "yazilim", "sizma testi", "siber", "sunucu", "bilgisayar", "lisans", "dava takip",
     "disiplin bilgi", "somun ekmek", "gida alimi", "sebze", "meyve", "kirmizi et", "beyaz et", "yemek pisirme",
-    "iase hizmeti", "temizlik malzemesi", "cop toplama", "hasere", "ilaclama", "asfalt", "kanalizasyon",
+    "iase hizmeti", "temizlik malzeme", "cop toplama", "hasere", "ilaclama", "asfalt", "kanalizasyon",
+    "ameliyat masasi", "kumanda tamiri", "moloz", "kati atik", "evsel atik", "atik kaldirma", "eski mobilya",
     "icme suyu", "sulama", "parke tasi", "bordur", "imar plan",
     "su sayaci", "soguk su sayac", "travers", "morg", "cenaze", "mezarlik", "hayvan", "gubre", "tohum",
     "dogrudan temin nedir", "uygulama rehberi", "yonetmelik", "genelge", "faaliyet raporu",
@@ -708,7 +855,7 @@ def is_valid_direct_procurement_item(
 ) -> bool:
     """Strict Ferrari-grade relevance + ZERO-EXPIRED gate for Doğrudan Temin & Direkt Alım."""
     f_title = _fold(title)
-    f_body = _fold(body_text)[:700]
+    f_body = _fold(body_text)[:6000]
     f_url = _fold(url)
     f_all = f"{f_title} {f_body}"
 
@@ -728,19 +875,33 @@ def is_valid_direct_procurement_item(
     # 2. Noise & Instructional Guide Blocker
     if any(bad in f_title for bad in _DT_NOISE_KEYWORDS):
         return False
+    if re.fullmatch(r"e[-\s]?ihale(?:\s*[-|]\s*.+)?", f_title):
+        return False
     if any(bad in f_url for bad in ("dogrudan-temin-nedir", "yardimci-bilgiler", "faaliyet-rapor", "stratejik-plan", "onay_belgesi")):
         return False
 
-    # 3. Commercial Interior / Modular Fit-Out Relevance
+    # 3. Commercial Interior / Modular Fit-Out Relevance (including full-spec hidden item mining)
     has_fit_in_title = any(k in f_title for k in _DT_FIT_KEYWORDS)
-    has_fit_in_body = any(k in f_body for k in (
-        "mobilya", "tefrisat", "banko", "karsilama", "kafeterya", "kahve",
-        "mutfak dolabi", "ahsap dograma", "buro mobilya", "ofis mobilya", "vestiyer",
+    hidden_hits, _ = extract_hidden_spec_items(title, body_text)
+    has_fit_in_body = bool(hidden_hits) or any(k in f_body for k in (
+        "mobilya", "tefrisat", "banko", "karsilama", "danisma masasi", "kafeterya", "kahve kosesi",
+        "kahve hucresi", "mutfak dolabi", "ahsap dograma", "buro mobilya", "ofis mobilya",
+        "sabit mobilya", "vestiyer", "bolme duvar", "mefrusat",
     ))
     if not (has_fit_in_title or has_fit_in_body):
         return False
-    if not has_fit_in_title and any(bad in f_body for bad in _DT_NOISE_KEYWORDS):
-        return False
+    if not has_fit_in_title:
+        # When fit-out terms appear ONLY inside body_text, title itself must still be a real procurement/renovation wrapper
+        if not any(
+            pw in f_title
+            for pw in (
+                "alim", "ihale", "dogrudan temin", "teklif", "tadilat", "onarim", "bakim",
+                "yapim", "muhtelif", "demirbas", "donanim", "tefrisat", "mefrusat", "26dt", "27dt",
+            )
+        ):
+            return False
+        if not hidden_hits and any(bad in f_body[:700] for bad in _DT_NOISE_KEYWORDS):
+            return False
 
     # 4. Institutional / Semi-Public / Private Corporate RFQ Signal
     is_inst_domain = any(
@@ -878,6 +1039,7 @@ def parse_pdf_dogrudan_temin_bytes(pdf_bytes: bytes, url: str = "") -> Dict[str,
 
     dt_no, deadline_raw, deadline_iso = _extract_dt_code_and_deadline(full_txt)
     phs, ems = _extract_contacts_tr(full_txt)
+    hidden_items, is_hidden = extract_hidden_spec_items(isin_adi or url, full_txt)
     return {
         "isin_adi": isin_adi,
         "idare_adi": idare_adi,
@@ -887,8 +1049,143 @@ def parse_pdf_dogrudan_temin_bytes(pdf_bytes: bytes, url: str = "") -> Dict[str,
         "phones": phs,
         "emails": ems,
         "is_concluded": is_concluded,
-        "text_excerpt": full_txt[:450],
+        "hidden_spec_items": hidden_items,
+        "is_hidden_spec": is_hidden,
+        "text_excerpt": full_txt[:550],
     }
+
+
+def parse_xlsx_boq_bytes(xlsx_bytes: bytes, url: str = "") -> Dict[str, Any]:
+    """In-memory .xlsx ('Birim Fiyat Teklif Cetveli' & 'Malzeme Listesi' BOQ) XML parser."""
+    if not xlsx_bytes or not xlsx_bytes.startswith(b"PK\x03\x04"):
+        return {}
+    try:
+        with zipfile.ZipFile(io.BytesIO(xlsx_bytes)) as zf:
+            names = set(zf.namelist())
+            if not any(n.startswith("xl/worksheets/sheet") and n.endswith(".xml") for n in names):
+                return {}
+            shared_strings: List[str] = []
+            if "xl/sharedStrings.xml" in names:
+                ss_root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+                for si in ss_root.iter():
+                    if si.tag.endswith("}si") or si.tag == "si":
+                        parts = [t.text for t in si.iter() if (t.tag.endswith("}t") or t.tag == "t") and t.text]
+                        shared_strings.append("".join(parts).strip())
+            row_texts: List[str] = []
+            sheet_files = sorted(n for n in names if n.startswith("xl/worksheets/sheet") and n.endswith(".xml"))[:3]
+            for sf in sheet_files:
+                sh_root = ET.fromstring(zf.read(sf))
+                for r_el in sh_root.iter():
+                    if not (r_el.tag.endswith("}row") or r_el.tag == "row"):
+                        continue
+                    cells_out: List[str] = []
+                    for c_el in r_el:
+                        if not (c_el.tag.endswith("}c") or c_el.tag == "c"):
+                            continue
+                        c_type = c_el.attrib.get("t", "")
+                        val_txt = ""
+                        if c_type == "inlineStr":
+                            t_parts = [t.text for t in c_el.iter() if (t.tag.endswith("}t") or t.tag == "t") and t.text]
+                            val_txt = "".join(t_parts).strip()
+                        else:
+                            for v_el in c_el:
+                                if (v_el.tag.endswith("}v") or v_el.tag == "v") and v_el.text:
+                                    raw_v = v_el.text.strip()
+                                    if c_type == "s" and raw_v.isdigit():
+                                        idx = int(raw_v)
+                                        if 0 <= idx < len(shared_strings):
+                                            val_txt = shared_strings[idx]
+                                    else:
+                                        val_txt = raw_v
+                                    break
+                        if val_txt:
+                            cells_out.append(val_txt)
+                    if cells_out:
+                        row_texts.append(" | ".join(cells_out))
+            full_txt = re.sub(r"\s+", " ", " ; ".join(row_texts)).strip()
+    except Exception as exc:
+        LOGGER.debug("XLSX BOQ parse warning for %s: %s", url, exc)
+        return {}
+
+    if not full_txt:
+        return {}
+
+    f_head = _fold(full_txt[:320])
+    is_concluded = any(k in f_head for k in ("sonuclanan dogrudan temin", "ihale sonucu", "iptal ilani"))
+    dt_no, deadline_raw, deadline_iso = _extract_dt_code_and_deadline(full_txt)
+    phs, ems = _extract_contacts_tr(full_txt)
+    hidden_items, is_hidden = extract_hidden_spec_items("", full_txt)
+
+    matched_boq_lines: List[str] = []
+    for rt in row_texts:
+        frt = _fold(rt)
+        if any(needle in frt for needle, _ in HIDDEN_SPEC_ITEM_PATTERNS) or any(
+            w in frt for w in ("mobilya", "banko", "dolap", "masa", "koltuk", "vestiyer", "tezgah", "kahve")
+        ):
+            matched_boq_lines.append(rt[:110])
+            if len(matched_boq_lines) >= 4:
+                break
+
+    isin_adi = ""
+    m_isin = re.search(r"İşin\s+Adı\s*[:|;\-]?\s*([^;|]{6,160})", full_txt, flags=re.IGNORECASE)
+    if m_isin:
+        isin_adi = m_isin.group(1).strip(" :-|;")
+    elif matched_boq_lines:
+        isin_adi = "Teklif Cetveli Kalemleri: " + " · ".join(matched_boq_lines[:2])
+
+    return {
+        "isin_adi": isin_adi,
+        "idare_adi": "",
+        "dt_no": dt_no,
+        "deadline_raw": deadline_raw,
+        "deadline_iso": deadline_iso,
+        "phones": phs,
+        "emails": ems,
+        "is_concluded": is_concluded,
+        "hidden_spec_items": hidden_items,
+        "is_hidden_spec": bool(hidden_items or is_hidden),
+        "boq_lines": matched_boq_lines,
+        "text_excerpt": (" ; ".join(matched_boq_lines) + " " + full_txt[:360]).strip()[:550],
+    }
+
+
+def _crawl4ai_sync_render(url: str, timeout_s: float = 7.5) -> str:
+    """Headless Chromium SPA/JS renderer via local Crawl4AI microservice (:11235)."""
+    c4_base = os.environ.get("CRAWL4AI_URL", "http://127.0.0.1:11235").strip().rstrip("/")
+    if not c4_base:
+        return ""
+    c4_token = os.environ.get("CRAWL4AI_API_TOKEN", "").strip()
+    headers = {"Content-Type": "application/json"}
+    if c4_token:
+        headers["Authorization"] = f"Bearer {c4_token}"
+    payload = json.dumps({
+        "urls": [url],
+        "crawler_config": {
+            "type": "CrawlerRunConfig",
+            "params": {
+                "cache_mode": "bypass",
+                "word_count_threshold": 8,
+                "page_timeout": int(timeout_s * 1000),
+            },
+        },
+    }).encode("utf-8")
+    req = urllib.request.Request(f"{c4_base}/crawl", data=payload, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s + 3.0) as resp:
+            if resp.status != 200:
+                return ""
+            data = json.loads(resp.read().decode("utf-8", "ignore"))
+            res_list = data.get("results") or []
+            if res_list and isinstance(res_list[0], dict):
+                return str(res_list[0].get("html") or res_list[0].get("cleaned_html") or "")
+    except Exception as exc:
+        LOGGER.debug("Crawl4AI render skipped for %s: %s", url, exc)
+    return ""
+
+
+def compute_board_content_sha256(items: Sequence[Dict[str, Any]], raw_len: int = 0) -> str:
+    sig_blob = "|".join(sorted(f"{x.get('unique_ref', '')}:{x.get('title', '')}" for x in items)) or f"empty:{raw_len}"
+    return hashlib.sha256(sig_blob.encode("utf-8", "ignore")).hexdigest()
 
 
 def parse_docx_dogrudan_temin_bytes(docx_bytes: bytes, url: str = "") -> Dict[str, Any]:
@@ -933,6 +1230,7 @@ def parse_docx_dogrudan_temin_bytes(docx_bytes: bytes, url: str = "") -> Dict[st
 
     dt_no, deadline_raw, deadline_iso = _extract_dt_code_and_deadline(full_txt)
     phs, ems = _extract_contacts_tr(full_txt)
+    hidden_items, is_hidden = extract_hidden_spec_items(isin_adi or url, full_txt)
     return {
         "isin_adi": isin_adi,
         "idare_adi": idare_adi,
@@ -942,35 +1240,50 @@ def parse_docx_dogrudan_temin_bytes(docx_bytes: bytes, url: str = "") -> Dict[st
         "phones": phs,
         "emails": ems,
         "is_concluded": is_concluded,
-        "text_excerpt": full_txt[:450],
+        "hidden_spec_items": hidden_items,
+        "is_hidden_spec": is_hidden,
+        "text_excerpt": full_txt[:550],
     }
 
 
-# ---------------------------------------------------------------------------
-# Vector 1: Live Institutional & Semi-Public DT Board Crawler (Lexbor C DOM)
-# ---------------------------------------------------------------------------
+_BOARD_SNAP_LOCK = threading.Lock()
+_LAST_BOARD_SNAPSHOTS: Dict[str, Tuple[str, int]] = {}
+
+
+def get_last_board_snapshots() -> Dict[str, Tuple[str, int]]:
+    with _BOARD_SNAP_LOCK:
+        return dict(_LAST_BOARD_SNAPSHOTS)
+
+
+def _record_board_snapshot(board_url: str, sha256_hex: str, count: int) -> None:
+    if not board_url or not sha256_hex:
+        return
+    with _BOARD_SNAP_LOCK:
+        _LAST_BOARD_SNAPSHOTS[board_url] = (sha256_hex, int(count))
 def _crawl_single_dt_board(org_name: str, province: str, board_url: str, timeout_s: float = 5.5) -> List[Dict[str, Any]]:
     status, raw_bytes, ctype = _http_fetch_bytes(board_url, timeout_s=timeout_s)
-    if status != 200 or not raw_bytes or "pdf" in ctype:
-        return []
-    html_str = raw_bytes.decode("utf-8", "ignore")
+    html_str = raw_bytes.decode("utf-8", "ignore") if (status == 200 and raw_bytes and "pdf" not in ctype) else ""
     found: List[Dict[str, Any]] = []
     ref_today = dt.date.today()
 
-    if _LexborParser is not None:
-        tree = _LexborParser(html_str)
+    def _extract_from_html(h_text: str) -> List[Dict[str, Any]]:
+        rows_out: List[Dict[str, Any]] = []
+        if not h_text or _LexborParser is None:
+            return rows_out
+        tree = _LexborParser(h_text)
         title_el = tree.css_first("title")
         page_title = (title_el.text(strip=True) if title_el else "").lower()
         if any(ab in page_title for ab in ("just a moment", "checking your browser", "attention required")):
-            return []
+            return rows_out
         tree.strip_tags(["header", "nav", "footer", "script", "style", "aside"])
         root = tree.css_first("main, #content, .content, .page-content, table, body")
         if root is None:
-            return []
+            return rows_out
         page_phs, page_ems = _extract_contacts_tr(root.text(separator=" ") or "")
+        inspected_docs = 0
         for node in root.css("tr, .list-group-item, .duyuru-item, article, li"):
             txt = " ".join((node.text(separator=" ") or "").split())
-            if len(txt) < 16 or len(txt) > 360:
+            if len(txt) < 16 or len(txt) > 380:
                 continue
             a_el = node.css_first("a[href]")
             href = (a_el.attributes.get("href") or "").strip() if a_el else ""
@@ -978,18 +1291,57 @@ def _crawl_single_dt_board(org_name: str, province: str, board_url: str, timeout
                 href = ""
             full_link = urljoin(board_url, href) if href else board_url
             dt_no, deadline_raw, deadline_iso = _extract_dt_code_and_deadline(txt)
-            if not is_valid_direct_procurement_item(txt, org_name, full_link, tender_date_raw=deadline_raw, today=ref_today):
+            if deadline_iso and dt.date.fromisoformat(deadline_iso) < ref_today:
+                continue
+
+            doc_body = ""
+            hidden_items: List[str] = []
+            is_hidden = False
+            # If row title looks like generic 'Muhtelif / Tadilat / Tefrişat / Mobilya' and links to .xlsx/.pdf/.docx, inspect BOQ!
+            f_row = _fold(txt)
+            if (
+                inspected_docs < 2
+                and full_link != board_url
+                and full_link.lower().endswith((".xlsx", ".pdf", ".docx"))
+                and not is_expired_or_concluded(tender_date_raw=deadline_raw, title=txt, url=full_link, today=ref_today)
+                and any(w in f_row for w in ("mobilya", "tefrisat", "banko", "dolap", "tadilat", "muhtelif", "demirbas", "mefrusat", "kafeterya", "ahsap"))
+            ):
+                inspected_docs += 1
+                d_st, d_bytes, _ = _http_fetch_bytes(full_link, timeout_s=3.5, max_bytes=2_500_000)
+                if d_st == 200 and d_bytes:
+                    meta_d: Dict[str, Any] = {}
+                    if d_bytes.startswith(b"%PDF"):
+                        meta_d = parse_pdf_dogrudan_temin_bytes(d_bytes, full_link)
+                    elif d_bytes.startswith(b"PK\x03\x04"):
+                        meta_d = parse_xlsx_boq_bytes(d_bytes, full_link) or parse_docx_dogrudan_temin_bytes(d_bytes, full_link)
+                    if meta_d.get("is_concluded"):
+                        continue
+                    doc_body = str(meta_d.get("text_excerpt") or "")
+                    hidden_items = list(meta_d.get("hidden_spec_items") or [])
+                    is_hidden = bool(meta_d.get("is_hidden_spec"))
+                    dt_no = dt_no or str(meta_d.get("dt_no") or "")
+                    deadline_raw = deadline_raw or str(meta_d.get("deadline_raw") or "")
+                    deadline_iso = deadline_iso or str(meta_d.get("deadline_iso") or "")
+
+            if not is_valid_direct_procurement_item(txt, f"{org_name} {doc_body}", full_link, tender_date_raw=deadline_raw, today=ref_today):
                 continue
             if deadline_iso and dt.date.fromisoformat(deadline_iso) < ref_today:
                 continue
 
+            if not hidden_items and doc_body:
+                hidden_items, is_hidden = extract_hidden_spec_items(txt, doc_body)
+
             _, tier_badge = classify_buyer_ownership_tier(org_name, full_link)
-            r_phs, r_ems = _extract_contacts_tr(txt)
-            found.append({
+            r_phs, r_ems = _extract_contacts_tr(f"{txt} {doc_body}")
+            q_sum = f"🔍 Gizli Şartname: {', '.join(hidden_items)} · {txt[:130]}" if hidden_items else f"{tier_badge} · {txt[:165]}"
+            rows_out.append({
                 "source_key": "spider_81_il_dt",
-                "source_badge": tier_badge,
+                "source_badge": "🔍 Gizli Şartname (BOQ)" if is_hidden and hidden_items else tier_badge,
                 "unique_ref": full_link if full_link != board_url else f"{board_url}#{txt[:80]}",
                 "category_type": "dogrudan_temin_direkt",
+                "signal_nature": "dated_live" if deadline_iso else "direct_desk",
+                "hidden_spec_items": hidden_items,
+                "is_hidden_spec": is_hidden,
                 "ikn": dt_no or "22/D-AKTİF",
                 "title": txt[:195],
                 "organization": org_name,
@@ -1001,25 +1353,42 @@ def _crawl_single_dt_board(org_name: str, province: str, board_url: str, timeout
                 "tender_date_raw": deadline_raw or "Aktif Teklif Toplama",
                 "tender_date_iso": deadline_iso,
                 "status_hint": "upcoming_urgent" if deadline_iso else "active_open",
-                "quantity_summary": f"{tier_badge} · {txt[:165]}",
+                "quantity_summary": q_sum,
                 "phones": r_phs or page_phs,
                 "emails": r_ems or page_ems,
                 "official_url": full_link,
                 "website": f"{urlsplit(board_url).scheme}://{urlsplit(board_url).netloc}",
+                "_board_url": board_url,
             })
+        return rows_out
+
+    found = _extract_from_html(html_str)
+    # Automatic Crawl4AI Headless Chromium SPA Fallback for JS-rendered municipal/OSB boards
+    if not found and any(js_host in board_url for js_host in ("ankara.bel.tr", "antalya.bel.tr", "adana.bel.tr", "karatay.bel.tr")):
+        rendered_html = _crawl4ai_sync_render(board_url, timeout_s=min(5.5, timeout_s + 1.0))
+        if rendered_html:
+            html_str = rendered_html
+            found = _extract_from_html(rendered_html)
+    if html_str:
+        _record_board_snapshot(board_url, compute_board_content_sha256(found, len(html_str)), len(found))
     return found
 
 
-def crawl_institutional_dt_boards(timeout_s: float = 5.5) -> List[Dict[str, Any]]:
+def crawl_institutional_dt_boards(timeout_s: float = 4.2) -> List[Dict[str, Any]]:
     targets = list(CURATED_LIVE_DT_BOARDS) + list(DEVELOPMENT_AGENCY_BOARDS)
     out: List[Dict[str, Any]] = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=14) as pool:
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=24)
+    try:
         futs = [pool.submit(_crawl_single_dt_board, org, prov, url, timeout_s) for org, prov, url in targets]
-        for fut in concurrent.futures.as_completed(futs):
-            try:
-                out.extend(fut.result())
-            except Exception as exc:
-                LOGGER.debug("DT board worker warning: %s", exc)
+        concurrent.futures.wait(futs, timeout=11.0)
+        for fut in futs:
+            if fut.done():
+                try:
+                    out.extend(fut.result(timeout=0.05))
+                except Exception as exc:
+                    LOGGER.debug("DT board worker warning: %s", exc)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
     return out
 
 
@@ -1083,8 +1452,8 @@ def _enrich_candidate_hit(hit: Dict[str, Any], timeout_s: float = 5.5) -> Option
                 body_sample = f"{snippet} {pdf_meta['text_excerpt']}"
             page_phs = pdf_meta.get("phones") or []
             page_ems = pdf_meta.get("emails") or []
-        elif content_bytes.startswith(b"PK\x03\x04") or url.lower().endswith(".docx") or "wordprocessingml" in ctype:
-            pdf_meta = parse_docx_dogrudan_temin_bytes(content_bytes, url)
+        elif content_bytes.startswith(b"PK\x03\x04") or url.lower().endswith((".docx", ".xlsx")) or "officedocument" in ctype:
+            pdf_meta = parse_xlsx_boq_bytes(content_bytes, url) or parse_docx_dogrudan_temin_bytes(content_bytes, url)
             if not pdf_meta or pdf_meta.get("is_concluded"):
                 return None
             if pdf_meta.get("isin_adi"):
@@ -1102,8 +1471,8 @@ def _enrich_candidate_hit(hit: Dict[str, Any], timeout_s: float = 5.5) -> Option
                 except Exception as exc:
                     LOGGER.debug("trafilatura extract warning on %s: %s", url, exc)
             if not extracted_txt:
-                extracted_txt = _clean_text(html_s)[:1500]
-            body_sample = f"{snippet} {extracted_txt[:900]}"
+                extracted_txt = _clean_text(html_s)[:6500]
+            body_sample = f"{snippet} {extracted_txt[:6500]}"
             page_phs, page_ems = _extract_contacts_tr(extracted_txt)
 
     dt_no = pdf_meta.get("dt_no") or ""
@@ -1146,12 +1515,25 @@ def _enrich_candidate_hit(hit: Dict[str, Any], timeout_s: float = 5.5) -> Option
             org = raw_title.split("|")[-1].split(" - ")[-1].strip() if ("|" in raw_title or " - " in raw_title) else host.upper()
     prov = infer_province_from_url_or_text(url, f"{org} {raw_title} {body_sample}")
     tier_code, tier_badge = classify_buyer_ownership_tier(org, url)
+    hidden_items, is_hidden = extract_hidden_spec_items(raw_title, body_sample)
+    q_sum = (
+        f"🔍 Gizli Şartname: {', '.join(hidden_items)} · {body_sample[:140]}"
+        if is_hidden and hidden_items
+        else (body_sample[:210] if body_sample else raw_title)
+    )
 
     return {
         "source_key": "spider_81_il_dt",
-        "source_badge": f"26DT Resmi Doğrudan Temin" if dt_no.startswith(("26DT", "27DT")) else tier_badge,
+        "source_badge": (
+            "26DT Resmi Doğrudan Temin"
+            if dt_no.startswith(("26DT", "27DT"))
+            else ("🔍 Gizli Şartname (BOQ)" if is_hidden and hidden_items else tier_badge)
+        ),
         "unique_ref": dt_no or url,
         "category_type": "dogrudan_temin_direkt",
+        "signal_nature": "dated_live" if (deadline_iso or dt_no.startswith(("26DT", "27DT"))) else "direct_desk",
+        "hidden_spec_items": hidden_items,
+        "is_hidden_spec": is_hidden,
         "ikn": dt_no or ("RFQ-ÖZEL" if tier_code == "ozel_holding" else "22/D-TEKLİF"),
         "title": raw_title[:200],
         "organization": org[:130],
@@ -1163,12 +1545,212 @@ def _enrich_candidate_hit(hit: Dict[str, Any], timeout_s: float = 5.5) -> Option
         "tender_date_raw": deadline_raw or "Aktif Teklif Toplama",
         "tender_date_iso": deadline_iso,
         "status_hint": "upcoming_urgent" if deadline_iso else "active_open",
-        "quantity_summary": body_sample[:210] if body_sample else raw_title,
+        "quantity_summary": q_sum,
         "phones": phones,
         "emails": emails,
         "official_url": url,
         "website": f"https://{host}",
     }
+
+
+# ---------------------------------------------------------------------------
+# Engine 4: Winning Contractor & Fresh Superstructure Subcontract Radar
+# ---------------------------------------------------------------------------
+_CONTRACTOR_ENTITY_RE = re.compile(
+    r"(?:Yüklenici(?:\s+Firma)?|İhaleyi\s+Kazanan(?:\s+Firma)?|Sözleşme\s+İmzalanan(?:\s+Firma)?|Müteahhit(?:\s+Firma)?)\s*[:\-]?\s*"
+    r"([A-ZÇĞİÖŞÜ0-9][A-Za-zÇĞİÖŞÜçğıöşü0-9\s.&\-]{3,90}?(?:İNŞAAT|İnşaat|YAPI|Yapı|TAAHHÜT|Taahhüt|MÜHENDİSLİK|Mühendislik|MİMARLIK|Mimarlık|GRUP|Grup|HOLDİNG|Holding)[A-Za-zÇĞİÖŞÜçğıöşü0-9\s.&\-]{0,45}?(?:A\.?\s*Ş\.?|AŞ|LTD\.?\s*ŞTİ\.?|ANONİM\s+ŞİRKETİ|LİMİTED\s+ŞİRKETİ)?)",
+    flags=re.IGNORECASE,
+)
+
+_INLINE_CORP_SUFFIX_RE = re.compile(
+    r"\b([A-ZÇĞİÖŞÜ][A-Za-zÇĞİÖŞÜçğıöşü0-9.&\-]{1,28}(?:\s+[A-ZÇĞİÖŞÜ][A-Za-zÇĞİÖŞÜçğıöşü0-9.&\-]{1,28}){0,4}\s+"
+    r"(?:İNŞAAT|İnşaat|YAPI|Yapı|TAAHHÜT|Taahhüt|MÜHENDİSLİK|Mühendislik)"
+    r"(?:\s+(?:Sanayi|SANAYİ|San\.?|Ticaret|TİCARET|Tic\.?|Taahhüt|TAAHHÜT|Turizm|TURİZM|Yatırım|YATIRIM|ve|VE)){0,5}"
+    r"\s+(?:A\.?\s*Ş\.?|AŞ|Ltd\.?\s*Şti\.?|LTD\.?\s*ŞTİ\.?))",
+)
+
+_HEADLINE_WINNER_RE = re.compile(
+    r"(?:[:\-]\s*|\b)([A-ZÇĞİÖŞÜ][A-Za-zÇĞİÖŞÜçğıöşü0-9.&\-]{1,24}(?:\s+[A-ZÇĞİÖŞÜ][A-Za-zÇĞİÖŞÜçğıöşü0-9.&\-]{1,24}){0,2}\s+"
+    r"(?:İNŞAAT|İnşaat|YAPI|Yapı|TAAHHÜT|Taahhüt|GRUP|Grup))"
+    r"(?=\s+(?:[\d,.]+\s*(?:Milyar|Milyon|milyar|milyon)|İhalesi|ihalesi|İhaleyi|ihaleyi|ile\s+|kazandı|Kazandı)|\s*[.!|]|$)"
+)
+
+_BAD_CONTRACTOR_TOKENS: Tuple[str, ...] = (
+    "bakanligi", "belediyesi", "mudurlugu", "universitesi", "baskanligi", "valiligi",
+    "muhendislik hizmetleri", "insaat hukuku", "kentsel donusum", "toplu konut",
+)
+
+
+def _valid_contractor_candidate(cand: str) -> str:
+    c = re.sub(r"\s+", " ", cand).strip(" :-.,;\"'()[]|")
+    # Trim leading Turkish prepositions/verbs if captured
+    c = re.sub(r"^(?:ardından|sonucunda|tarafından|şirket\s+aldı|ihalesini|ihaleyi|ile)\s+", "", c, flags=re.IGNORECASE).strip()
+    fc = _fold(c)
+    if not (6 <= len(c) <= 120):
+        return ""
+    if any(bad in fc for bad in _BAD_CONTRACTOR_TOKENS):
+        return ""
+    return c
+
+
+def extract_winning_contractor_name(text: str) -> str:
+    """Extracts the winning corporate construction contractor name from Turkish contract award notices."""
+    if not text:
+        return ""
+    cleaned = re.sub(r"\s+", " ", text).strip()
+    f_low = _fold(cleaned)
+    if not any(k in f_low for k in ("sozlesme", "kazand", "yuklenici", "ihale sonuc", "yer teslimi", "aldi")):
+        return ""
+
+    for rx in (_CONTRACTOR_ENTITY_RE, _INLINE_CORP_SUFFIX_RE, _HEADLINE_WINNER_RE):
+        for m in rx.finditer(cleaned):
+            v = _valid_contractor_candidate(m.group(1))
+            if v:
+                return v
+    return ""
+
+
+def harvest_awarded_construction_winners(
+    searxng_url: str = "http://127.0.0.1:8088/search",
+    timeout_s: float = 6.0,
+) -> List[Dict[str, Any]]:
+    """Harvests (A) newly awarded building/hospital/school/hotel/housing construction contracts
+    with extracted winning contractor company names, and (B) fresh Q4-2026 TOKİ mobilization-stage
+    superstructure projects (strictly <= 110 days old) currently procuring reception desks,
+    coffee corners, doors, and fixed interior woodwork.
+    """
+    out: List[Dict[str, Any]] = []
+    ref_today = dt.date.today()
+    cutoff_recent = ref_today - dt.timedelta(days=115)
+
+    # Part A: Fresh Q4 TOKİ Superstructure Mobilization Projects (/degerlendirme-asamasindaki-ihaleler <= 115 days)
+    st_toki, b_toki, _ = _http_fetch_bytes("https://www.toki.gov.tr/degerlendirme-asamasindaki-ihaleler", timeout_s=timeout_s)
+    if st_toki == 200 and b_toki and _LexborParser is not None:
+        tree = _LexborParser(b_toki.decode("utf-8", "ignore"))
+        added_toki_mob = 0
+        for tr_node in tree.css("tr"):
+            tds = tr_node.css("td")
+            if len(tds) < 4:
+                continue
+            seq_s = (tds[0].text(strip=True) or "")
+            if not seq_s.isdigit():
+                continue
+            proj_title = " ".join((tds[1].text(separator=" ") or "").split())
+            konut_s = (tds[2].text(strip=True) or "")
+            dt_raw = " ".join((tds[3].text(separator=" ") or "").split())
+            dt_iso = parse_any_tr_date_iso(dt_raw)
+            if not dt_iso:
+                continue
+            try:
+                d_obj = dt.date.fromisoformat(dt_iso)
+            except ValueError:
+                continue
+            # Strictly keep ONLY fresh mobilization window (within last 115 days), drop older ones
+            if d_obj < cutoff_recent:
+                continue
+            f_p = _fold(proj_title)
+            if any(k in f_p for k in ("genel altyapi", "atiksu", "dere islahi")) and not any(
+                b in f_p for b in ("konut", "isyeri", "dukkan", "ticaret", "okul", "hastane", "sosyal tesis", "bina")
+            ):
+                continue
+            prov = infer_province_from_url_or_text("", proj_title) or "Ankara"
+            qty_desc = (
+                f"🏆 Yeni Şantiye Kurulum & Alt Yüklenici Penceresi · {konut_s} Bağımsız Bölüm (Blok Giriş Bankoları, Sosyal Tesis Kahve Alanı & Sabit Mobilya)"
+                if konut_s.isdigit()
+                else "🏆 Yeni Şantiye Kurulum & Alt Yüklenici Penceresi · Üstyapı Banko, Sosyal Tesis Kahve Alanı & Sabit Ahşap İmalat"
+            )
+            out.append({
+                "source_key": "awarded_mobilization_radar",
+                "source_badge": "🏆 Yeni Şantiye / Taşeron Penceresi",
+                "unique_ref": f"toki_mob_{dt_iso}_{proj_title[:90]}",
+                "category_type": "taseron_muteahhit",
+                "signal_nature": "awarded_winner",
+                "ikn": f"ŞANTİYE-{dt_iso[:7]}",
+                "title": proj_title,
+                "organization": "TOKİ Yeni Sözleşme / Değerlendirme Aşaması Üstyapı Şantiyesi",
+                "contractor_name": "",
+                "province": prov,
+                "district": "",
+                "tender_type": "Yeni Kurulan Üstyapı Şantiyesi — Alt Yüklenici Tedarik",
+                "tender_method": "Ana Yüklenici Teknik Ofis & Satın Alma Teklifi",
+                "tender_date_raw": f"İhale Açılış: {dt_raw} (Aktif Taşeron Seçimi)",
+                "tender_date_iso": "",
+                "status_hint": "awarded_subcontract",
+                "quantity_summary": qty_desc,
+                "phones": ["+903125652000"],
+                "emails": [],
+                "official_url": "https://www.toki.gov.tr/degerlendirme-asamasindaki-ihaleler",
+                "website": "https://www.toki.gov.tr",
+            })
+            added_toki_mob += 1
+            if added_toki_mob >= 16:
+                break
+
+    # Part B: Live Contract Award & Winning Contractor OSINT (2026 Active Superstructure Awards)
+    winner_dorks = (
+        'ihalesini kazandi insaat hastane okul hizmet binasi konut 2026',
+        'ihaleyi kazandi insaat hizmet binasi hastane konut otel 2026',
+        'sozlesme imzalandi insaat a.s. bina konut hastane kampus 2026',
+        'sozlesme imzalanmistir yuklenici insaat hastane okul bina 2026',
+    )
+    seen_u: Set[str] = set()
+    for wq in winner_dorks:
+        params = urllib.parse.urlencode({"q": wq, "format": "json", "language": "tr-TR"})
+        req = urllib.request.Request(
+            f"{searxng_url}?{params}",
+            headers={"Accept": "application/json", "User-Agent": "HaritalarWinnerRadar/12.9"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=min(5.5, timeout_s)) as r:
+                hits = (json.loads(r.read().decode("utf-8", "ignore")).get("results") or [])[:10]
+        except Exception as exc:
+            LOGGER.debug("Winner radar dork [%s] warning: %s", wq, exc)
+            hits = []
+
+        for h in hits:
+            u = str(h.get("url") or "").strip()
+            if not u or u in seen_u:
+                continue
+            seen_u.add(u)
+            t_s = _clean_text(h.get("title") or "")
+            c_s = _clean_text(h.get("content") or "")
+            blob = f"{t_s} {c_s}"
+            f_b = _fold(blob)
+            if "2026" not in f_b and "2027" not in f_b:
+                continue
+            if not any(b in f_b for b in ("hastane", "okul", "universite", "otel", "konut", "hizmet binasi", "sosyal tesis", "kampus", "kultur merkezi", "bina", "tesis")):
+                continue
+            if any(bad in f_b for bad in ("tercume", "avukat", "dava", "yargitay", "asfalt", "kanalizasyon", "demiryolu", "atik su", "aritma")):
+                continue
+            winner = extract_winning_contractor_name(blob)
+            if not winner:
+                continue
+            prov = infer_province_from_url_or_text(u, blob) or "Türkiye Geneli"
+            phs, ems = _extract_contacts_tr(blob)
+            out.append({
+                "source_key": "awarded_winner_osint",
+                "source_badge": f"🏆 Kazanan: {winner[:34]}",
+                "unique_ref": f"winner_{winner}_{u[:70]}",
+                "category_type": "taseron_muteahhit",
+                "signal_nature": "awarded_winner",
+                "ikn": "SÖZLEŞME-YENİ",
+                "title": t_s[:195],
+                "organization": winner,
+                "contractor_name": winner,
+                "province": prov,
+                "district": "",
+                "tender_type": "İhaleyi Yeni Kazanan Ana Yüklenici (Sıcak Taşeron İşleri)",
+                "tender_method": "Kazanan Müteahhit Satın Alma / Teknik Ofis Teklifi",
+                "tender_date_raw": "Yeni Sözleşme / Şantiye Başlangıcı",
+                "tender_date_iso": "",
+                "status_hint": "awarded_subcontract",
+                "quantity_summary": f"🏆 Kazanan Yüklenici: {winner} · {c_s[:160]}",
+                "phones": phs,
+                "emails": ems,
+                "official_url": u,
+                "website": "",
+            })
+    return out
 
 
 def crawl_deep_dork_dogrudan_temin(
@@ -1308,6 +1890,13 @@ def harvest_81_province_3tier_direct_desks(
             "💼 Özel Hastane Merkez Satın Alma",
             "ÖZEL-SAĞLIK-RFQ",
             "Özel hastane hasta kabul/resepsiyon bankosu, poliklinik danışma bankoları ve VIP refakatçi kahve köşesi direkt teklif masası",
+        ),
+        (
+            '"otel" OR "hotel" OR "resort" AND "turizm"',
+            "private_holding_direct",
+            "💼 Otel & Kongre Tesisi Direkt Satın Alma",
+            "OTEL-TEFRİŞAT-RFQ",
+            "Otel lobi/resepsiyon karşılama bankosu, kongre fuaye kahve köşesi, kafeterya servis ünitesi, vestiyer ve sabit mobilya direkt satın alma masası",
         ),
         # 2. Yarı-Kamu: OSB, TSO, Teknopark
         (
@@ -1492,19 +2081,26 @@ def crawl_network_direct_procurement(
                     out_map[w_key] = (c_phs, c_ems)
         return out_map
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=4)
+    try:
         f_boards = pool.submit(crawl_institutional_dt_boards, min(4.2, timeout_s))
         f_dorks = pool.submit(crawl_deep_dork_dogrudan_temin, searxng_url, min(4.5, timeout_s))
+        f_winners = pool.submit(harvest_awarded_construction_winners, searxng_url, min(5.0, timeout_s))
         f_hubs = pool.submit(_crawl_all_hubs)
-        for fut in (f_boards, f_dorks):
+        concurrent.futures.wait((f_boards, f_dorks, f_winners, f_hubs), timeout=16.0)
+        for fut in (f_boards, f_dorks, f_winners):
+            if fut.done():
+                try:
+                    net_items.extend(fut.result(timeout=0.05))
+                except Exception as exc:
+                    LOGGER.warning("Direct procurement network spider warning: %s", exc)
+        if f_hubs.done():
             try:
-                net_items.extend(fut.result())
+                hub_contacts = f_hubs.result(timeout=0.05)
             except Exception as exc:
-                LOGGER.warning("Direct procurement network spider warning: %s", exc)
-        try:
-            hub_contacts = f_hubs.result()
-        except Exception as exc:
-            LOGGER.warning("Direct hub micro-crawl warning: %s", exc)
+                LOGGER.warning("Direct hub micro-crawl warning: %s", exc)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
     return net_items, hub_contacts
 

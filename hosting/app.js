@@ -6646,16 +6646,46 @@
       }
     }
 
+    const cbKpiBtns = Array.from(document.querySelectorAll('#cbKpiStrip [data-cb-kpi]'));
+
+    function syncCommercialKpiUI() {
+      const pVal = prodSel ? prodSel.value : '';
+      const sVal = srcSel ? srcSel.value : 'all';
+      const cVal = contactSel ? contactSel.value : 'all';
+      let activeKey = 'all';
+      if (sVal === 'github_only') activeKey = 'github';
+      else if (pVal === 'kahve_hucresi') activeKey = 'kahve_hucresi';
+      else if (pVal === 'karsilama_bankosu') activeKey = 'karsilama_bankosu';
+      else if (pVal === 'kongre_fuar_stand') activeKey = 'kongre_fuar_stand';
+      else if (cVal === 'both') activeKey = 'both';
+      for (const b of cbKpiBtns) {
+        b.classList.toggle('is-active', (b.getAttribute('data-cb-kpi') || 'all') === activeKey);
+      }
+    }
+
     function renderCommercialRows(data) {
       const rows = Array.isArray(data.rows) ? data.rows : [];
       cbState.rows = rows;
       cbState.total = Number(data.total || 0);
-      if ($('cbKpiTotal')) $('cbKpiTotal').textContent = fmt(data.total || 0);
-      if ($('cbKpiGithub')) $('cbKpiGithub').textContent = fmt(data.github_verified || 0);
-      if ($('cbKpiCoffee')) $('cbKpiCoffee').textContent = fmt(data.coffee_pod_buyers || 0);
-      if ($('cbKpiDesk')) $('cbKpiDesk').textContent = fmt(data.reception_desk_buyers || 0);
-      if ($('cbKpiCongress')) $('cbKpiCongress').textContent = fmt(data.congress_spenders || 0);
-      if ($('cbKpiBoth')) $('cbKpiBoth').textContent = fmt(data.with_both_contacts || 0);
+      const isBaseScope = !(prodSel && prodSel.value) && (!srcSel || srcSel.value === 'all') && (!contactSel || contactSel.value === 'all');
+      if (isBaseScope || !cbState.baseKpis) {
+        cbState.baseKpis = {
+          total: Number(data.total || 0),
+          github: Number(data.github_verified || 0),
+          coffee: Number(data.coffee_pod_buyers || 0),
+          desk: Number(data.reception_desk_buyers || 0),
+          congress: Number(data.congress_spenders || 0),
+          both: Number(data.with_both_contacts || 0),
+        };
+      }
+      const bk = cbState.baseKpis;
+      if ($('cbKpiTotal')) $('cbKpiTotal').textContent = fmt(bk.total);
+      if ($('cbKpiGithub')) $('cbKpiGithub').textContent = fmt(bk.github);
+      if ($('cbKpiCoffee')) $('cbKpiCoffee').textContent = fmt(bk.coffee);
+      if ($('cbKpiDesk')) $('cbKpiDesk').textContent = fmt(bk.desk);
+      if ($('cbKpiCongress')) $('cbKpiCongress').textContent = fmt(bk.congress);
+      if ($('cbKpiBoth')) $('cbKpiBoth').textContent = fmt(bk.both);
+      syncCommercialKpiUI();
 
       const totalPages = Math.max(1, Math.ceil(cbState.total / cbState.limit));
       const curPage = Math.floor(cbState.offset / cbState.limit) + 1;
@@ -6895,9 +6925,30 @@
       }
     }
 
-    if (searchBtn) searchBtn.addEventListener('click', () => { cbState.offset = 0; runCommercialQuery(); });
+    for (const kBtn of cbKpiBtns) {
+      kBtn.addEventListener('click', () => {
+        const key = kBtn.getAttribute('data-cb-kpi') || 'all';
+        const alreadyActive = kBtn.classList.contains('is-active') && key !== 'all';
+        const nextKey = alreadyActive ? 'all' : key;
+        if (prodSel) prodSel.value = '';
+        if (srcSel) srcSel.value = 'all';
+        if (contactSel) contactSel.value = 'all';
+        if (nextKey === 'github' && srcSel) srcSel.value = 'github_only';
+        else if (['kahve_hucresi', 'karsilama_bankosu', 'kongre_fuar_stand'].includes(nextKey) && prodSel) prodSel.value = nextKey;
+        else if (nextKey === 'both' && contactSel) contactSel.value = 'both';
+        cbState.offset = 0;
+        syncCommercialKpiUI();
+        runCommercialQuery();
+      });
+    }
+    if (searchBtn) searchBtn.addEventListener('click', () => { cbState.baseKpis = null; cbState.offset = 0; syncCommercialKpiUI(); runCommercialQuery(); });
     for (const sel of [prodSel, segSel, srcSel, provSel, contactSel]) {
-      if (sel) sel.addEventListener('change', () => { cbState.offset = 0; runCommercialQuery(); });
+      if (sel) sel.addEventListener('change', () => {
+        if (sel === segSel || sel === provSel) cbState.baseKpis = null;
+        cbState.offset = 0;
+        syncCommercialKpiUI();
+        runCommercialQuery();
+      });
     }
     if (searchInp) {
       searchInp.addEventListener('keydown', e => {
@@ -6976,6 +7027,7 @@
       total: 0,
       rows: [],
       ownershipTier: 'all',
+      signalNature: 'all',
       hasQueried: false,
       seq: 0,
       abortCtrl: null,
@@ -6983,6 +7035,21 @@
 
     const modeTabBtns = Array.from(document.querySelectorAll('#tsModeTabs [data-ts-tab]'));
     const tierBtns = Array.from(document.querySelectorAll('#tsTierBar [data-ts-tier]'));
+    const natureBtns = Array.from(document.querySelectorAll('#tsNatureBar [data-ts-nature]'));
+    const tsKpiBtns = Array.from(document.querySelectorAll('#tsKpiStrip [data-ts-kpi]'));
+
+    function computeActiveTsKpiKey() {
+      const curCat = catSel ? catSel.value : '';
+      const curCm = contactSel ? contactSel.value : 'all';
+      const curTier = tsState.ownershipTier || 'all';
+      if (curCat === 'dogrudan_temin_direkt' && curTier === 'all' && curCm === 'all') return 'direct_buy';
+      if (curTier === 'yari_kamu_ozel' && !curCat && curCm === 'all') return 'semi_private';
+      if (curCat === 'kamu_toki_group' && curTier === 'all' && curCm === 'all') return 'kamu_toki';
+      if (curCat === 'taseron_muteahhit' && curTier === 'all' && curCm === 'all') return 'subcontractor';
+      if (curCm === 'any_contact' && !curCat && curTier === 'all') return 'with_contact';
+      if (!curCat && curTier === 'all' && curCm === 'all' && tsState.signalNature === 'all') return 'all';
+      return '';
+    }
 
     function syncModeTabsUI() {
       const curCat = catSel ? catSel.value : '';
@@ -6992,7 +7059,17 @@
       }
       for (const tBtn of tierBtns) {
         const tVal = tBtn.getAttribute('data-ts-tier') || 'all';
-        tBtn.classList.toggle('is-active', tVal === tsState.ownershipTier);
+        const isSemiPrivGroup = (tsState.ownershipTier === 'yari_kamu_ozel' && (tVal === 'yari_kamu' || tVal === 'ozel_holding'));
+        tBtn.classList.toggle('is-active', tVal === tsState.ownershipTier || isSemiPrivGroup);
+      }
+      for (const nBtn of natureBtns) {
+        const nVal = nBtn.getAttribute('data-ts-nature') || 'all';
+        nBtn.classList.toggle('is-active', nVal === tsState.signalNature);
+      }
+      const activeKpi = computeActiveTsKpiKey();
+      for (const kBtn of tsKpiBtns) {
+        const kVal = kBtn.getAttribute('data-ts-kpi') || '';
+        kBtn.classList.toggle('is-active', kVal === activeKpi);
       }
     }
 
@@ -7013,12 +7090,21 @@
       const rows = Array.isArray(data.rows) ? data.rows : [];
       tsState.rows = rows;
       tsState.total = Number(data.total || 0);
-      if ($('tsKpiTotal')) $('tsKpiTotal').textContent = fmt(data.total || 0);
-      if ($('tsKpiDirectBuy')) $('tsKpiDirectBuy').textContent = fmt(data.direct_buy_count || 0);
-      if ($('tsKpiSemiPriv')) $('tsKpiSemiPriv').textContent = fmt(data.semi_private_count || 0);
-      if ($('tsKpiKamuToki')) $('tsKpiKamuToki').textContent = fmt(data.kamu_toki_count || 0);
-      if ($('tsKpiSubcontract')) $('tsKpiSubcontract').textContent = fmt(data.subcontractor_count || 0);
-      if ($('tsKpiContact')) $('tsKpiContact').textContent = fmt(data.with_contact_count || 0);
+      const nc = (data && typeof data.nature_counts === 'object' && data.nature_counts) ? data.nature_counts : {};
+      const gk = (data && typeof data.global_kpis === 'object' && data.global_kpis) ? data.global_kpis : {};
+      if ($('tsKpiTotal')) $('tsKpiTotal').textContent = fmt(gk.total ?? data.total ?? 0);
+      if ($('tsKpiDirectBuy')) $('tsKpiDirectBuy').textContent = fmt(gk.direct_buy_count ?? data.direct_buy_count ?? 0);
+      if ($('tsKpiSemiPriv')) $('tsKpiSemiPriv').textContent = fmt(gk.semi_private_count ?? data.semi_private_count ?? 0);
+      if ($('tsKpiKamuToki')) $('tsKpiKamuToki').textContent = fmt(gk.kamu_toki_count ?? data.kamu_toki_count ?? 0);
+      if ($('tsKpiSubcontract')) $('tsKpiSubcontract').textContent = fmt(gk.subcontractor_count ?? data.subcontractor_count ?? 0);
+      if ($('tsKpiContact')) $('tsKpiContact').textContent = fmt(gk.with_contact_count ?? data.with_contact_count ?? 0);
+      syncModeTabsUI();
+
+      if ($('tsNatAllCnt')) $('tsNatAllCnt').textContent = `(${fmt(nc.all ?? data.total ?? 0)})`;
+      if ($('tsNatDatedCnt')) $('tsNatDatedCnt').textContent = `(${fmt(nc.dated_live ?? data.dated_live_count ?? 0)})`;
+      if ($('tsNatHiddenCnt')) $('tsNatHiddenCnt').textContent = `(${fmt(nc.hidden_spec ?? data.hidden_spec_count ?? 0)})`;
+      if ($('tsNatWinnerCnt')) $('tsNatWinnerCnt').textContent = `(${fmt(nc.awarded_winner ?? data.awarded_winner_count ?? 0)})`;
+      if ($('tsNatDeskCnt')) $('tsNatDeskCnt').textContent = `(${fmt(nc.direct_desk ?? data.direct_desk_count ?? 0)})`;
 
       const totalPages = Math.max(1, Math.ceil(tsState.total / tsState.limit));
       const curPage = Math.floor(tsState.offset / tsState.limit) + 1;
@@ -7027,7 +7113,9 @@
       if (nextBtn) nextBtn.disabled = tsState.offset + tsState.limit >= tsState.total;
       if (statusSum) {
         const provCnt = Number(data.provinces_covered_count || 0);
-        statusSum.textContent = `${fmt(tsState.total)} güncel (süresi geçmemiş) ihale, doğrudan temin, yarı-kamu ve özel/holding talebi listelendi · ${fmt(provCnt)} İl Kapsamı (${Math.round(data.elapsed_ms || 0)} ms).`;
+        const datedCnt = Number(data.dated_live_count ?? 0);
+        const hidCnt = Number(data.hidden_spec_count ?? 0);
+        statusSum.textContent = `${fmt(tsState.total)} güncel fırsat (🔴 ${fmt(datedCnt)} Sıcak Tarihli İlan · 🔍 ${fmt(hidCnt)} Gizli Şartname · 0 Geçmiş) · ${fmt(provCnt)} İl Kapsamı (${Math.round(data.elapsed_ms || 0)} ms).`;
       }
 
       if (provStrip && provSel) {
@@ -7068,9 +7156,16 @@
         tdMain.appendChild(el('div', r.organization || '', 'cat-label'));
         const locTxt = [r.district, r.city].filter(Boolean).join(', ');
         if (locTxt) tdMain.appendChild(el('div', locTxt, 'firm-addr'));
-        const badgeRow = el('div');
+        const badgeRow = el('div', null, 'ts-badge-row');
+        if (r.is_newly_discovered) badgeRow.appendChild(el('span', '🆕 Yeni Yakalandı', 'ts-new-badge'));
         if (r.ikn) badgeRow.appendChild(el('span', `İKN: ${r.ikn}`, 'ts-ikn-badge'));
         if (r.source_badge) badgeRow.appendChild(el('span', r.source_badge, 'cb-gh-badge'));
+        if (r.is_hidden_spec && Array.isArray(r.hidden_spec_items) && r.hidden_spec_items.length) {
+          badgeRow.appendChild(el('span', `🔍 Gizli Şartname: ${r.hidden_spec_items.slice(0, 3).join(' · ')}`, 'ts-hidden-spec-badge'));
+        }
+        if (r.contractor_name && r.status_code === 'awarded_subcontract') {
+          badgeRow.appendChild(el('span', `🏆 Yüklenici: ${r.contractor_name}`, 'ts-winner-badge'));
+        }
         tdMain.appendChild(badgeRow);
         tr.appendChild(tdMain);
 
@@ -7079,7 +7174,9 @@
         const ppeBadge = el('span', `PPE ${r.ppe_score}/100 · ${r.category_short || ''}`, 'badge mx-ok');
         ppeBadge.title = formatPpeTooltip(r.ppe_breakdown);
         tdPpe.appendChild(ppeBadge);
-        const stCls = r.status_code === 'upcoming_urgent' ? 'is-urgent' : (r.status_code === 'active_open' ? 'is-open' : 'is-subcontract');
+        const stCls = (r.status_code === 'upcoming_urgent' || r.status_code === 'awarded_subcontract')
+          ? 'is-urgent'
+          : (r.status_code === 'active_open' ? 'is-open' : 'is-subcontract');
         tdPpe.appendChild(el('div', r.status_label || 'Aktif', `ts-status-pill ${stCls}`));
         if (r.tender_date_raw) {
           tdPpe.appendChild(el('div', `📅 ${r.tender_date_raw}`, 'firm-addr'));
@@ -7228,6 +7325,7 @@
         const data = await turboApi('industrial/tenders_signals', {
           category_type: catSel ? catSel.value : '',
           ownership_tier: tsState.ownershipTier || 'all',
+          signal_nature: tsState.signalNature || 'all',
           product: prodSel ? prodSel.value : '',
           status_filter: statusSel ? statusSel.value : 'all',
           province: provSel ? provSel.value : '',
@@ -7261,6 +7359,7 @@
           body: JSON.stringify({
             category_type: catSel ? catSel.value : '',
             ownership_tier: tsState.ownershipTier || 'all',
+            signal_nature: tsState.signalNature || 'all',
             product: prodSel ? prodSel.value : '',
             status_filter: statusSel ? statusSel.value : 'all',
             province: provSel ? provSel.value : '',
@@ -7300,6 +7399,42 @@
         runTenderQuery();
       });
     }
+    for (const nBtn of natureBtns) {
+      nBtn.addEventListener('click', () => {
+        tsState.signalNature = nBtn.getAttribute('data-ts-nature') || 'all';
+        tsState.offset = 0;
+        syncModeTabsUI();
+        runTenderQuery();
+      });
+    }
+    for (const kBtn of tsKpiBtns) {
+      kBtn.addEventListener('click', () => {
+        const kpiKey = kBtn.getAttribute('data-ts-kpi') || 'all';
+        const curActive = computeActiveTsKpiKey();
+        const targetKey = (kpiKey === curActive && kpiKey !== 'all') ? 'all' : kpiKey;
+
+        if (catSel) catSel.value = '';
+        if (contactSel) contactSel.value = 'all';
+        tsState.ownershipTier = 'all';
+        tsState.signalNature = 'all';
+
+        if (targetKey === 'direct_buy' && catSel) {
+          catSel.value = 'dogrudan_temin_direkt';
+        } else if (targetKey === 'semi_private') {
+          tsState.ownershipTier = 'yari_kamu_ozel';
+        } else if (targetKey === 'kamu_toki' && catSel) {
+          catSel.value = 'kamu_toki_group';
+        } else if (targetKey === 'subcontractor' && catSel) {
+          catSel.value = 'taseron_muteahhit';
+        } else if (targetKey === 'with_contact' && contactSel) {
+          contactSel.value = 'any_contact';
+        }
+
+        tsState.offset = 0;
+        syncModeTabsUI();
+        runTenderQuery();
+      });
+    }
     if (searchBtn) searchBtn.addEventListener('click', () => { tsState.offset = 0; syncModeTabsUI(); runTenderQuery(); });
     for (const sel of [catSel, prodSel, statusSel, provSel, contactSel]) {
       if (sel) sel.addEventListener('change', () => { tsState.offset = 0; syncModeTabsUI(); runTenderQuery(); });
@@ -7315,22 +7450,21 @@
     if (liveScanBtn) {
       liveScanBtn.addEventListener('click', async () => {
         liveScanBtn.disabled = true;
-        liveScanBtn.textContent = '⏳ Örümcek Taranıyor…';
-        if (statusSum) statusSum.textContent = '81 ilde Doğrudan Temin (22/d & 26DT PDF), OSB/Teknopark/Vakıf, Holding/Özel Sektör, ilan.gov.tr ve TOKİ taranıyor; süresi geçenler eleniyor…';
+        liveScanBtn.textContent = '⏳ Şartnameler Taranıyor…';
+        if (statusSum) statusSum.textContent = '81 ilde tam metin şartnameler (.xlsx/.pdf/.docx BOQ), gizli kalemler, 22/d & 26DT, Holding/Otel/OSB, ilan.gov.tr, TOKİ ve kazanan müteahhitler canlı taranıyor…';
         try {
           if (!turboConnected) await probeTurboBridge(true);
           const scanRes = await turboApi('industrial/tenders_signals/scan_live', { include_network: true }, 95000);
           tsState.offset = 0;
           await runTenderQuery();
           if (statusSum && scanRes) {
-            const sc = scanRes.sources || {};
-            statusSum.textContent = `✓ 81 İl Örümcek taraması tamamlandı: ${fmt(scanRes.total_indexed || 0)} güncel fırsat (Doğrudan Temin & Direkt: ${fmt(sc.direct_procurement_spider || 0)} · Resmi İlan: ${fmt(sc.ilan_gov_tr || 0)} · TOKİ: ${fmt(sc.toki_gov_tr || 0)} · Müteahhit/Kolej: ${fmt(sc.tr_tier1_contractor || 0)} · Elenen Eski Kayıt: ${fmt(scanRes.skipped_expired || 0)}).`;
+            statusSum.textContent = `✓ Canlı Radar & Şartname taraması tamamlandı: ${fmt(scanRes.total_indexed || 0)} aktif fırsat (🔴 Sıcak Tarihli: ${fmt(scanRes.dated_live_indexed || 0)} · 🔍 Gizli Şartname: ${fmt(scanRes.hidden_spec_indexed || 0)} · 🏆 Kazanan/Şantiye: ${fmt(scanRes.awarded_winner_indexed || 0)} · 🆕 Yeni: ${fmt(scanRes.newly_discovered || 0)} · Elenen Eski: ${fmt(scanRes.skipped_expired || 0)}).`;
           }
         } catch (err) {
           if (statusSum) statusSum.textContent = 'Canlı tarama uyarısı: ' + (err.message || err);
         } finally {
           liveScanBtn.disabled = false;
-          liveScanBtn.textContent = '🕷 81 İl Canlı Örümcek Tara';
+          liveScanBtn.textContent = '⚡ Şimdi Canlı Radar & Şartname Tara';
         }
       });
     }

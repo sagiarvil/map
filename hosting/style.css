@@ -2439,6 +2439,79 @@ button.ts-tier-btn.is-active:hover:not(:disabled),
   border-color: var(--netsis-grey-dark);
 }
 
+.ts-nature-bar {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+button.ts-nature-btn,
+.ts-nature-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  text-align: center;
+  min-height: 38px;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line-strong);
+  background: #FFFFFF;
+  color: var(--netsis-grey-darker);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.22;
+  white-space: normal;
+  overflow: hidden;
+  word-break: normal;
+  overflow-wrap: break-word;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+button.ts-nature-btn strong,
+.ts-nature-btn strong {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+button.ts-nature-btn:hover:not(.is-active):not(:disabled),
+.ts-nature-btn:hover:not(.is-active) {
+  border-color: var(--netsis-grey);
+  background: var(--netsis-grey-soft);
+  color: var(--ink);
+}
+
+button.ts-nature-btn.is-hot:not(.is-active),
+button.ts-nature-btn.is-spec:not(.is-active),
+.ts-nature-btn.is-hot:not(.is-active),
+.ts-nature-btn.is-spec:not(.is-active) {
+  border-color: var(--netsis-bordeaux-border);
+  background: var(--netsis-bordeaux-soft);
+  color: var(--netsis-bordeaux);
+}
+
+button.ts-nature-btn.is-hot:not(.is-active):hover:not(:disabled),
+button.ts-nature-btn.is-spec:not(.is-active):hover:not(:disabled),
+.ts-nature-btn.is-hot:not(.is-active):hover,
+.ts-nature-btn.is-spec:not(.is-active):hover {
+  border-color: var(--netsis-bordeaux);
+  background: #F3E4E3;
+  color: var(--netsis-bordeaux-dark);
+}
+
+button.ts-nature-btn.is-active,
+button.ts-nature-btn.is-active:hover:not(:disabled),
+.ts-nature-btn.is-active,
+.ts-nature-btn.is-active:hover {
+  background: var(--netsis-bordeaux);
+  color: #FFFFFF;
+  border-color: var(--netsis-bordeaux-dark);
+}
+
 .ts-actions-bar {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -2458,19 +2531,61 @@ button.ts-tier-btn.is-active:hover:not(:disabled),
   white-space: nowrap;
 }
 
+.ts-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+
 .ts-ikn-badge {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: 2px 7px;
-  border-radius: 6px;
+  border-radius: 5px;
   font-size: 10.5px;
   font-weight: 700;
-  background: #f1f5f9;
-  color: #0f172a;
-  border: 1px solid #cbd5e1;
-  margin-top: 4px;
-  margin-right: 4px;
+  background: var(--netsis-grey-soft);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+}
+
+.ts-hidden-spec-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: var(--netsis-bordeaux-soft);
+  color: var(--netsis-bordeaux-dark);
+  border: 1px solid var(--netsis-bordeaux-border);
+}
+
+.ts-new-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: var(--netsis-bordeaux);
+  color: #FFFFFF;
+  border: 1px solid var(--netsis-bordeaux-dark);
+}
+
+.ts-winner-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: var(--netsis-grey);
+  color: #FFFFFF;
+  border: 1px solid var(--netsis-grey-dark);
 }
 
 .ts-status-pill {
@@ -2551,26 +2666,77 @@ button.ts-tier-btn.is-active:hover:not(:disabled),
   margin-bottom: 12px;
 }
 
+button.cb-kpi-box,
 .cb-kpi-box {
-  background: #f8fafc;
-  border: 1px solid #cbd5e1;
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  font-family: inherit;
+  background: #FFFFFF;
+  border: 1px solid var(--line-strong);
   border-radius: 8px;
   padding: 8px 10px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
 }
 
+button.cb-kpi-box span,
 .cb-kpi-box span {
   font-size: 11px;
-  color: #475569;
-  font-weight: 600;
+  color: var(--netsis-grey-darker);
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
+button.cb-kpi-box strong,
 .cb-kpi-box strong {
   font-size: 16px;
-  color: #0f172a;
-  font-weight: 700;
+  color: var(--ink);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+button.cb-kpi-box:hover:not(.is-active):not(:disabled),
+.cb-kpi-box:hover:not(.is-active) {
+  background: var(--netsis-grey-soft);
+  border-color: var(--netsis-bordeaux);
+}
+
+button.cb-kpi-box:hover:not(.is-active):not(:disabled) span,
+.cb-kpi-box:hover:not(.is-active) span {
+  color: var(--ink);
+}
+
+button.cb-kpi-box:hover:not(.is-active):not(:disabled) strong,
+.cb-kpi-box:hover:not(.is-active) strong {
+  color: var(--netsis-bordeaux);
+}
+
+button.cb-kpi-box.is-active,
+button.cb-kpi-box.is-active:hover:not(:disabled),
+.cb-kpi-box.is-active,
+.cb-kpi-box.is-active:hover {
+  background: var(--netsis-bordeaux);
+  border-color: var(--netsis-bordeaux-dark);
+  color: #FFFFFF;
+}
+
+button.cb-kpi-box.is-active span,
+button.cb-kpi-box.is-active:hover:not(:disabled) span,
+button.cb-kpi-box.is-active strong,
+button.cb-kpi-box.is-active:hover:not(:disabled) strong,
+.cb-kpi-box.is-active span,
+.cb-kpi-box.is-active strong {
+  color: #FFFFFF;
 }
 
 .cb-repos-panel {
@@ -2655,6 +2821,12 @@ button.ts-tier-btn.is-active:hover:not(:disabled),
   .ts-tier-bar {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .ts-nature-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ts-nature-bar .ts-nature-btn:first-child {
+    grid-column: 1 / -1;
+  }
   .cb-filter-grid,
   .cb-repos-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2673,11 +2845,15 @@ button.ts-tier-btn.is-active:hover:not(:disabled),
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .ts-tier-bar,
+  .ts-nature-bar,
   .cb-filter-grid,
   .cb-repos-grid,
   .cb-actions-bar,
   .ts-actions-bar {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .ts-nature-bar .ts-nature-btn:first-child {
+    grid-column: auto;
   }
   .cb-kpi-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));

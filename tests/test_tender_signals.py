@@ -454,6 +454,310 @@ class TenderSignalEngineTests(unittest.TestCase):
         self.assertIn("+903124588900", docx_meta["phones"])
         self.assertIn("satinalma@cankaya.bel.tr", docx_meta["emails"])
 
+    def test_apex_6_engines_hidden_spec_xlsx_boq_winner_nature_and_bridge(self) -> None:
+        import io
+        import zipfile
+
+        # 1) Hidden spec item extraction inside generic renovation / hotel / holding / muhtelif titles
+        hid_items, is_hid = direct_procurement_spider.extract_hidden_spec_items(
+            "Merkez Kampüs Binası Bakım Onarım ve Muhtelif Mal Alımı İşi",
+            "Teknik Şartname Madde 4: Giriş lobisi için 2 adet karşılama bankosu, 3 adet danışma masası, "
+            "personel katı için modüler kahve köşesi, kafeterya mobilyası, sabit mobilya, vestiyer ve "
+            "alüminyum cam bölme duvar imalatı yapılacaktır.",
+        )
+        self.assertTrue(is_hid)
+        self.assertIn("Karşılama Bankosu", hid_items)
+        self.assertIn("Danışma Masası", hid_items)
+        self.assertIn("Kahve Köşesi", hid_items)
+        self.assertTrue(any("Vestiyer" in x or "Sabit Mobilya" in x or "Kafeterya" in x for x in hid_items))
+
+        # 2) In-memory .xlsx BOQ ("Birim Fiyat Teklif Cetveli") line-item reader
+        xlsx_buf = io.BytesIO()
+        with zipfile.ZipFile(xlsx_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("xl/workbook.xml", '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"/>')
+            zf.writestr(
+                "xl/sharedStrings.xml",
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="6" uniqueCount="6">'
+                "<si><t>Doğrudan Temin No: 27DT1002345 İşin Adı: İdari Bina Muhtelif Donanım Alımı</t></si>"
+                "<si><t>Son Teklif Verme Tarihi: 15.02.2027 14:00</t></si>"
+                "<si><t>Poz 1: Özel İmalat Karşılama Bankosu ve Danışma Masası (4 Adet)</t></si>"
+                "<si><t>Poz 2: Personel Dinlenme Alanı Kahve Köşesi, Vestiyer ve Bölme Duvar</t></si>"
+                "<si><t>İrtibat: 0212 333 44 55</t></si>"
+                "<si><t>satinalma@ornekholding.com.tr</t></si>"
+                "</sst>",
+            )
+            zf.writestr(
+                "xl/worksheets/sheet1.xml",
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+                '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row>'
+                '<row r="2"><c r="A2" t="s"><v>2</v></c></row>'
+                '<row r="3"><c r="A3" t="s"><v>3</v></c></row>'
+                '<row r="4"><c r="A4" t="s"><v>4</v></c><c r="B4" t="s"><v>5</v></c></row>'
+                "</sheetData></worksheet>",
+            )
+        boq_meta = direct_procurement_spider.parse_xlsx_boq_bytes(xlsx_buf.getvalue(), "teklif_cetveli.xlsx")
+        self.assertEqual(boq_meta["dt_no"], "27DT1002345")
+        self.assertEqual(boq_meta["deadline_iso"], "2027-02-15")
+        self.assertTrue(boq_meta["is_hidden_spec"])
+        self.assertIn("Karşılama Bankosu", boq_meta["hidden_spec_items"])
+        self.assertIn("+902123334455", boq_meta["phones"])
+        self.assertIn("satinalma@ornekholding.com.tr", boq_meta["emails"])
+
+        # 3) Winning contractor extractor (both ALL-CAPS and Title-Case headlines) & SHA-256 board snapshot diff
+        winner_nm = direct_procurement_spider.extract_winning_contractor_name(
+            "300 Yataklı Devlet Hastanesi Yapım İşi ihalesi sonucunda yüklenici: RÖNESANS İNŞAAT TAAHHÜT A.Ş. ile sözleşme imzalanmıştır."
+        )
+        self.assertIn("RÖNESANS", winner_nm.upper())
+        winner_yda = direct_procurement_spider.extract_winning_contractor_name(
+            "YDA İnşaat 5,58 Milyar TL'lik İhaleyi Kazandı! TOKİ Aile ve Sosyal Hizmetler Bakanlığı yeni hizmet binası sözleşmesi imzalandı."
+        )
+        self.assertEqual(winner_yda, "YDA İnşaat")
+        winner_ark = direct_procurement_spider.extract_winning_contractor_name(
+            "ARK İnşaat Sanayi ve Ticaret A.Ş. ile Sözleşme İmzalandı."
+        )
+        self.assertIn("ARK İnşaat", winner_ark)
+        sha_a = direct_procurement_spider.compute_board_content_sha256([{"unique_ref": "1", "title": "A"}])
+        sha_b = direct_procurement_spider.compute_board_content_sha256([{"unique_ref": "1", "title": "B"}])
+        self.assertNotEqual(sha_a, sha_b)
+
+        # 4) Strict signal_nature separation & ingest_bridge HTTP test
+        future_iso = (dt.date.today() + dt.timedelta(days=14)).isoformat()
+        with tempfile.TemporaryDirectory() as tmp:
+            db_file = pathlib.Path(tmp) / "ts_apex_test.sqlite3"
+            st = app.Store(db_file)
+            server = ThreadingHTTPServer(("127.0.0.1", 0), app.Handler)
+            server.store = st  # type: ignore[attr-defined]
+            server.discovery = threading.BoundedSemaphore(1)  # type: ignore[attr-defined]
+            th = threading.Thread(target=server.serve_forever, daemon=True)
+            th.start()
+            try:
+                with st.db() as c:
+                    c.execute(
+                        "INSERT INTO places(id,name,category,search_text,region,address,lat,lon,website,confidence,operating,source,imported,provenance) "
+                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (
+                            "tr:contractor:kalyon",
+                            "KALYON İNŞAAT SANAYİ VE TİCARET A.Ş.",
+                            "İnşaat",
+                            catalog.fold("KALYON İNŞAAT SANAYİ VE TİCARET A.Ş. istanbul turkiye"),
+                            "İstanbul, Türkiye",
+                            "Üsküdar",
+                            41.02,
+                            29.04,
+                            "https://www.kalyonholding.com",
+                            0.99,
+                            "open",
+                            "local_1_73m",
+                            "2026-12-27",
+                            "[]",
+                        ),
+                    )
+                    c.execute(
+                        "INSERT INTO place_meta(place_id,province,district,emails,phones) VALUES (?,?,?,?,?)",
+                        (
+                            "tr:contractor:kalyon",
+                            "İstanbul",
+                            "Üsküdar",
+                            '["satinalma@kalyonholding.com"]',
+                            '["+902165556677"]',
+                        ),
+                    )
+                    if catalog.HAS_FTS5:
+                        c.execute("INSERT INTO places_fts(places_fts) VALUES('rebuild')")
+
+                base = f"http://127.0.0.1:{server.server_port}/"
+                token = json.loads(urllib.request.urlopen(base + "api/session", timeout=5).read())["token"]
+                hdr = {"X-Local-Token": token, "Content-Type": "application/json"}
+
+                # Seed baseline offline desks/contractors
+                urllib.request.urlopen(
+                    urllib.request.Request(
+                        base + "api/industrial/tenders_signals/scan_live",
+                        data=json.dumps({"include_network": False}).encode("utf-8"),
+                        headers=hdr,
+                        method="POST",
+                    ),
+                    timeout=15,
+                ).read()
+
+                # Before ingesting dated items: dated_live MUST be strictly 0 (zero static desk inflation!)
+                q_dated_pre = json.loads(
+                    urllib.request.urlopen(
+                        urllib.request.Request(
+                            base + "api/industrial/tenders_signals",
+                            data=json.dumps({"signal_nature": "dated_live"}).encode("utf-8"),
+                            headers=hdr,
+                            method="POST",
+                        ),
+                        timeout=10,
+                    ).read()
+                )
+                self.assertEqual(q_dated_pre["total"], 0)
+
+                # Ingest 1 dated hidden-spec hotel/holding tender + 1 awarded winning contractor via ingest_bridge
+                bridge_payload = {
+                    "items": [
+                        {
+                            "source_key": "tr_ip_bridge",
+                            "unique_ref": "otel_renovasyon_2027_01",
+                            "category_type": "dogrudan_temin_direkt",
+                            "ikn": "27DT9988776",
+                            "title": "5 Yıldızlı Kongre Oteli Genel Tadilat ve Muhtelif Donanım Alımı",
+                            "organization": "Örnek Turizm ve Otelcilik Holding A.Ş.",
+                            "province": "Antalya",
+                            "tender_date_raw": future_iso,
+                            "tender_date_iso": future_iso,
+                            "spec_text": "Şartname kapsamında lobi karşılama bankosu, danışma masası, fuaye kahve köşesi, vestiyer ve sabit mobilya imal edilecektir.",
+                            "official_url": "https://www.ornekotelholding.com.tr/ihale-duyurusu",
+                        },
+                        {
+                            "source_key": "awarded_winner_osint",
+                            "unique_ref": "winner_kalyon_kampus_01",
+                            "category_type": "taseron_muteahhit",
+                            "ikn": "SÖZLEŞME-YENİ",
+                            "title": "Üniversite Kampüsü ve 400 Yataklı Hastane Yapım İşi Sözleşmesi",
+                            "organization": "KALYON İNŞAAT SANAYİ VE TİCARET A.Ş.",
+                            "contractor_name": "KALYON İNŞAAT SANAYİ VE TİCARET A.Ş.",
+                            "province": "İstanbul",
+                            "status_hint": "awarded_subcontract",
+                            "quantity_summary": "Yeni sözleşme imzalandı, şantiye ince işler ve sabit mobilya taşeron alımı",
+                            "official_url": "https://www.kalyonholding.com/duyuru",
+                        },
+                    ]
+                }
+                ing_res = json.loads(
+                    urllib.request.urlopen(
+                        urllib.request.Request(
+                            base + "api/industrial/tenders_signals/ingest_bridge",
+                            data=json.dumps(bridge_payload).encode("utf-8"),
+                            headers=hdr,
+                            method="POST",
+                        ),
+                        timeout=10,
+                    ).read()
+                )
+                self.assertTrue(ing_res["ok"])
+                self.assertEqual(ing_res["ingested"], 2)
+
+                # Verify dated_live returns ONLY the 1 real dated tender (zero undated static desks!)
+                q_dated = json.loads(
+                    urllib.request.urlopen(
+                        urllib.request.Request(
+                            base + "api/industrial/tenders_signals",
+                            data=json.dumps({"signal_nature": "dated_live"}).encode("utf-8"),
+                            headers=hdr,
+                            method="POST",
+                        ),
+                        timeout=10,
+                    ).read()
+                )
+                self.assertEqual(q_dated["total"], 1)
+                self.assertEqual(q_dated["rows"][0]["ikn"], "27DT9988776")
+                self.assertTrue(q_dated["rows"][0]["is_hidden_spec"])
+                self.assertIn("Karşılama Bankosu", q_dated["rows"][0]["hidden_spec_items"])
+                self.assertTrue(q_dated["rows"][0]["is_newly_discovered"])
+
+                # Verify hidden_spec filter
+                q_hid = json.loads(
+                    urllib.request.urlopen(
+                        urllib.request.Request(
+                            base + "api/industrial/tenders_signals",
+                            data=json.dumps({"signal_nature": "hidden_spec"}).encode("utf-8"),
+                            headers=hdr,
+                            method="POST",
+                        ),
+                        timeout=10,
+                    ).read()
+                )
+                self.assertEqual(q_hid["total"], 1)
+
+                # Verify winning contractor cross-enrichment from 1.73M SQLite
+                q_win = json.loads(
+                    urllib.request.urlopen(
+                        urllib.request.Request(
+                            base + "api/industrial/tenders_signals",
+                            data=json.dumps({"signal_nature": "awarded_winner", "q": "SÖZLEŞME-YENİ"}).encode("utf-8"),
+                            headers=hdr,
+                            method="POST",
+                        ),
+                        timeout=10,
+                    ).read()
+                )
+                self.assertEqual(q_win["total"], 1)
+                self.assertIn("satinalma@kalyonholding.com", q_win["rows"][0]["emails"])
+                self.assertIn("+902165556677", q_win["rows"][0]["phones"])
+
+                # Verify KPI card group filters (yari_kamu_ozel, kamu_toki_group, any_contact) + global_kpis persistence
+                q_all_kpis = json.loads(
+                    urllib.request.urlopen(
+                        urllib.request.Request(
+                            base + "api/industrial/tenders_signals",
+                            data=json.dumps({}).encode("utf-8"),
+                            headers=hdr,
+                            method="POST",
+                        ),
+                        timeout=10,
+                    ).read()
+                )
+                gk = q_all_kpis["global_kpis"]
+                self.assertEqual(gk["total"], q_all_kpis["total"])
+
+                q_semi_priv = json.loads(
+                    urllib.request.urlopen(
+                        urllib.request.Request(
+                            base + "api/industrial/tenders_signals",
+                            data=json.dumps({"ownership_tier": "yari_kamu_ozel"}).encode("utf-8"),
+                            headers=hdr,
+                            method="POST",
+                        ),
+                        timeout=10,
+                    ).read()
+                )
+                self.assertEqual(q_semi_priv["total"], gk["semi_private_count"])
+                self.assertEqual(q_semi_priv["global_kpis"]["total"], gk["total"])
+
+                q_contact = json.loads(
+                    urllib.request.urlopen(
+                        urllib.request.Request(
+                            base + "api/industrial/tenders_signals",
+                            data=json.dumps({"contact_mode": "any_contact"}).encode("utf-8"),
+                            headers=hdr,
+                            method="POST",
+                        ),
+                        timeout=10,
+                    ).read()
+                )
+                self.assertEqual(q_contact["total"], gk["with_contact_count"])
+
+                # 5) Noise gates for false-positive municipal waste / medical repair / bare portal titles
+                self.assertFalse(
+                    direct_procurement_spider.is_valid_direct_procurement_item(
+                        "30.12.2026 AMELİYAT MASASI KUMANDA TAMİRİ Doğrudan Temin",
+                        "Hastane satın alma",
+                        "https://erudsim.erciyes.edu.tr/PurchaseList",
+                    )
+                )
+                self.assertFalse(
+                    direct_procurement_spider.is_valid_direct_procurement_item(
+                        "Moloz ve Katı Atık Kaldırma Talebi | Ümraniye Belediyesi",
+                        "Eski mobilya ve moloz toplama",
+                        "https://umraniye.bel.tr/moloz",
+                    )
+                )
+                self.assertFalse(
+                    direct_procurement_spider.is_valid_direct_procurement_item(
+                        "E-İhale - Esenler Belediyesi",
+                        "Mefruşat ve tefrişat",
+                        "https://esenler.bel.tr/e-ihale",
+                    )
+                )
+            finally:
+                server.shutdown()
+                server.server_close()
+                st.close()
+
 
 if __name__ == "__main__":
     unittest.main()

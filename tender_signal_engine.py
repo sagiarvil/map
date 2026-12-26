@@ -500,6 +500,7 @@ _HARD_NEGATIVE_TENDER_NOISE: Tuple[str, ...] = (
     "ekmek", "sebze", "meyve", "yemek hizmeti", "yemek pisirme", "iase hizmeti",
     "personel tasima", "ogrenci tasima",
     "arac kiralama", "is makinesi kiralama", "cop toplama", "kent temizligi", "hasere", "ilaclama",
+    "ameliyat masasi", "kumanda tamiri", "temizlik malzeme", "moloz", "kati atik", "evsel atik", "atik kaldirma",
     "asfalt", "sathi kaplama", "parke tasi", "bordur", "kanalizasyon", "icme suyu", "sulama tesisi",
     "taskin koruma", "dere islahi", "kopru yapim", "karayolu", "toprak isleri", "hafriyat",
     "ozel guvenlik", "kirtasiye", "toner", "bilgisayar sarf", "yazilim lisansi", "sunucu alimi",
@@ -509,19 +510,34 @@ _HARD_NEGATIVE_TENDER_NOISE: Tuple[str, ...] = (
 )
 
 _ILAN_GOV_TR_QUERIES: Tuple[Tuple[str, int], ...] = (
-    ("mobilya", 24),
-    ("tefrişat", 18),
-    ("tefrişatı", 16),
-    ("teşhir ve tanzim", 12),
+    ("mobilya", 26),
+    ("tefrişat", 20),
+    ("tefrişatı", 18),
+    ("mefruşat", 16),
+    ("sabit mobilya", 16),
+    ("büro mobilyası", 16),
+    ("ofis mobilyası", 16),
+    ("teşhir ve tanzim", 14),
     ("kafeterya", 18),
+    ("kahve", 14),
+    ("banko", 14),
+    ("danışma masası", 12),
+    ("hemşire", 14),
+    ("vestiyer", 14),
+    ("bölme duvar", 14),
+    ("mutfak dolabı", 14),
     ("ahşap", 18),
-    ("büro mobilyası", 15),
-    ("banko", 10),
-    ("dolap", 12),
-    ("tadilat", 20),
-    ("bina tadilatı", 16),
-    ("doğrudan temin", 25),
+    ("dolap", 14),
     ("koltuk", 14),
+    ("tadilat", 22),
+    ("bina tadilatı", 18),
+    ("bakım ve onarım", 18),
+    ("muhtelif", 16),
+    ("demirbaş", 16),
+    ("otel", 16),
+    ("misafirhane", 16),
+    ("kampüs", 16),
+    ("doğrudan temin", 25),
     ("okul inşaatı", 16),
     ("idari bina", 18),
     ("hizmet binası", 16),
@@ -532,11 +548,20 @@ _ILAN_GOV_TR_QUERIES: Tuple[Tuple[str, int], ...] = (
     ("konferans salonu", 12),
 )
 
+_ILAN_SPEC_PRECISION_QUERIES: Set[str] = {
+    "mobilya", "tefrişat", "tefrişatı", "mefruşat", "sabit mobilya", "büro mobilyası",
+    "ofis mobilyası", "teşhir ve tanzim", "kafeterya", "kahve", "banko", "danışma masası",
+    "hemşire", "vestiyer", "bölme duvar", "mutfak dolabı",
+}
+
 _SEARXNG_LIVE_QUERIES: Tuple[Tuple[str, str], ...] = (
-    ("site:edu.tr ihale mobilya tefrişat", "okul_universite"),
-    ("site:bel.tr ihale mobilya tefrişat kafeterya", "kamu_ihale"),
-    ("site:org.tr ihale mobilya tefrişat organize sanayi", "kamu_ihale"),
-    ("site:com.tr tedarikçi başvuru alt yüklenici taşeron inşaat", "taseron_muteahhit"),
+    ("site:edu.tr ihale mobilya tefrisat banko kafeterya 2026", "okul_universite"),
+    ("site:edu.tr kampus tadilat tefrisat ihale duyurusu 2026", "okul_universite"),
+    ("site:bel.tr ihale mobilya tefrisat kafeterya tadilat 2026", "kamu_ihale"),
+    ("site:org.tr ihale ilani mobilya tefrisat tadilat organize sanayi 2026", "dogrudan_temin_direkt"),
+    ("site:com.tr ihale duyurusu otel hastane holding mobilya tadilat 2026", "ozel_yatirim_kongre"),
+    ("site:com.tr teklif isteme satinalma otel kampus tefrisat banko mobilya 2026", "dogrudan_temin_direkt"),
+    ("site:com.tr tedarikci basvuru alt yuklenici taseron insaat sabit mobilya", "taseron_muteahhit"),
 )
 
 _FOREIGN_OR_JUNK_DOMAINS: Tuple[str, ...] = (
@@ -684,6 +709,8 @@ def calculate_opportunity_economics(
     emails: Sequence[str] = (),
     official_url: str = "",
     city: str = "",
+    is_hidden_spec: bool = False,
+    hidden_spec_items: Sequence[str] = (),
     today: Optional[dt.date] = None,
 ) -> Dict[str, Any]:
     """Computes 7-Dimension PPE Score (0-100), matched commercial products,
@@ -771,6 +798,21 @@ def calculate_opportunity_economics(
         else:
             unit_parts.append("Kurumsal Hizmet Binası Giriş Bankosu + Personel/Misafir Kahve Hücresi + Sabit Tefrişat")
 
+    if hidden_spec_items:
+        f_hid = _fold_tr(" ".join(hidden_spec_items))
+        if any(k in f_hid for k in ("banko", "danisma", "resepsiyon", "hasta kabul", "kayit")):
+            if "karsilama_bankosu" not in product_ids:
+                product_ids.insert(0, "karsilama_bankosu")
+        if any(k in f_hid for k in ("kahve", "kafeterya", "cay ocagi")):
+            if "kahve_hucresi" not in product_ids:
+                product_ids.append("kahve_hucresi")
+        if any(k in f_hid for k in ("mobilya", "vestiyer", "dolap", "bolme", "ahsap", "mefrusat", "tezgah")):
+            if "sabit_mobilya_tefrisat" not in product_ids:
+                product_ids.append("sabit_mobilya_tefrisat")
+        if any(k in f_hid for k in ("konferans", "amfi", "teshir")):
+            if "kongre_fuar_stand" not in product_ids:
+                product_ids.append("kongre_fuar_stand")
+
     # Deduplicate while preserving priority order
     dedup_prods: List[str] = []
     for pid in product_ids:
@@ -788,7 +830,11 @@ def calculate_opportunity_economics(
         except ValueError:
             days_left = None
 
-    if status_hint == "evaluation_subcontract":
+    if status_hint == "awarded_subcontract":
+        status_code = "awarded_subcontract"
+        status_label = "🏆 Yeni Sözleşme / Şantiye → Yüklenici Taşeron Alımı"
+        d3_urgency = 15
+    elif status_hint == "evaluation_subcontract":
         status_code = "evaluation_subcontract"
         status_label = "🟠 İhale Değerlendirmede → Kazanan Müteahhit Taşeron Fırsatı"
         d3_urgency = 13
@@ -888,7 +934,11 @@ def calculate_opportunity_economics(
     else:
         d7_repeat = 3
 
-    ppe_score = min(100, max(0, d1_payment + d2_fit + d3_urgency + d4_volume + d5_trigger + d6_access + d7_repeat))
+    hidden_bonus = 5 if (is_hidden_spec or hidden_spec_items) else 0
+    ppe_score = min(
+        100,
+        max(0, d1_payment + d2_fit + d3_urgency + d4_volume + d5_trigger + d6_access + d7_repeat + hidden_bonus),
+    )
 
     # Target decision-maker department
     if category_type == "dogrudan_temin_direkt":
@@ -955,6 +1005,43 @@ def calculate_opportunity_economics(
     }
 
 
+def determine_signal_nature(
+    *,
+    category_type: str,
+    source_key: str,
+    status_code: str,
+    tender_date_iso: str,
+    ikn: str,
+    today_iso: str = "",
+) -> str:
+    """Deterministically classifies every record into one of 3 transparent natures:
+      - 'awarded_winner': Newly won construction contract / active mobilization site / general contractor subcontract pool
+      - 'dated_live': Verified active open tender / 26DT-27DT RFQ with a live future/current deadline (>= today)
+      - 'direct_desk': Continuous 3-tier corporate/holding/hotel/OSB/22-d direct purchasing desk (no single expiry date)
+    """
+    ref_iso = today_iso or dt.date.today().isoformat()
+    st = str(status_code or "").strip()
+    sk = str(source_key or "").strip()
+    cat = str(category_type or "").strip()
+    ikn_s = str(ikn or "").strip().upper()
+    dt_iso = str(tender_date_iso or "").strip()
+
+    if (
+        st in ("awarded_subcontract", "continuous_subcontract", "evaluation_subcontract")
+        or cat == "taseron_muteahhit"
+        or sk in ("awarded_mobilization_radar", "awarded_winner_osint", "tr_tier1_contractor", "catalog_1_73m_contractor")
+    ):
+        # Note: Private school chains in tr_tier1_contractor have cat='okul_universite' and no tender_date_iso -> direct_desk
+        if sk == "tr_tier1_contractor" and cat != "taseron_muteahhit":
+            return "direct_desk"
+        return "awarded_winner"
+
+    if (dt_iso and dt_iso >= ref_iso) or ikn_s.startswith(("26DT", "27DT")):
+        return "dated_live"
+
+    return "direct_desk"
+
+
 # ---------------------------------------------------------------------------
 # SQLite Schema & Persistence
 # ---------------------------------------------------------------------------
@@ -991,13 +1078,63 @@ def ensure_tender_schema(conn: sqlite3.Connection) -> None:
             official_url TEXT NOT NULL DEFAULT '',
             website TEXT NOT NULL DEFAULT '',
             manual_pitch_text TEXT NOT NULL DEFAULT '',
-            updated_at TEXT NOT NULL
+            updated_at TEXT NOT NULL,
+            signal_nature TEXT NOT NULL DEFAULT 'dated_live',
+            hidden_spec_items_json TEXT NOT NULL DEFAULT '[]',
+            is_hidden_spec INTEGER NOT NULL DEFAULT 0,
+            first_seen_at TEXT NOT NULL DEFAULT ''
+        );
+        CREATE TABLE IF NOT EXISTS tender_board_snapshots (
+            board_url TEXT PRIMARY KEY,
+            content_sha256 TEXT NOT NULL,
+            items_found INTEGER NOT NULL DEFAULT 0,
+            checked_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_tenders_ppe ON commercial_tenders_signals(ppe_score DESC, tender_date_iso DESC);
         CREATE INDEX IF NOT EXISTS idx_tenders_cat ON commercial_tenders_signals(category_type, ppe_score DESC);
         CREATE INDEX IF NOT EXISTS idx_tenders_prov ON commercial_tenders_signals(province, ppe_score DESC);
         """
     )
+    existing_cols = {
+        str(row[1]) for row in conn.execute("PRAGMA table_info(commercial_tenders_signals)").fetchall()
+    }
+    migrated_nature = False
+    for col_name, col_ddl in (
+        ("signal_nature", "TEXT NOT NULL DEFAULT 'dated_live'"),
+        ("hidden_spec_items_json", "TEXT NOT NULL DEFAULT '[]'"),
+        ("is_hidden_spec", "INTEGER NOT NULL DEFAULT 0"),
+        ("first_seen_at", "TEXT NOT NULL DEFAULT ''"),
+    ):
+        if col_name not in existing_cols:
+            conn.execute(f"ALTER TABLE commercial_tenders_signals ADD COLUMN {col_name} {col_ddl}")
+            if col_name == "signal_nature":
+                migrated_nature = True
+
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_tenders_nature ON commercial_tenders_signals(signal_nature, is_hidden_spec DESC, ppe_score DESC)"
+    )
+    if migrated_nature:
+        today_s = dt.date.today().isoformat()
+        conn.execute(
+            """
+            UPDATE commercial_tenders_signals
+            SET signal_nature = CASE
+                WHEN (source_key = 'tr_tier1_contractor' AND category_type != 'taseron_muteahhit')
+                THEN 'direct_desk'
+                WHEN status_code IN ('awarded_subcontract', 'continuous_subcontract')
+                     OR category_type = 'taseron_muteahhit'
+                     OR source_key IN ('awarded_mobilization_radar', 'awarded_winner_osint', 'tr_tier1_contractor', 'catalog_1_73m_contractor')
+                THEN 'awarded_winner'
+                WHEN (tender_date_iso != '' AND tender_date_iso >= ?)
+                     OR upper(ikn) LIKE '26DT%' OR upper(ikn) LIKE '27DT%'
+                THEN 'dated_live'
+                ELSE 'direct_desk'
+            END,
+            first_seen_at = CASE WHEN first_seen_at = '' THEN updated_at ELSE first_seen_at END
+            """,
+            (today_s,),
+        )
+        conn.commit()
 
 
 def _make_signal_id(source_key: str, unique_ref: str, org: str) -> str:
@@ -1230,7 +1367,7 @@ def _fetch_ilan_query(query_text: str, max_count: int = 18, timeout_s: float = 1
         return []
 
 
-def _fetch_ilan_detail(ad_int_id: Any, timeout_s: float = 10.0) -> Dict[str, Any]:
+def _fetch_ilan_detail(ad_int_id: Any, title_hint: str = "", timeout_s: float = 10.0) -> Dict[str, Any]:
     if not ad_int_id:
         return {}
     ctx = _ssl_no_verify_ctx()
@@ -1246,6 +1383,10 @@ def _fetch_ilan_detail(ad_int_id: Any, timeout_s: float = 10.0) -> Dict[str, Any
             if not c_txt:
                 return {}
             phones, emails = _extract_contacts_from_text(c_txt)
+            hidden_items: List[str] = []
+            is_hidden = False
+            if _dt_spider is not None:
+                hidden_items, is_hidden = _dt_spider.extract_hidden_spec_items(title_hint, c_txt)
             m_qty = re.search(
                 r"(?:Niteliği,\s*türü\s*ve\s*miktarı|İşin\s*niteliği)\s*:\s*(.{10,260}?)(?:\s+3\.3\.|\s+Ayrıntılı\s+bilgiye|\s+4-|\s+İhale\s+doküman)",
                 c_txt,
@@ -1258,54 +1399,106 @@ def _fetch_ilan_detail(ad_int_id: Any, timeout_s: float = 10.0) -> Dict[str, Any
                 "emails": emails,
                 "quantity_summary": qty[:220],
                 "ikn": m_ikn.group(1) if m_ikn else "",
-                "plain_text": c_txt[:900],
+                "hidden_spec_items": hidden_items,
+                "is_hidden_spec": is_hidden,
+                "plain_text": c_txt[:1800],
             }
     except Exception as exc:
         LOGGER.debug("ilan.gov.tr detail [%s] warning: %s", ad_int_id, exc)
         return {}
 
 
-def harvest_ilan_gov_tr_tenders(timeout_s: float = 9.0, max_detail_fetches: int = 24) -> List[Dict[str, Any]]:
+def harvest_ilan_gov_tr_tenders(timeout_s: float = 7.5, max_detail_fetches: int = 96) -> List[Dict[str, Any]]:
     seen_ads: Dict[str, Dict[str, Any]] = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
-        futs = [pool.submit(_fetch_ilan_query, q_txt, max_c, timeout_s) for q_txt, max_c in _ILAN_GOV_TR_QUERIES]
-        for fut in concurrent.futures.as_completed(futs):
+    matched_spec_queries: Dict[str, Set[str]] = {}
+    today_iso = dt.date.today().isoformat()
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=14) as pool:
+        fut_to_q = {pool.submit(_fetch_ilan_query, q_txt, max_c, timeout_s): q_txt for q_txt, max_c in _ILAN_GOV_TR_QUERIES}
+        for fut in concurrent.futures.as_completed(fut_to_q):
+            q_origin = fut_to_q[fut]
             for ad in fut.result():
                 if ad.get("isArchived"):
                     continue
                 ad_key = str(ad.get("adNo") or ad.get("idInt") or ad.get("id") or "")
-                if not ad_key or ad_key in seen_ads:
+                if not ad_key:
                     continue
+                if q_origin in _ILAN_SPEC_PRECISION_QUERIES:
+                    matched_spec_queries.setdefault(ad_key, set()).add(q_origin)
+                if ad_key in seen_ads:
+                    continue
+
                 title = _clean_html_text(ad.get("title") or "")
                 org = _clean_html_text(ad.get("advertiserName") or "")
                 if not title or not org:
                     continue
-                if not _is_relevant_fitout_or_building_tender(title, org):
+                f_title = _fold_tr(title)
+                if any(noise in f_title for noise in _HARD_NEGATIVE_TENDER_NOISE):
+                    continue
+
+                # Upfront lease/2886 & past-deadline rejection BEFORE wasting detail fetches
+                filters_pre = {str(x.get("key") or ""): str(x.get("value") or "") for x in (ad.get("adTypeFilters") or []) if isinstance(x, dict)}
+                t_date_pre = filters_pre.get("İhale ve Teklif Açma Tarihi") or str(ad.get("publishStartDate") or "")[:16]
+                t_iso_pre = _parse_tr_date_to_iso(t_date_pre)
+                if t_iso_pre and t_iso_pre < today_iso:
+                    continue
+                url_pre = str(ad.get("urlStr") or "")
+                f_tm_pre = _fold_tr(f"{filters_pre.get('İhale Türü', '')} {filters_pre.get('İhale Usulü', '')} {url_pre}")
+                if any(
+                    lkw in f_tm_pre
+                    for lkw in ("2886", "kiraya verme", "kiraya-verilme", "satis", "irtifak", "kullanim-hakki", "isletme-haklarinin-kiraya")
+                ):
+                    continue
+
+                is_title_rel = _is_relevant_fitout_or_building_tender(title, org)
+                # Keep generic wrapper titles ('Bakım Onarım', 'Muhtelif Mal Alımı', 'Tadilat', 'Demirbaş', 'Kampüs')
+                # when ilan.gov.tr full-text search matched a precision interior spec term inside the ad body!
+                is_spec_hit_candidate = (q_origin in _ILAN_SPEC_PRECISION_QUERIES) and any(
+                    wk in f_title
+                    for wk in (
+                        "tadilat", "onarim", "bakim", "muhtelif", "demirbas", "donanim", "mal alimi",
+                        "malzeme alimi", "tefrisat", "mefrusat", "kampus", "hastane", "universite",
+                        "otel", "misafirhane", "sosyal tesis", "hizmet binasi", "idari bina", "yurt",
+                        "kutuphane", "fakulte", "okul", "poliklinik", "yenileme", "ikmal",
+                    )
+                )
+                if not (is_title_rel or is_spec_hit_candidate):
                     continue
                 seen_ads[ad_key] = ad
 
-    # Prioritize direct furniture/fit-out/cafeteria/hospital/school tenders for full HTML spec enrichment
-    def _detail_priority(ad_obj: Dict[str, Any]) -> int:
+    # Prioritize: (0) hidden-spec wrapper candidates matched by interior spec queries, (1) direct interior titles, (2) hospital/school/hotel/campus
+    def _detail_priority(ad_obj: Dict[str, Any]) -> Tuple[int, int]:
+        ak = str(ad_obj.get("adNo") or ad_obj.get("idInt") or "")
         ft = _fold_tr(ad_obj.get("title") or "")
-        if any(k in ft for k in ("mobilya", "tefrisat", "banko", "kafeterya", "ahsap")):
-            return 0
-        if any(k in ft for k in ("hastane", "universite", "okul", "kolej", "idari bina")):
-            return 1
-        return 2
+        spec_q_cnt = len(matched_spec_queries.get(ak) or ())
+        has_explicit_title_fit = any(k in ft for k in ("mobilya", "tefrisat", "mefrusat", "banko", "kafeterya", "vestiyer", "ahsap"))
+        if spec_q_cnt > 0 and not has_explicit_title_fit:
+            return (0, -spec_q_cnt)
+        if has_explicit_title_fit:
+            return (1, -spec_q_cnt)
+        if any(k in ft for k in ("hastane", "universite", "okul", "kolej", "otel", "misafirhane", "idari bina", "tadilat")):
+            return (2, -spec_q_cnt)
+        return (3, 0)
 
     ordered_items = sorted(seen_ads.values(), key=_detail_priority)
     detail_targets = ordered_items[:max_detail_fetches]
     details_by_id: Dict[str, Dict[str, Any]] = {}
     if detail_targets:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=12) as d_pool:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=20) as d_pool:
             fut_map = {
-                d_pool.submit(_fetch_ilan_detail, ad.get("idInt") or ad.get("id"), min(10.0, timeout_s)): str(ad.get("adNo") or ad.get("idInt"))
+                d_pool.submit(
+                    _fetch_ilan_detail,
+                    ad.get("idInt") or ad.get("id"),
+                    _clean_html_text(ad.get("title") or ""),
+                    min(10.0, timeout_s),
+                ): str(ad.get("adNo") or ad.get("idInt"))
                 for ad in detail_targets
             }
             for fut, key_id in fut_map.items():
                 try:
                     details_by_id[key_id] = fut.result()
-                except Exception:
+                except Exception as exc:
+                    LOGGER.debug("ilan.gov.tr detail worker warning for %s: %s", key_id, exc)
                     details_by_id[key_id] = {}
 
     records: List[Dict[str, Any]] = []
@@ -1315,11 +1508,17 @@ def harvest_ilan_gov_tr_tenders(timeout_s: float = 9.0, max_detail_fetches: int 
         org = _clean_html_text(ad.get("advertiserName") or "")
         filters = {str(x.get("key") or ""): str(x.get("value") or "") for x in (ad.get("adTypeFilters") or []) if isinstance(x, dict)}
         det = details_by_id.get(ad_no) or {}
+        hidden_items = list(det.get("hidden_spec_items") or [])
+        is_hidden_spec = bool(det.get("is_hidden_spec") and hidden_items)
+
+        # Final precision check: if title alone was generic, require either hidden_items or full-text fitout relevance
+        if not hidden_items and not _is_relevant_fitout_or_building_tender(title, org, str(det.get("plain_text") or "")):
+            continue
 
         ikn = filters.get("İhale Kayıt No") or det.get("ikn") or ad_no
         t_date_raw = filters.get("İhale ve Teklif Açma Tarihi") or str(ad.get("publishStartDate") or "")[:16]
         t_date_iso = _parse_tr_date_to_iso(t_date_raw)
-        if t_date_iso and t_date_iso < dt.date.today().isoformat():
+        if t_date_iso and t_date_iso < today_iso:
             continue
         t_type = filters.get("İhale Türü") or "Resmi İhale"
         t_method = filters.get("İhale Usulü") or "4734 Kamu / Kurum İhalesi"
@@ -1335,22 +1534,34 @@ def harvest_ilan_gov_tr_tenders(timeout_s: float = 9.0, max_detail_fetches: int 
         full_url = f"https://www.ilan.gov.tr{url_str}" if url_str.startswith("/") else (url_str or "https://www.ilan.gov.tr/ilan/kategori/9/ihale-duyurulari")
 
         f_m = _fold_tr(f"{t_method} {title} {org}")
-        src_badge = "Resmi İhale (ilan.gov.tr)"
+        src_badge = "🔍 Gizli Şartname (ilan.gov.tr)" if is_hidden_spec else "Resmi İhale (ilan.gov.tr)"
         if "vakif yuksekogretim" in f_m:
             cat_type = "dogrudan_temin_direkt"
-            src_badge = "🏢 Vakıf Üniv. Resmi İlan (ilan.gov.tr)"
+            if not is_hidden_spec:
+                src_badge = "🏢 Vakıf Üniv. Resmi İlan (ilan.gov.tr)"
         elif "istisna" in f_m or "kapsam disi" in f_m:
             cat_type = "dogrudan_temin_direkt"
-            src_badge = "🏢 İstisna / Yarı-Kamu İlanı (ilan.gov.tr)"
+            if not is_hidden_spec:
+                src_badge = "🏢 İstisna / Yarı-Kamu İlanı (ilan.gov.tr)"
         elif any(k in f_m for k in ("dogrudan temin", "22/d", "teklif isteme")):
             cat_type = "dogrudan_temin_direkt"
         else:
             cat_type = classify_tender_category(title, org, source_key="ilan_gov_tr")
+
+        base_qty = det.get("quantity_summary") or f"{t_type} · {ad_no}"
+        if is_hidden_spec and hidden_items:
+            qty_out = f"🔍 Gizli Şartname: {', '.join(hidden_items)} · {base_qty}"[:250]
+        else:
+            qty_out = base_qty
+
         records.append({
             "source_key": "ilan_gov_tr",
             "source_badge": src_badge,
             "unique_ref": ikn or ad_no or full_url,
             "category_type": cat_type,
+            "signal_nature": "dated_live" if t_date_iso else "direct_desk",
+            "hidden_spec_items": hidden_items,
+            "is_hidden_spec": is_hidden_spec,
             "ikn": ikn,
             "title": title,
             "organization": org,
@@ -1362,7 +1573,7 @@ def harvest_ilan_gov_tr_tenders(timeout_s: float = 9.0, max_detail_fetches: int 
             "tender_date_raw": t_date_raw,
             "tender_date_iso": t_date_iso,
             "status_hint": "",
-            "quantity_summary": det.get("quantity_summary") or f"{t_type} · {ad_no}",
+            "quantity_summary": qty_out,
             "phones": det.get("phones") or [],
             "emails": det.get("emails") or [],
             "official_url": full_url,
@@ -1469,7 +1680,7 @@ def harvest_toki_tenders(timeout_s: float = 12.0) -> List[Dict[str, Any]]:
                 "website": "https://www.toki.gov.tr",
                 "_det_href": det_href,
             })
-            if len([r for r in parsed_rows if r["source_badge"] == badge]) >= 28:
+            if len([r for r in parsed_rows if r["source_badge"] == badge]) >= 60:
                 break
 
     if detail_paths:
@@ -1694,6 +1905,8 @@ def _is_trusted_turkish_signal_url(url: str, title: str, content: str) -> bool:
     is_tr_tld = host.endswith((".gov.tr", ".edu.tr", ".bel.tr", ".org.tr", ".com.tr", ".k12.tr", ".net.tr"))
     combined = f"{title} {content}"
     f_comb = _fold_tr(combined)
+    if re.fullmatch(r"e[-\s]?ihale(?:\s*[-|]\s*.+)?", _fold_tr(title)):
+        return False
 
     # Require explicit active procurement/subcontract intent in URL or Title
     f_title_url = _fold_tr(f"{title} {url_low}")
@@ -1769,12 +1982,21 @@ def harvest_live_searxng_signals(
         phs, ems = _extract_contacts_from_text(snippet)
         prov = normalize_tr_province("", f"{title} {snippet}")
         cat_final = classify_tender_category(title, org_guess, source_key="searxng_live_tr", hint=cat_hint)
+        sx_hidden_items: List[str] = []
+        sx_is_hidden = False
+        if _dt_spider is not None:
+            sx_hidden_items, sx_is_hidden = _dt_spider.extract_hidden_spec_items(title, snippet)
+        sx_date_iso = _parse_tr_date_to_iso(f"{title} {snippet}")
+        if sx_date_iso and sx_date_iso < dt.date.today().isoformat():
+            continue
 
         out.append({
             "source_key": "searxng_live_tr",
-            "source_badge": "Canlı Kurumsal Duyuru / Web",
+            "source_badge": "🔍 Gizli Şartname (Web)" if sx_is_hidden and sx_hidden_items else "Canlı Kurumsal Duyuru / Web",
             "unique_ref": url,
             "category_type": cat_final,
+            "hidden_spec_items": sx_hidden_items,
+            "is_hidden_spec": bool(sx_is_hidden and sx_hidden_items),
             "ikn": "",
             "title": title[:200],
             "organization": org_guess[:120],
@@ -1783,10 +2005,14 @@ def harvest_live_searxng_signals(
             "district": "",
             "tender_type": "Kurumsal İhale / Yatırım Duyurusu",
             "tender_method": "Açık Kurumsal İlan / Teklif İsteme",
-            "tender_date_raw": _parse_tr_date_to_iso(f"{title} {snippet}") or "2026 Güncel Duyuru",
-            "tender_date_iso": _parse_tr_date_to_iso(f"{title} {snippet}"),
+            "tender_date_raw": sx_date_iso or "2026 Güncel Duyuru",
+            "tender_date_iso": sx_date_iso,
             "status_hint": "",
-            "quantity_summary": snippet[:210] if snippet else title,
+            "quantity_summary": (
+                f"🔍 Gizli Şartname: {', '.join(sx_hidden_items)} · {snippet[:150]}"
+                if sx_is_hidden and sx_hidden_items
+                else (snippet[:210] if snippet else title)
+            ),
             "phones": phs,
             "emails": ems,
             "official_url": url,
@@ -1870,7 +2096,7 @@ def _scan_and_persist_live_tenders_locked(
 
         pool = concurrent.futures.ThreadPoolExecutor(max_workers=5)
         try:
-            f_ilan = pool.submit(harvest_ilan_gov_tr_tenders, min(8.5, timeout_s))
+            f_ilan = pool.submit(harvest_ilan_gov_tr_tenders, min(7.0, timeout_s), 96)
             f_toki = pool.submit(harvest_toki_tenders, min(8.5, timeout_s))
             f_sx = pool.submit(harvest_live_searxng_signals, "http://127.0.0.1:8088/search", min(6.0, timeout_s))
             f_dt = (
@@ -1881,7 +2107,7 @@ def _scan_and_persist_live_tenders_locked(
             f_cport = pool.submit(_crawl_contractor_portals)
 
             wait_set = [f for f in (f_ilan, f_toki, f_sx, f_dt, f_cport) if f is not None]
-            concurrent.futures.wait(wait_set, timeout=22.0)
+            concurrent.futures.wait(wait_set, timeout=32.0)
 
             for key_name, fut in (("ilan_gov_tr", f_ilan), ("toki_gov_tr", f_toki), ("searxng_live_tr", f_sx)):
                 res_list: List[Dict[str, Any]] = []
@@ -1941,32 +2167,92 @@ def _scan_and_persist_live_tenders_locked(
             source_counts["direct_procurement_spider"] = len(dt_items)
             raw_items.extend(dt_items)
 
-        # Auto-evict all expired / past-date, concluded evaluation, or lease/rental ('kiraya') items right before upsert commit
+        # Auto-evict all expired / past-date, concluded evaluation, lease/rental ('kiraya'), or non-procurement waste noise
         conn.execute(
             "DELETE FROM commercial_tenders_signals WHERE (tender_date_iso != '' AND tender_date_iso < ?) "
             "OR status_code = 'evaluation_subcontract' "
-            "OR lower(title) LIKE '%kiraya%' OR lower(title) LIKE '%işletme hakkı%' OR lower(title) LIKE '%kiralama%'",
+            "OR lower(title) LIKE '%kiraya%' OR lower(title) LIKE '%işletme hakkı%' OR lower(title) LIKE '%kiralama%' "
+            "OR lower(title) LIKE '%moloz%' OR lower(title) LIKE '%katı atık%' OR lower(title) LIKE '%ameliyat masası%' "
+            "OR lower(title) LIKE '%temizlik malzeme%' OR lower(title) LIKE '%travers%' OR lower(title) LIKE 'e-ihale -%'",
             (today_iso,),
         )
 
+        # Also purge legacy Turkish-uppercase noise rows (e.g. 'E-İhale - ...') using Python _fold_tr
+        stale_ids: List[str] = []
+        for s_id, s_title in conn.execute("SELECT signal_id, title FROM commercial_tenders_signals").fetchall():
+            ft_s = _fold_tr(s_title)
+            if re.fullmatch(r"e[-\s]?ihale(?:\s*[-|]\s*.+)?", ft_s) or any(noise in ft_s for noise in _HARD_NEGATIVE_TENDER_NOISE):
+                stale_ids.append(str(s_id))
+        if stale_ids:
+            conn.executemany("DELETE FROM commercial_tenders_signals WHERE signal_id = ?", [(x,) for x in stale_ids])
+
+        existing_first_seen: Dict[str, str] = {
+            str(r_id): str(r_fs or "")
+            for r_id, r_fs in conn.execute("SELECT signal_id, first_seen_at FROM commercial_tenders_signals").fetchall()
+        }
+
+        # Update SHA-256 Content-Diff Board Snapshots for ALL reachable open institutional boards
+        board_groups: Dict[str, List[Dict[str, Any]]] = {}
+        for it_b in raw_items:
+            b_u = str(it_b.get("_board_url") or "").strip()
+            if b_u:
+                board_groups.setdefault(b_u, []).append(it_b)
+        board_diffs_changed = 0
+        if _dt_spider is not None:
+            live_snaps = _dt_spider.get_last_board_snapshots() if hasattr(_dt_spider, "get_last_board_snapshots") else {}
+            for b_u, b_items in board_groups.items():
+                if b_u not in live_snaps:
+                    live_snaps[b_u] = (_dt_spider.compute_board_content_sha256(b_items, len(b_items)), len(b_items))
+            if live_snaps:
+                prev_snaps = {
+                    str(bu): str(sha)
+                    for bu, sha in conn.execute("SELECT board_url, content_sha256 FROM tender_board_snapshots").fetchall()
+                }
+                for b_u, (new_sha, item_cnt) in live_snaps.items():
+                    if prev_snaps.get(b_u) != new_sha:
+                        board_diffs_changed += 1
+                    conn.execute(
+                        """
+                        INSERT INTO tender_board_snapshots(board_url, content_sha256, items_found, checked_at)
+                        VALUES (?, ?, ?, ?)
+                        ON CONFLICT(board_url) DO UPDATE SET
+                            content_sha256 = excluded.content_sha256,
+                            items_found = excluded.items_found,
+                            checked_at = excluded.checked_at
+                        """,
+                        (b_u, new_sha, int(item_cnt), now_iso),
+                    )
+
+        newly_discovered = 0
+        dated_live_indexed = 0
+        hidden_spec_indexed = 0
+        awarded_winner_indexed = 0
+
         seen_sig_ids: Set[str] = set()
         for item in raw_items:
-            it_date_iso = str(item.get("tender_date_iso") or "") or _parse_tr_date_to_iso(item.get("tender_date_raw"))
-            item["tender_date_iso"] = it_date_iso
-            # Hard Zero-Expired Gate across ALL collectors
-            if it_date_iso and it_date_iso < today_iso:
-                skipped_expired += 1
-                continue
-            if _dt_spider is not None and _dt_spider.is_expired_or_concluded(
-                tender_date_iso=it_date_iso,
-                tender_date_raw=str(item.get("tender_date_raw") or ""),
-                title=str(item.get("title") or ""),
-                body_text=str(item.get("quantity_summary") or ""),
-                url=str(item.get("official_url") or ""),
-                today=today_obj,
-            ):
-                skipped_expired += 1
-                continue
+            is_awarded_mob = str(item.get("status_hint") or "") == "awarded_subcontract"
+            if is_awarded_mob:
+                # Newly won contracts / mobilizing sites (<= 115 days) carry their contract/opening date in tender_date_raw
+                # as mobilization context; they are ACTIVE subcontract buyers, NOT expired tender notices!
+                it_date_iso = ""
+                item["tender_date_iso"] = ""
+            else:
+                it_date_iso = str(item.get("tender_date_iso") or "") or _parse_tr_date_to_iso(item.get("tender_date_raw"))
+                item["tender_date_iso"] = it_date_iso
+                # Hard Zero-Expired Gate across ALL open tender/RFQ collectors
+                if it_date_iso and it_date_iso < today_iso:
+                    skipped_expired += 1
+                    continue
+                if _dt_spider is not None and _dt_spider.is_expired_or_concluded(
+                    tender_date_iso=it_date_iso,
+                    tender_date_raw=str(item.get("tender_date_raw") or ""),
+                    title=str(item.get("title") or ""),
+                    body_text=str(item.get("quantity_summary") or ""),
+                    url=str(item.get("official_url") or ""),
+                    today=today_obj,
+                ):
+                    skipped_expired += 1
+                    continue
             sig_id = _make_signal_id(
                 str(item.get("source_key") or "live"),
                 str(item.get("unique_ref") or item.get("title") or ""),
@@ -1983,14 +2269,23 @@ def _scan_and_persist_live_tenders_locked(
                 if is_usable_commercial_email(e) and not str(e).lower().endswith(".kep.tr")
             }
             web_url = str(item.get("website") or "")
+            contractor_nm = str(item.get("contractor_name") or "").strip()
 
             if item.get("_enriched_1_73m"):
                 enriched_contacts += 1
             elif not phs_set or not ems_set:
+                lookup_target = contractor_nm or str(item.get("organization") or "")
+                lookup_prov = "" if contractor_nm else str(item.get("province") or "")
+                if contractor_nm and not web_url:
+                    fc_nm = _fold_tr(contractor_nm)
+                    for vc in VERIFIED_TR_MAIN_CONTRACTORS_AND_CHAINS:
+                        if _fold_tr(vc["lookup"]) in fc_nm or fc_nm in _fold_tr(vc["lookup"]):
+                            web_url = vc["website"]
+                            break
                 db_phs, db_ems, db_web = _enrich_contacts_from_1_73m(
                     conn,
-                    org_name=str(item.get("organization") or ""),
-                    province=str(item.get("province") or ""),
+                    org_name=lookup_target,
+                    province=lookup_prov,
                     website_hint=web_url,
                 )
                 if db_phs or db_ems:
@@ -2005,6 +2300,25 @@ def _scan_and_persist_live_tenders_locked(
             wa_num = next((p for p in phs_final if is_whatsapp_phone(p)), "")
             wa_link = whatsapp_url(wa_num) if wa_num else ""
 
+            hidden_items = [str(x) for x in (item.get("hidden_spec_items") or []) if str(x).strip()]
+            is_hidden_flag = bool(item.get("is_hidden_spec") and hidden_items)
+            if not hidden_items and _dt_spider is not None:
+                h_found, h_hid = _dt_spider.extract_hidden_spec_items(
+                    str(item.get("title") or ""),
+                    str(item.get("quantity_summary") or ""),
+                )
+                if h_hid and h_found and str(item.get("source_key") or "") not in (
+                    "private_holding_direct",
+                    "semi_public_direct",
+                    "direct_desk_81_il",
+                    "tr_tier1_contractor",
+                    "catalog_1_73m_contractor",
+                    "awarded_mobilization_radar",
+                    "awarded_winner_osint",
+                ) and str(item.get("category_type") or "") != "taseron_muteahhit":
+                    hidden_items = h_found
+                    is_hidden_flag = True
+
             econ = calculate_opportunity_economics(
                 title=str(item.get("title") or ""),
                 organization=str(item.get("organization") or ""),
@@ -2018,7 +2332,30 @@ def _scan_and_persist_live_tenders_locked(
                 emails=ems_final,
                 official_url=str(item.get("official_url") or ""),
                 city=str(item.get("province") or ""),
+                is_hidden_spec=is_hidden_flag,
+                hidden_spec_items=hidden_items,
             )
+
+            sig_nature = determine_signal_nature(
+                category_type=str(item.get("category_type") or "kamu_ihale"),
+                source_key=str(item.get("source_key") or ""),
+                status_code=econ["status_code"],
+                tender_date_iso=it_date_iso,
+                ikn=str(item.get("ikn") or ""),
+                today_iso=today_iso,
+            )
+            if sig_id not in existing_first_seen:
+                newly_discovered += 1
+                first_seen_val = now_iso
+            else:
+                first_seen_val = existing_first_seen[sig_id] or now_iso
+
+            if sig_nature == "dated_live":
+                dated_live_indexed += 1
+            elif sig_nature == "awarded_winner":
+                awarded_winner_indexed += 1
+            if is_hidden_flag:
+                hidden_spec_indexed += 1
 
             conn.execute(
                 """
@@ -2029,14 +2366,16 @@ def _scan_and_persist_live_tenders_locked(
                     status_label, quantity_summary, product_ids_json,
                     calculated_units_summary, estimated_budget_band, ppe_score,
                     ppe_breakdown_json, target_department, phones_json, emails_json,
-                    whatsapp_url, official_url, website, manual_pitch_text, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    whatsapp_url, official_url, website, manual_pitch_text, updated_at,
+                    signal_nature, hidden_spec_items_json, is_hidden_spec, first_seen_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(signal_id) DO UPDATE SET
                     category_type = excluded.category_type,
                     source_badge = excluded.source_badge,
                     ikn = CASE WHEN excluded.ikn != '' THEN excluded.ikn ELSE commercial_tenders_signals.ikn END,
                     title = excluded.title,
                     organization = excluded.organization,
+                    contractor_name = CASE WHEN excluded.contractor_name != '' THEN excluded.contractor_name ELSE commercial_tenders_signals.contractor_name END,
                     province = CASE WHEN excluded.province != '' THEN excluded.province ELSE commercial_tenders_signals.province END,
                     district = CASE WHEN excluded.district != '' THEN excluded.district ELSE commercial_tenders_signals.district END,
                     tender_date_raw = excluded.tender_date_raw,
@@ -2056,7 +2395,11 @@ def _scan_and_persist_live_tenders_locked(
                     official_url = excluded.official_url,
                     website = CASE WHEN excluded.website != '' THEN excluded.website ELSE commercial_tenders_signals.website END,
                     manual_pitch_text = excluded.manual_pitch_text,
-                    updated_at = excluded.updated_at
+                    updated_at = excluded.updated_at,
+                    signal_nature = excluded.signal_nature,
+                    hidden_spec_items_json = excluded.hidden_spec_items_json,
+                    is_hidden_spec = excluded.is_hidden_spec,
+                    first_seen_at = CASE WHEN commercial_tenders_signals.first_seen_at != '' THEN commercial_tenders_signals.first_seen_at ELSE excluded.first_seen_at END
                 """,
                 (
                     sig_id,
@@ -2066,7 +2409,7 @@ def _scan_and_persist_live_tenders_locked(
                     str(item.get("ikn") or ""),
                     str(item.get("title") or ""),
                     str(item.get("organization") or ""),
-                    str(item.get("contractor_name") or ""),
+                    contractor_nm,
                     str(item.get("province") or ""),
                     str(item.get("district") or ""),
                     str(item.get("tender_type") or ""),
@@ -2089,6 +2432,10 @@ def _scan_and_persist_live_tenders_locked(
                     web_url,
                     econ["manual_pitch_text"],
                     now_iso,
+                    sig_nature,
+                    json.dumps(hidden_items, ensure_ascii=False),
+                    1 if is_hidden_flag else 0,
+                    first_seen_val,
                 ),
             )
             upserted += 1
@@ -2099,10 +2446,259 @@ def _scan_and_persist_live_tenders_locked(
     return {
         "ok": True,
         "upserted": upserted,
+        "newly_discovered": newly_discovered,
+        "dated_live_indexed": dated_live_indexed,
+        "hidden_spec_indexed": hidden_spec_indexed,
+        "awarded_winner_indexed": awarded_winner_indexed,
+        "board_diffs_changed": board_diffs_changed,
         "skipped_expired": skipped_expired,
         "total_indexed": total_db,
         "cross_enriched_contacts": enriched_contacts,
         "sources": source_counts,
+        "updated_at": now_iso,
+        "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+    }
+
+
+def ingest_bridge_signals(
+    db_path: pathlib.Path | str,
+    external_items: Sequence[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Manual On-Demand Türkiye-IP Hybrid Sync Ingestor:
+    Validates, Zero-Expired filters, cross-enriches against 1.73M SQLite, extracts hidden
+    spec items, calculates 7-Dimension PPE scores, and upserts items pushed from TR-IP bridge.
+    """
+    t0 = time.perf_counter()
+    p_db = pathlib.Path(db_path)
+    p_db.parent.mkdir(parents=True, exist_ok=True)
+    now_iso = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    today_obj = dt.date.today()
+    today_iso = today_obj.isoformat()
+
+    ingested = 0
+    skipped = 0
+    newly_discovered = 0
+
+    with sqlite3.connect(str(p_db), timeout=30.0) as conn:
+        conn.execute("PRAGMA journal_mode=WAL")
+        ensure_tender_schema(conn)
+        existing_fs: Dict[str, str] = {
+            str(r_id): str(r_fs or "")
+            for r_id, r_fs in conn.execute("SELECT signal_id, first_seen_at FROM commercial_tenders_signals").fetchall()
+        }
+
+        for raw in list(external_items)[:500]:
+            if not isinstance(raw, dict):
+                skipped += 1
+                continue
+            title = _clean_html_text(raw.get("title") or "")[:210]
+            org = _clean_html_text(raw.get("organization") or "")[:140]
+            if len(title) < 6 or len(org) < 3:
+                skipped += 1
+                continue
+            f_title = _fold_tr(title)
+            if any(noise in f_title for noise in _HARD_NEGATIVE_TENDER_NOISE):
+                skipped += 1
+                continue
+
+            t_raw = str(raw.get("tender_date_raw") or "").strip()[:60]
+            t_iso = str(raw.get("tender_date_iso") or "").strip()[:10] or _parse_tr_date_to_iso(t_raw)
+            if t_iso and t_iso < today_iso:
+                skipped += 1
+                continue
+            spec_blob = _clean_html_text(raw.get("spec_text") or raw.get("quantity_summary") or "")
+            off_url = str(raw.get("official_url") or "").strip()[:360]
+            if _dt_spider is not None and _dt_spider.is_expired_or_concluded(
+                tender_date_iso=t_iso,
+                tender_date_raw=t_raw,
+                title=title,
+                body_text=spec_blob,
+                url=off_url,
+                today=today_obj,
+            ):
+                skipped += 1
+                continue
+
+            src_key = str(raw.get("source_key") or "tr_ip_bridge").strip()[:60]
+            ikn = str(raw.get("ikn") or "").strip()[:60]
+            prov = normalize_tr_province(raw.get("province"), f"{org} {title}")
+            dist = _clean_html_text(raw.get("district") or "")[:60]
+            contractor_nm = _clean_html_text(raw.get("contractor_name") or "")[:120]
+            cat_type = str(raw.get("category_type") or "").strip()
+            if cat_type not in TENDER_CATEGORIES:
+                cat_type = classify_tender_category(title, org, source_key=src_key)
+
+            hidden_items = [str(x) for x in (raw.get("hidden_spec_items") or []) if str(x).strip()]
+            is_hidden_flag = bool(raw.get("is_hidden_spec"))
+            raw_spec_only = _clean_html_text(raw.get("spec_text") or "")
+            if (
+                not hidden_items
+                and _dt_spider is not None
+                and raw_spec_only
+                and src_key not in ("awarded_mobilization_radar", "awarded_winner_osint")
+                and cat_type != "taseron_muteahhit"
+            ):
+                hidden_items, is_hidden_flag = _dt_spider.extract_hidden_spec_items(title, raw_spec_only)
+
+            phs_set = {p for p in (phone_normalize(str(x)) for x in (raw.get("phones") or [])) if p}
+            ems_set = {
+                str(e).lower()
+                for e in (raw.get("emails") or [])
+                if is_usable_commercial_email(e) and not str(e).lower().endswith(".kep.tr")
+            }
+            t_phs, t_ems = _extract_contacts_from_text(spec_blob)
+            phs_set.update(t_phs)
+            ems_set.update(t_ems)
+            web_url = str(raw.get("website") or "").strip()[:240]
+
+            if not phs_set or not ems_set:
+                db_phs, db_ems, db_web = _enrich_contacts_from_1_73m(
+                    conn,
+                    org_name=contractor_nm or org,
+                    province=prov,
+                    website_hint=web_url,
+                )
+                phs_set.update(db_phs)
+                ems_set.update(db_ems)
+                if not web_url and db_web:
+                    web_url = db_web
+
+            phs_final = sorted(phs_set)[:5]
+            ems_final = sorted(ems_set)[:5]
+            wa_num = next((p for p in phs_final if is_whatsapp_phone(p)), "")
+            wa_link = whatsapp_url(wa_num) if wa_num else ""
+
+            qty_sum = _clean_html_text(raw.get("quantity_summary") or spec_blob)[:220] or title
+            if is_hidden_flag and hidden_items and "Gizli Şartname:" not in qty_sum:
+                qty_sum = f"🔍 Gizli Şartname: {', '.join(hidden_items)} · {qty_sum}"[:250]
+
+            status_hint = str(raw.get("status_hint") or "")
+            econ = calculate_opportunity_economics(
+                title=title,
+                organization=org,
+                category_type=cat_type,
+                source_key=src_key,
+                ikn=ikn,
+                tender_date_iso=t_iso,
+                status_hint=status_hint,
+                quantity_summary=qty_sum,
+                phones=phs_final,
+                emails=ems_final,
+                official_url=off_url,
+                city=prov,
+                is_hidden_spec=is_hidden_flag,
+                hidden_spec_items=hidden_items,
+            )
+
+            sig_nature = determine_signal_nature(
+                category_type=cat_type,
+                source_key=src_key,
+                status_code=econ["status_code"],
+                tender_date_iso=t_iso,
+                ikn=ikn,
+                today_iso=today_iso,
+            )
+            sig_id = _make_signal_id(src_key, str(raw.get("unique_ref") or ikn or off_url or title), org)
+            if sig_id not in existing_fs:
+                newly_discovered += 1
+                fs_val = now_iso
+            else:
+                fs_val = existing_fs[sig_id] or now_iso
+
+            src_badge = str(raw.get("source_badge") or "").strip()[:80] or (
+                "🔍 Gizli Şartname (TR Köprü)" if is_hidden_flag else "🇹🇷 TR-IP Canlı Köprü"
+            )
+            conn.execute(
+                """
+                INSERT INTO commercial_tenders_signals (
+                    signal_id, category_type, source_key, source_badge, ikn, title,
+                    organization, contractor_name, province, district, tender_type,
+                    tender_method, tender_date_raw, tender_date_iso, status_code,
+                    status_label, quantity_summary, product_ids_json,
+                    calculated_units_summary, estimated_budget_band, ppe_score,
+                    ppe_breakdown_json, target_department, phones_json, emails_json,
+                    whatsapp_url, official_url, website, manual_pitch_text, updated_at,
+                    signal_nature, hidden_spec_items_json, is_hidden_spec, first_seen_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(signal_id) DO UPDATE SET
+                    category_type = excluded.category_type,
+                    source_badge = excluded.source_badge,
+                    ikn = CASE WHEN excluded.ikn != '' THEN excluded.ikn ELSE commercial_tenders_signals.ikn END,
+                    title = excluded.title,
+                    organization = excluded.organization,
+                    contractor_name = CASE WHEN excluded.contractor_name != '' THEN excluded.contractor_name ELSE commercial_tenders_signals.contractor_name END,
+                    province = CASE WHEN excluded.province != '' THEN excluded.province ELSE commercial_tenders_signals.province END,
+                    district = CASE WHEN excluded.district != '' THEN excluded.district ELSE commercial_tenders_signals.district END,
+                    tender_date_raw = excluded.tender_date_raw,
+                    tender_date_iso = excluded.tender_date_iso,
+                    status_code = excluded.status_code,
+                    status_label = excluded.status_label,
+                    quantity_summary = excluded.quantity_summary,
+                    product_ids_json = excluded.product_ids_json,
+                    calculated_units_summary = excluded.calculated_units_summary,
+                    estimated_budget_band = excluded.estimated_budget_band,
+                    ppe_score = excluded.ppe_score,
+                    ppe_breakdown_json = excluded.ppe_breakdown_json,
+                    target_department = excluded.target_department,
+                    phones_json = CASE WHEN excluded.phones_json != '[]' THEN excluded.phones_json ELSE commercial_tenders_signals.phones_json END,
+                    emails_json = CASE WHEN excluded.emails_json != '[]' THEN excluded.emails_json ELSE commercial_tenders_signals.emails_json END,
+                    whatsapp_url = CASE WHEN excluded.whatsapp_url != '' THEN excluded.whatsapp_url ELSE commercial_tenders_signals.whatsapp_url END,
+                    official_url = excluded.official_url,
+                    website = CASE WHEN excluded.website != '' THEN excluded.website ELSE commercial_tenders_signals.website END,
+                    manual_pitch_text = excluded.manual_pitch_text,
+                    updated_at = excluded.updated_at,
+                    signal_nature = excluded.signal_nature,
+                    hidden_spec_items_json = excluded.hidden_spec_items_json,
+                    is_hidden_spec = excluded.is_hidden_spec
+                """,
+                (
+                    sig_id,
+                    cat_type,
+                    src_key,
+                    src_badge,
+                    ikn,
+                    title,
+                    org,
+                    contractor_nm,
+                    prov,
+                    dist,
+                    str(raw.get("tender_type") or "Kurumsal İhale / Yatırım Talebi")[:90],
+                    str(raw.get("tender_method") or "Doğrudan Teklif / Şartname")[:90],
+                    t_raw or t_iso or "Güncel",
+                    t_iso,
+                    econ["status_code"],
+                    econ["status_label"],
+                    qty_sum,
+                    json.dumps(econ["product_ids"], ensure_ascii=False),
+                    econ["calculated_units_summary"],
+                    econ["estimated_budget_band"],
+                    int(econ["ppe_score"]),
+                    json.dumps(econ["ppe_breakdown"], ensure_ascii=False),
+                    econ["target_department"],
+                    json.dumps(phs_final, ensure_ascii=False),
+                    json.dumps(ems_final, ensure_ascii=False),
+                    wa_link,
+                    off_url,
+                    web_url,
+                    econ["manual_pitch_text"],
+                    now_iso,
+                    sig_nature,
+                    json.dumps(hidden_items, ensure_ascii=False),
+                    1 if is_hidden_flag else 0,
+                    fs_val,
+                ),
+            )
+            ingested += 1
+        conn.commit()
+        total_db = int(conn.execute("SELECT count(*) FROM commercial_tenders_signals").fetchone()[0])
+
+    _invalidate_query_cache()
+    return {
+        "ok": True,
+        "ingested": ingested,
+        "newly_discovered": newly_discovered,
+        "skipped": skipped,
+        "total_indexed": total_db,
         "updated_at": now_iso,
         "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
     }
@@ -2116,6 +2712,7 @@ def query_tenders_signals(
     *,
     category_type: str = "",
     ownership_tier: str = "all",
+    signal_nature: str = "all",
     product: str = "",
     province: str = "",
     status_filter: str = "all",
@@ -2131,6 +2728,7 @@ def query_tenders_signals(
 
     cat_clean = str(category_type or "").strip()
     tier_clean = str(ownership_tier or "all").strip()
+    nat_clean = str(signal_nature or "all").strip()
     prod_clean = str(product or "").strip()
     prov_clean = normalize_tr_province(province) if province and province not in ("__all__", "all") else ""
     st_clean = str(status_filter or "all").strip()
@@ -2140,6 +2738,7 @@ def query_tenders_signals(
     offset_i = max(0, int(offset))
     limit_i = max(1, min(500, int(limit)))
     today_iso = dt.date.today().isoformat()
+    cutoff_24h_iso = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     db_key = str(p_db.resolve())
     with sqlite3.connect(str(p_db), timeout=30.0) as conn:
@@ -2152,7 +2751,7 @@ def query_tenders_signals(
                 _AUTO_BOOTSTRAPPED_DBS.add(db_key)
                 scan_and_persist_live_tenders(p_db, include_network=False)
 
-    cache_key = (db_key, today_iso, cat_clean, tier_clean, prod_clean, prov_clean, st_clean, cm_clean, f_q, offset_i, limit_i)
+    cache_key = (db_key, today_iso, cat_clean, tier_clean, nat_clean, prod_clean, prov_clean, st_clean, cm_clean, f_q, offset_i, limit_i)
     with _QUERY_CACHE_LOCK:
         cached = _QUERY_CACHE.get(cache_key)
         if cached and (time.time() - cached[0]) < 45.0:
@@ -2166,11 +2765,14 @@ def query_tenders_signals(
             SELECT *
             FROM commercial_tenders_signals
             ORDER BY
-                CASE status_code
-                    WHEN 'upcoming_urgent' THEN 0
-                    WHEN 'active_open' THEN 1
-                    WHEN 'evaluation_subcontract' THEN 2
-                    ELSE 3
+                CASE
+                    WHEN is_hidden_spec = 1 AND signal_nature = 'dated_live' THEN 0
+                    WHEN signal_nature = 'dated_live' AND status_code = 'upcoming_urgent' THEN 1
+                    WHEN signal_nature = 'dated_live' THEN 2
+                    WHEN status_code = 'awarded_subcontract' THEN 3
+                    WHEN is_hidden_spec = 1 THEN 4
+                    WHEN signal_nature = 'awarded_winner' THEN 5
+                    ELSE 6
                 END ASC,
                 ppe_score DESC,
                 tender_date_iso DESC,
@@ -2186,32 +2788,41 @@ def query_tenders_signals(
     kpi_subcontractor = 0
     kpi_urgent_open = 0
     kpi_with_contact = 0
+    kpi_dated_live = 0
+    kpi_hidden_spec = 0
+    kpi_awarded_winner = 0
+    kpi_direct_desk = 0
+    kpi_newly_discovered = 0
     prov_counts: Dict[str, int] = {}
     cat_counts: Dict[str, int] = {}
     tier_counts: Dict[str, int] = {"kamu": 0, "yari_kamu": 0, "ozel_holding": 0}
+    nature_counts: Dict[str, int] = {
+        "all": 0,
+        "dated_live": 0,
+        "hidden_spec": 0,
+        "awarded_winner": 0,
+        "direct_desk": 0,
+        "new_24h": 0,
+    }
+    global_kpis: Dict[str, int] = {
+        "total": 0,
+        "direct_buy_count": 0,
+        "semi_private_count": 0,
+        "kamu_toki_count": 0,
+        "subcontractor_count": 0,
+        "with_contact_count": 0,
+    }
     last_updated = ""
 
     for r in all_rows:
-        # Real-time Zero-Expired Guard at read time
+        # Real-time Zero-Expired & Noise Guard at read time
         r_date_iso = r["tender_date_iso"] or ""
         if r_date_iso and r_date_iso < today_iso:
             continue
-
-        r_cat = r["category_type"]
-        if cat_clean == "okul_hastane_group":
-            if r_cat not in ("okul_universite", "hastane_saglik"):
-                continue
-        elif cat_clean and r_cat != cat_clean:
-            continue
-
-        if _dt_spider is not None:
-            r_tier, r_tier_badge = _dt_spider.classify_buyer_ownership_tier(
-                r["organization"], r["official_url"] or r["website"], r["source_key"]
-            )
-        else:
-            r_tier, r_tier_badge = ("kamu", "🏛 Resmi Kamu")
-
-        if tier_clean and tier_clean != "all" and r_tier != tier_clean:
+        f_r_title = _fold_tr(r["title"])
+        if any(bad in f_r_title for bad in ("moloz", "kati atik", "ameliyat masasi", "temizlik malzeme")) or re.fullmatch(
+            r"e[-\s]?ihale(?:\s*[-|]\s*.+)?", f_r_title
+        ):
             continue
 
         r_prov = r["province"] or ""
@@ -2223,18 +2834,76 @@ def query_tenders_signals(
             continue
 
         r_status = r["status_code"] or ""
-        if st_clean == "urgent_open" and r_status not in ("upcoming_urgent", "active_open"):
+        if st_clean == "urgent_open" and r_status not in ("upcoming_urgent", "active_open", "awarded_subcontract"):
             continue
         if st_clean == "official_ikn" and not (
             r["source_key"] in ("ilan_gov_tr", "toki_gov_tr") or str(r["ikn"]).startswith(("26DT", "27DT"))
         ):
             continue
-        if st_clean == "subcontract_window" and r_status not in ("evaluation_subcontract", "continuous_subcontract"):
+        if st_clean == "subcontract_window" and r_status not in ("awarded_subcontract", "evaluation_subcontract", "continuous_subcontract"):
             continue
 
         phs = json.loads(r["phones_json"] or "[]")
         ems = json.loads(r["emails_json"] or "[]")
         has_ph, has_em = bool(phs), bool(ems)
+
+        if _dt_spider is not None:
+            r_tier, r_tier_badge = _dt_spider.classify_buyer_ownership_tier(
+                r["organization"], r["official_url"] or r["website"], r["source_key"]
+            )
+        else:
+            r_tier, r_tier_badge = ("kamu", "🏛 Resmi Kamu")
+
+        r_hidden_items = json.loads(r["hidden_spec_items_json"] or "[]") if "hidden_spec_items_json" in r.keys() else []
+        r_is_hidden = bool(int(r["is_hidden_spec"] or 0)) if "is_hidden_spec" in r.keys() else False
+        if not r_hidden_items and _dt_spider is not None and r["source_key"] in ("ilan_gov_tr", "spider_81_il_dt", "searxng_live_tr", "tr_ip_bridge"):
+            h_f, h_fl = _dt_spider.extract_hidden_spec_items(r["title"], r["quantity_summary"])
+            if h_fl and h_f:
+                r_hidden_items = h_f
+                r_is_hidden = True
+
+        if f_q:
+            hay = _fold_tr(
+                f"{r['title']} {r['organization']} {r['contractor_name']} {r['ikn']} {r['province']} "
+                f"{r['quantity_summary']} {r['source_badge']} {r_tier_badge} {' '.join(r_hidden_items)}"
+            )
+            if not all(tok in hay for tok in f_q.split()):
+                continue
+
+        r_cat = r["category_type"]
+
+        # Tally unfiltered KPI bucket counts for the 6 clickable KPI buttons (for current province/product/search)
+        global_kpis["total"] += 1
+        if r_cat == "dogrudan_temin_direkt":
+            global_kpis["direct_buy_count"] += 1
+        if r_tier in ("yari_kamu", "ozel_holding"):
+            global_kpis["semi_private_count"] += 1
+        if r_cat in ("kamu_ihale", "toki_konut_sosyal"):
+            global_kpis["kamu_toki_count"] += 1
+        if r_cat == "taseron_muteahhit":
+            global_kpis["subcontractor_count"] += 1
+        if has_ph or has_em:
+            global_kpis["with_contact_count"] += 1
+
+        # Now apply Category, Ownership Tier, and Contact Mode filters
+        if cat_clean == "okul_hastane_group":
+            if r_cat not in ("okul_universite", "hastane_saglik"):
+                continue
+        elif cat_clean == "kamu_toki_group":
+            if r_cat not in ("kamu_ihale", "toki_konut_sosyal"):
+                continue
+        elif cat_clean and r_cat != cat_clean:
+            continue
+
+        if tier_clean and tier_clean != "all":
+            if tier_clean == "yari_kamu_ozel":
+                if r_tier not in ("yari_kamu", "ozel_holding"):
+                    continue
+            elif r_tier != tier_clean:
+                continue
+
+        if cm_clean == "any_contact" and not (has_ph or has_em):
+            continue
         if cm_clean == "both" and not (has_ph and has_em):
             continue
         if cm_clean == "phone" and not has_ph:
@@ -2244,9 +2913,36 @@ def query_tenders_signals(
         if cm_clean == "ppe_85" and int(r["ppe_score"] or 0) < 85:
             continue
 
-        if f_q:
-            hay = _fold_tr(f"{r['title']} {r['organization']} {r['ikn']} {r['province']} {r['quantity_summary']} {r['source_badge']} {r_tier_badge}")
-            if not all(tok in hay for tok in f_q.split()):
+        r_nature = determine_signal_nature(
+            category_type=r_cat,
+            source_key=r["source_key"],
+            status_code=r_status,
+            tender_date_iso=r_date_iso,
+            ikn=r["ikn"],
+            today_iso=today_iso,
+        )
+        r_first_seen = (r["first_seen_at"] if "first_seen_at" in r.keys() else "") or r["updated_at"] or ""
+        r_is_new = bool(r_first_seen and r_first_seen >= cutoff_24h_iso)
+
+        # Tally cross-nature pill counters BEFORE applying signal_nature tab filter
+        nature_counts["all"] += 1
+        if r_nature in nature_counts:
+            nature_counts[r_nature] += 1
+        if r_is_hidden:
+            nature_counts["hidden_spec"] += 1
+        if r_is_new:
+            nature_counts["new_24h"] += 1
+
+        if nat_clean and nat_clean != "all":
+            if nat_clean == "dated_live" and r_nature != "dated_live":
+                continue
+            if nat_clean == "hidden_spec" and not r_is_hidden:
+                continue
+            if nat_clean == "awarded_winner" and r_nature != "awarded_winner":
+                continue
+            if nat_clean == "direct_desk" and r_nature != "direct_desk":
+                continue
+            if nat_clean == "new_24h" and not r_is_new:
                 continue
 
         if r["updated_at"] and r["updated_at"] > last_updated:
@@ -2262,10 +2958,20 @@ def query_tenders_signals(
             kpi_school_hosp += 1
         if r_cat == "taseron_muteahhit":
             kpi_subcontractor += 1
-        if r_status in ("upcoming_urgent", "active_open"):
+        if r_status in ("upcoming_urgent", "active_open", "awarded_subcontract"):
             kpi_urgent_open += 1
         if has_ph or has_em:
             kpi_with_contact += 1
+        if r_nature == "dated_live":
+            kpi_dated_live += 1
+        elif r_nature == "awarded_winner":
+            kpi_awarded_winner += 1
+        elif r_nature == "direct_desk":
+            kpi_direct_desk += 1
+        if r_is_hidden:
+            kpi_hidden_spec += 1
+        if r_is_new:
+            kpi_newly_discovered += 1
 
         if r_prov:
             prov_counts[r_prov] = prov_counts.get(r_prov, 0) + 1
@@ -2275,6 +2981,11 @@ def query_tenders_signals(
         cat_meta = TENDER_CATEGORIES.get(r_cat, TENDER_CATEGORIES["kamu_ihale"])
         matched.append({
             "signal_id": r["signal_id"],
+            "signal_nature": r_nature,
+            "is_hidden_spec": r_is_hidden,
+            "hidden_spec_items": r_hidden_items,
+            "first_seen_at": r_first_seen,
+            "is_newly_discovered": r_is_new,
             "category_type": r_cat,
             "category_label": cat_meta["label"],
             "category_short": cat_meta["short"],
@@ -2314,6 +3025,13 @@ def query_tenders_signals(
     page_rows = matched[offset_i : offset_i + limit_i]
     result = {
         "total": len(matched),
+        "dated_live_count": kpi_dated_live,
+        "hidden_spec_count": kpi_hidden_spec,
+        "awarded_winner_count": kpi_awarded_winner,
+        "direct_desk_count": kpi_direct_desk,
+        "newly_discovered_count": kpi_newly_discovered,
+        "nature_counts": nature_counts,
+        "global_kpis": global_kpis,
         "direct_buy_count": kpi_direct_buy,
         "kamu_toki_count": kpi_kamu_toki,
         "semi_private_count": kpi_semi_priv,

@@ -7,9 +7,9 @@
   <meta name="description" content="B2B Haritalar mimarisiyle 81 ilde kurumsal firma arama, NACE Rev. 2, WhatsApp, e-Fatura istihbaratı ve ERP cari kartı oluşturma merkezi.">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%233F4448'/%3E%3Crect y='27' width='32' height='5' fill='%237C3532'/%3E%3Cpath d='M9 21V10h3.5v4.5h7V10H23v11h-3.5v-4.5h-7V21z' fill='%23fff'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://unpkg.com" crossorigin>
-  <link rel="stylesheet" href="/style.css?v=12.8.0">
+  <link rel="stylesheet" href="/style.css?v=12.9.1">
   <script src="/xlsx-engine.js?v=7.5.5" defer></script>
-  <script src="/app.js?v=12.8.0" defer></script>
+  <script src="/app.js?v=12.9.1" defer></script>
   <script src="/satis.js?v=1.0.0" defer></script>
 </head>
 <body class="flow-home">
@@ -1181,13 +1181,13 @@
       </div>
 
       <div class="card">
-        <div class="cb-kpi-strip">
-          <div class="cb-kpi-box"><span>Hedef Kurum</span><strong id="cbKpiTotal">0</strong></div>
-          <div class="cb-kpi-box"><span>GitHub Doğrulamalı</span><strong id="cbKpiGithub">0</strong></div>
-          <div class="cb-kpi-box"><span>☕ Kahve Hücresi</span><strong id="cbKpiCoffee">0</strong></div>
-          <div class="cb-kpi-box"><span>🏢 Karşılama Bankosu</span><strong id="cbKpiDesk">0</strong></div>
-          <div class="cb-kpi-box"><span>🎪 Kongre Harcayan</span><strong id="cbKpiCongress">0</strong></div>
-          <div class="cb-kpi-box"><span>🎯 Tel + Mail</span><strong id="cbKpiBoth">0</strong></div>
+        <div id="cbKpiStrip" class="cb-kpi-strip" role="group" aria-label="Ticari Alıcı Hızlı Filtre Butonları">
+          <button type="button" class="cb-kpi-box is-active" data-cb-kpi="all"><span>Hedef Kurum</span><strong id="cbKpiTotal">0</strong></button>
+          <button type="button" class="cb-kpi-box" data-cb-kpi="github"><span>GitHub Doğrulamalı</span><strong id="cbKpiGithub">0</strong></button>
+          <button type="button" class="cb-kpi-box" data-cb-kpi="kahve_hucresi"><span>☕ Kahve Hücresi</span><strong id="cbKpiCoffee">0</strong></button>
+          <button type="button" class="cb-kpi-box" data-cb-kpi="karsilama_bankosu"><span>🏢 Karşılama Bankosu</span><strong id="cbKpiDesk">0</strong></button>
+          <button type="button" class="cb-kpi-box" data-cb-kpi="kongre_fuar_stand"><span>🎪 Kongre Harcayan</span><strong id="cbKpiCongress">0</strong></button>
+          <button type="button" class="cb-kpi-box" data-cb-kpi="both"><span>🎯 Tel + Mail</span><strong id="cbKpiBoth">0</strong></button>
         </div>
 
         <div id="cbProvinceStrip" class="district-strip" style="margin-bottom:10px"></div>
@@ -1250,7 +1250,16 @@
           <button type="button" class="ts-tier-btn is-active" data-ts-tier="all">🌐 Tüm Yapılar (Kamu · Yarı-Kamu · Özel)</button>
           <button type="button" class="ts-tier-btn" data-ts-tier="kamu">🏛 Resmi Kamu (4734 Md. 22/d &amp; İhale)</button>
           <button type="button" class="ts-tier-btn" data-ts-tier="yari_kamu">🏢 Yarı-Kamu (OSB · Oda · Vakıf · A.Ş.)</button>
-          <button type="button" class="ts-tier-btn" data-ts-tier="ozel_holding">💼 Özel İşletmeler &amp; Holdingler</button>
+          <button type="button" class="ts-tier-btn" data-ts-tier="ozel_holding">💼 Özel İşletmeler · Holding · Otel</button>
+        </div>
+
+        <!-- 5-Channel Transparent Signal Nature Bar (Strict Separation of Dated Live vs Hidden Spec vs Winners vs Desks) -->
+        <div id="tsNatureBar" class="ts-nature-bar" role="group" aria-label="Sinyal Doğruluk ve Kanal Ayrımı">
+          <button type="button" class="ts-nature-btn is-active" data-ts-nature="all">🌐 Tüm Kanallar <strong id="tsNatAllCnt"></strong></button>
+          <button type="button" class="ts-nature-btn is-hot" data-ts-nature="dated_live">🔴 Sıcak Tarihli İlanlar <strong id="tsNatDatedCnt"></strong></button>
+          <button type="button" class="ts-nature-btn is-spec" data-ts-nature="hidden_spec">🔍 Gizli Şartname Yakalananlar <strong id="tsNatHiddenCnt"></strong></button>
+          <button type="button" class="ts-nature-btn" data-ts-nature="awarded_winner">🏆 Kazanan Müteahhit &amp; Şantiye <strong id="tsNatWinnerCnt"></strong></button>
+          <button type="button" class="ts-nature-btn" data-ts-nature="direct_desk">🏢 Satın Alma Masaları (Holding·Otel·OSB·22/d) <strong id="tsNatDeskCnt"></strong></button>
         </div>
 
         <div class="form-grid cb-filter-grid">
@@ -1261,6 +1270,7 @@
               <option value="dogrudan_temin_direkt">⚡ Direkt Alım &amp; Doğrudan Temin (81 İl · 3 Katman)</option>
               <option value="kamu_ihale">🏛 Kamu İhaleleri (Bakanlık · Belediye · KİT · OSB)</option>
               <option value="toki_konut_sosyal">🏗 TOKİ Güncel İhaleleri (Süresi Geçmemiş Konut &amp; Tesis)</option>
+              <option value="kamu_toki_group">🏛🏗 Kamu İhaleleri + TOKİ (Birleşik)</option>
               <option value="okul_universite">🎓 Kamu &amp; Özel Okul, Kolej ve Üniversite Alımları</option>
               <option value="hastane_saglik">🏥 Hastane, Şehir Hastanesi &amp; Sağlık Tesisi Tefrişatı</option>
               <option value="okul_hastane_group">🎓🏥 Okul + Üniversite + Hastane (Birleşik)</option>
@@ -1302,6 +1312,7 @@
             <select id="tsContactSelect">
               <option value="all">Tüm Fırsatlar (PPE Skoruna Göre Sıralı)</option>
               <option value="ppe_85">PPE 85+ Puan (En Yüksek Ödeme Kesinliği)</option>
+              <option value="any_contact">📞 Doğrudan İletişimli (Telefon veya E-posta)</option>
               <option value="both">Telefon + E-posta Doğrulanmış</option>
               <option value="phone">Telefonlu / WhatsApp</option>
               <option value="email">Kurumsal E-postalı</option>
@@ -1316,20 +1327,20 @@
 
         <div class="ts-actions-bar">
           <button id="tsSearchBtn" type="button" class="btn btn-primary">Güncel Talepleri Listele</button>
-          <button id="tsLiveScanBtn" type="button" class="btn btn-secondary">🕷 81 İl Canlı Örümcek Tara</button>
+          <button id="tsLiveScanBtn" type="button" class="btn btn-secondary">⚡ Şimdi Canlı Radar &amp; Şartname Tara</button>
           <button id="tsExportXlsxBtn" type="button" class="btn btn-success">Excel İndir (.xlsx)</button>
           <button id="tsExportCsvBtn" type="button" class="btn btn-secondary">CSV İndir</button>
         </div>
       </div>
 
       <div class="card">
-        <div class="cb-kpi-strip">
-          <div class="cb-kpi-box"><span>Güncel Fırsat (0 Geçmiş)</span><strong id="tsKpiTotal">0</strong></div>
-          <div class="cb-kpi-box"><span>⚡ Direkt Alım &amp; 22/d</span><strong id="tsKpiDirectBuy">0</strong></div>
-          <div class="cb-kpi-box"><span>🏢💼 Yarı-Kamu &amp; Özel</span><strong id="tsKpiSemiPriv">0</strong></div>
-          <div class="cb-kpi-box"><span>🏛 Kamu &amp; TOKİ</span><strong id="tsKpiKamuToki">0</strong></div>
-          <div class="cb-kpi-box"><span>👷 Taşeron / Müteahhit</span><strong id="tsKpiSubcontract">0</strong></div>
-          <div class="cb-kpi-box"><span>📞 Doğrudan İletişimli</span><strong id="tsKpiContact">0</strong></div>
+        <div id="tsKpiStrip" class="cb-kpi-strip" role="group" aria-label="İhale ve Doğrudan Temin Hızlı Filtre Butonları">
+          <button type="button" class="cb-kpi-box is-active" data-ts-kpi="all"><span>Güncel Fırsat (0 Geçmiş)</span><strong id="tsKpiTotal">0</strong></button>
+          <button type="button" class="cb-kpi-box" data-ts-kpi="direct_buy"><span>⚡ Direkt Alım &amp; 22/d</span><strong id="tsKpiDirectBuy">0</strong></button>
+          <button type="button" class="cb-kpi-box" data-ts-kpi="semi_private"><span>🏢💼 Yarı-Kamu &amp; Özel</span><strong id="tsKpiSemiPriv">0</strong></button>
+          <button type="button" class="cb-kpi-box" data-ts-kpi="kamu_toki"><span>🏛 Kamu &amp; TOKİ</span><strong id="tsKpiKamuToki">0</strong></button>
+          <button type="button" class="cb-kpi-box" data-ts-kpi="subcontractor"><span>👷 Taşeron / Müteahhit</span><strong id="tsKpiSubcontract">0</strong></button>
+          <button type="button" class="cb-kpi-box" data-ts-kpi="with_contact"><span>📞 Doğrudan İletişimli</span><strong id="tsKpiContact">0</strong></button>
         </div>
 
         <div id="tsProvinceStrip" class="district-strip" style="margin-bottom:10px"></div>

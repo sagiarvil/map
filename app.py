@@ -577,7 +577,7 @@ class Handler(BaseHTTPRequestHandler):
             return {
                 'Access-Control-Allow-Origin': origin,
                 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-                'Access-Control-Allow-Headers': 'Content-Type, X-Local-Token',
+                'Access-Control-Allow-Headers': 'Content-Type, X-Local-Token, X-Bridge-Key',
                 'Access-Control-Allow-Private-Network': 'true',
                 'Access-Control-Expose-Headers': 'Content-Disposition',
                 'Vary': 'Origin',
@@ -649,6 +649,15 @@ class Handler(BaseHTTPRequestHandler):
             self.out({'error': 'Geçersiz Origin'}, 403)
             return False
         if api and not secrets.compare_digest(self.headers.get('X-Local-Token', ''), TOKEN):
+            b_key_cfg = os.environ.get('HARITALAR_BRIDGE_KEY', '').strip()
+            b_key_hdr = self.headers.get('X-Bridge-Key', '').strip()
+            if (
+                urlsplit(self.path).path == '/api/industrial/tenders_signals/ingest_bridge'
+                and b_key_cfg
+                and b_key_hdr
+                and secrets.compare_digest(b_key_hdr, b_key_cfg)
+            ):
+                return True
             self.out({'error': 'Oturum anahtarı gerekli'}, 403)
             return False
         return True
@@ -794,6 +803,7 @@ class Handler(BaseHTTPRequestHandler):
                         getattr(s, 'path', DATA / 'leads.sqlite3'),
                         category_type=q.get('category_type', [''])[0] or q.get('category', [''])[0],
                         ownership_tier=q.get('ownership_tier', ['all'])[0],
+                        signal_nature=q.get('signal_nature', ['all'])[0],
                         product=q.get('product', [''])[0],
                         province=q.get('province', [''])[0],
                         status_filter=q.get('status_filter', ['all'])[0],
@@ -1388,6 +1398,7 @@ class Handler(BaseHTTPRequestHandler):
                         getattr(s, 'path', DATA / 'leads.sqlite3'),
                         category_type=str(d.get('category_type', '')).strip(),
                         ownership_tier=str(d.get('ownership_tier', 'all')).strip(),
+                        signal_nature=str(d.get('signal_nature', 'all')).strip(),
                         product=str(d.get('product', '')).strip(),
                         province=str(d.get('province', '')).strip(),
                         status_filter=str(d.get('status_filter', 'all')).strip(),
@@ -1407,6 +1418,17 @@ class Handler(BaseHTTPRequestHandler):
                     )
                 )
                 return
+            if p == '/api/industrial/tenders_signals/ingest_bridge' and tender_signal_engine is not None:
+                items_in = d.get('items')
+                if not isinstance(items_in, list):
+                    raise ValueError('items listesi gerekli')
+                self.out(
+                    tender_signal_engine.ingest_bridge_signals(
+                        getattr(s, 'path', DATA / 'leads.sqlite3'),
+                        items_in,
+                    )
+                )
+                return
             if p == '/api/industrial/tenders_signals/export.xlsx' and tender_signal_engine is not None:
                 rows_ts = d.get('rows')
                 if not isinstance(rows_ts, list) or not rows_ts:
@@ -1414,6 +1436,7 @@ class Handler(BaseHTTPRequestHandler):
                         getattr(s, 'path', DATA / 'leads.sqlite3'),
                         category_type=str(d.get('category_type', '')).strip(),
                         ownership_tier=str(d.get('ownership_tier', 'all')).strip(),
+                        signal_nature=str(d.get('signal_nature', 'all')).strip(),
                         product=str(d.get('product', '')).strip(),
                         province=str(d.get('province', '')).strip(),
                         status_filter=str(d.get('status_filter', 'all')).strip(),
@@ -1443,6 +1466,7 @@ class Handler(BaseHTTPRequestHandler):
                         getattr(s, 'path', DATA / 'leads.sqlite3'),
                         category_type=str(d.get('category_type', '')).strip(),
                         ownership_tier=str(d.get('ownership_tier', 'all')).strip(),
+                        signal_nature=str(d.get('signal_nature', 'all')).strip(),
                         product=str(d.get('product', '')).strip(),
                         province=str(d.get('province', '')).strip(),
                         status_filter=str(d.get('status_filter', 'all')).strip(),
