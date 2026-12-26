@@ -40,6 +40,10 @@ try:
 except ImportError:  # pragma: no cover
     commercial_buyer_engine = None  # type: ignore[assignment]
 try:
+    import tender_signal_engine
+except ImportError:  # pragma: no cover
+    tender_signal_engine = None  # type: ignore[assignment]
+try:
     import industrial_engine
 except ImportError:  # pragma: no cover
     industrial_engine = None  # type: ignore[assignment]
@@ -784,6 +788,21 @@ class Handler(BaseHTTPRequestHandler):
                     )
                 )
                 return
+            if p.path == '/api/industrial/tenders_signals' and tender_signal_engine is not None:
+                self.out(
+                    tender_signal_engine.query_tenders_signals(
+                        getattr(s, 'path', DATA / 'leads.sqlite3'),
+                        category_type=q.get('category_type', [''])[0],
+                        product=q.get('product', [''])[0],
+                        province=q.get('province', [''])[0],
+                        status_filter=q.get('status_filter', ['all'])[0],
+                        contact_mode=q.get('contact_mode', ['all'])[0],
+                        search_q=q.get('q', [''])[0],
+                        offset=int(q.get('offset', ['0'])[0]),
+                        limit=int(q.get('limit', ['100'])[0]),
+                    )
+                )
+                return
             if p.path.startswith('/api/industrial/') and industrial_engine is None:
                 self.out({'error': 'Endüstriyel modül bu sunucuda devre dışı', 'module': 'industrial_engine'}, 503)
                 return
@@ -1362,6 +1381,79 @@ class Handler(BaseHTTPRequestHandler):
                     extra={'Content-Disposition': 'attachment; filename="ticari-urun-alicilari.csv"'},
                 )
                 return
+            if p == '/api/industrial/tenders_signals' and tender_signal_engine is not None:
+                self.out(
+                    tender_signal_engine.query_tenders_signals(
+                        getattr(s, 'path', DATA / 'leads.sqlite3'),
+                        category_type=str(d.get('category_type', '')).strip(),
+                        product=str(d.get('product', '')).strip(),
+                        province=str(d.get('province', '')).strip(),
+                        status_filter=str(d.get('status_filter', 'all')).strip(),
+                        contact_mode=str(d.get('contact_mode', 'all')).strip(),
+                        search_q=str(d.get('q', '')).strip(),
+                        offset=int(d.get('offset', 0)),
+                        limit=int(d.get('limit', 100)),
+                    )
+                )
+                return
+            if p == '/api/industrial/tenders_signals/scan_live' and tender_signal_engine is not None:
+                inc_net = bool(d.get('include_network', True))
+                self.out(
+                    tender_signal_engine.scan_and_persist_live_tenders(
+                        getattr(s, 'path', DATA / 'leads.sqlite3'),
+                        include_network=inc_net,
+                    )
+                )
+                return
+            if p == '/api/industrial/tenders_signals/export.xlsx' and tender_signal_engine is not None:
+                rows_ts = d.get('rows')
+                if not isinstance(rows_ts, list) or not rows_ts:
+                    q_ts = tender_signal_engine.query_tenders_signals(
+                        getattr(s, 'path', DATA / 'leads.sqlite3'),
+                        category_type=str(d.get('category_type', '')).strip(),
+                        product=str(d.get('product', '')).strip(),
+                        province=str(d.get('province', '')).strip(),
+                        status_filter=str(d.get('status_filter', 'all')).strip(),
+                        contact_mode=str(d.get('contact_mode', 'all')).strip(),
+                        search_q=str(d.get('q', '')).strip(),
+                        offset=0,
+                        limit=500,
+                    )
+                    rows_ts = q_ts.get('rows', [])
+                with tempfile.NamedTemporaryFile(prefix='ts_xlsx_', suffix='.xlsx', delete=False) as tf:
+                    tmp_ts_xlsx = Path(tf.name)
+                try:
+                    tender_signal_engine.export_tenders_signals_xlsx(rows_ts, tmp_ts_xlsx)
+                    ts_xlsx_bytes = tmp_ts_xlsx.read_bytes()
+                finally:
+                    tmp_ts_xlsx.unlink(missing_ok=True)
+                self.send_data(
+                    ts_xlsx_bytes,
+                    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    extra={'Content-Disposition': 'attachment; filename="guncel-ihale-ve-taseron-talepleri.xlsx"'},
+                )
+                return
+            if p == '/api/industrial/tenders_signals/export.csv' and tender_signal_engine is not None:
+                rows_ts_csv = d.get('rows')
+                if not isinstance(rows_ts_csv, list) or not rows_ts_csv:
+                    q_ts_csv = tender_signal_engine.query_tenders_signals(
+                        getattr(s, 'path', DATA / 'leads.sqlite3'),
+                        category_type=str(d.get('category_type', '')).strip(),
+                        product=str(d.get('product', '')).strip(),
+                        province=str(d.get('province', '')).strip(),
+                        status_filter=str(d.get('status_filter', 'all')).strip(),
+                        contact_mode=str(d.get('contact_mode', 'all')).strip(),
+                        search_q=str(d.get('q', '')).strip(),
+                        offset=0,
+                        limit=500,
+                    )
+                    rows_ts_csv = q_ts_csv.get('rows', [])
+                self.send_data(
+                    tender_signal_engine.export_tenders_signals_csv_bytes(rows_ts_csv),
+                    'text/csv; charset=utf-8',
+                    extra={'Content-Disposition': 'attachment; filename="guncel-ihale-ve-taseron-talepleri.csv"'},
+                )
+                return
             if p == '/api/industrial/dedup':
                 records = d.get('records', [])
                 if not isinstance(records, list) or len(records) > 50000:
@@ -1708,6 +1800,24 @@ def main() -> None:
         workers = Workers(store, fetch, args.workers)
         workers.start()
         _start_v8_prewarm_thread(DATA / 'leads.sqlite3')
+        if tender_signal_engine is not None and os.environ.get('LEAD_TENDER_AUTORUN', '1') == '1':
+            def _native_tender_daemon() -> None:
+                time.sleep(35.0)  # Let ONNX/GLiNER warmup complete first without GIL contention
+                while True:
+                    try:
+                        cur_q = tender_signal_engine.query_tenders_signals(
+                            DATA / 'leads.sqlite3', limit=1, auto_bootstrap=False
+                        )
+                        if int(cur_q.get('total') or 0) < 80:
+                            tender_signal_engine.scan_and_persist_live_tenders(DATA / 'leads.sqlite3', include_network=True)
+                    except Exception:
+                        logging.getLogger(__name__).debug('tender refresh cycle warning', exc_info=True)
+                    time.sleep(14400.0)  # Native 4-hour refresh cycle (Zero n8n)
+                    try:
+                        tender_signal_engine.scan_and_persist_live_tenders(DATA / 'leads.sqlite3', include_network=True)
+                    except Exception:
+                        logging.getLogger(__name__).debug('tender periodic refresh warning', exc_info=True)
+            threading.Thread(target=_native_tender_daemon, name='tender-live-refresh', daemon=True).start()
         if _tier0_ent is not None and os.environ.get('LEAD_PREWARM_GLINER', '1') == '1':
             threading.Thread(target=_tier0_ent.ensure_gliner_loaded, name='gliner-prewarm', daemon=True).start()
         print(

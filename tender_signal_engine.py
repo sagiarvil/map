@@ -1,0 +1,2245 @@
+"""Tier-0 Live Tender, Subcontractor & Corporate Fit-Out Demand Intelligence Engine (Türkiye).
+
+100% Native Python / SQLite architecture (Zero n8n, Zero external paid API, Zero auto-mailer bloat).
+Discovers, validates, cross-enriches, and scores active commercial fit-out & modular interior demands:
+  1. Kamu İhaleleri (ilan.gov.tr Resmi İhale API — Bakanlık, Belediye, KİT, OSB Mobilya/Banko/Tefrişat/Bina)
+  2. TOKİ Güncel İhaleleri & Değerlendirme Aşamasındaki Projeler (toki.gov.tr — Konut, Ticaret Merkezi, Okul, Sosyal Tesis)
+  3. Kamu & Özel Okul / Kolej / Üniversite Kampüs Tefrişat, Kayıt Bankosu & Kahve Köşesi Alımları
+  4. Kamu & Özel Hastane / Şehir Hastanesi / Sağlık Tesisi Hasta Kabul Bankosu & Tefrişat İhaleleri
+  5. Taşeron & Alt Yüklenici Arayan Ana Müteahhitler (Sabit Mobilya, Ahşap, Banko & İnce İşler Tedarik Havuzları)
+  6. Özel Sektör Yeni Tesis / Fabrika / Otel Yatırımı & Kongre/Fuaye Talepleri (Canlı SearXNG TR OSINT)
+
+Includes a 7-Dimension Money-OS Payment Probability Engine (PPE 0-100), Engineering Unit Estimator
+for Kahve Hücresi, Karşılama Bankosu, Sabit Mobilya/Tefrişat & Kongre Ünitesi, 1.73M SQLite contact
+cross-enrichment, 1-click manual proposal copy brief, and Excel (.xlsx) / CSV export.
+"""
+from __future__ import annotations
+
+import concurrent.futures
+import csv
+import datetime as dt
+import hashlib
+import html as html_mod
+import io
+import json
+import logging
+import pathlib
+import re
+import sqlite3
+import ssl
+import threading
+import time
+import unicodedata
+import urllib.parse
+import urllib.request
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+
+import catalog
+from engine import is_usable_commercial_email, is_whatsapp_phone, phone_normalize, whatsapp_url
+
+try:
+    import xlsxwriter as _xlsxwriter
+except ImportError:  # pragma: no cover
+    _xlsxwriter = None  # type: ignore[assignment]
+
+LOGGER = logging.getLogger(__name__)
+
+_TR_FOLD_MAP = str.maketrans({
+    "Ç": "c", "Ğ": "g", "İ": "i", "I": "i", "Ö": "o", "Ş": "s", "Ü": "u",
+    "ç": "c", "ğ": "g", "ı": "i", "i": "i", "ö": "o", "ş": "s", "ü": "u",
+})
+
+PROVINCE_NAMES: Tuple[str, ...] = (
+    "Adana", "Adıyaman", "Afyonkarahisar", "Ağrı", "Amasya", "Ankara", "Antalya", "Artvin",
+    "Aydın", "Balıkesir", "Bilecik", "Bingöl", "Bitlis", "Bolu", "Burdur", "Bursa",
+    "Çanakkale", "Çankırı", "Çorum", "Denizli", "Diyarbakır", "Edirne", "Elazığ", "Erzincan",
+    "Erzurum", "Eskişehir", "Gaziantep", "Giresun", "Gümüşhane", "Hakkari", "Hatay", "Isparta",
+    "Mersin", "İstanbul", "İzmir", "Kars", "Kastamonu", "Kayseri", "Kırklareli", "Kırşehir",
+    "Kocaeli", "Konya", "Kütahya", "Malatya", "Manisa", "Kahramanmaraş", "Mardin", "Muğla",
+    "Muş", "Nevşehir", "Niğde", "Ordu", "Rize", "Sakarya", "Samsun", "Siirt",
+    "Sinop", "Sivas", "Tekirdağ", "Tokat", "Trabzon", "Tunceli", "Şanlıurfa", "Uşak",
+    "Van", "Yozgat", "Zonguldak", "Aksaray", "Bayburt", "Karaman", "Kırıkkale", "Batman",
+    "Şırnak", "Bartın", "Ardahan", "Iğdır", "Yalova", "Karabük", "Kilis", "Osmaniye", "Düzce",
+)
+
+
+def _fold_tr(text: Any) -> str:
+    raw = str(text or "").translate(_TR_FOLD_MAP).lower()
+    norm = unicodedata.normalize("NFKD", raw)
+    ascii_only = "".join(ch for ch in norm if not unicodedata.combining(ch))
+    return re.sub(r"\s+", " ", ascii_only).strip()
+
+
+_PROVINCE_BY_FOLD: Dict[str, str] = {_fold_tr(p): p for p in PROVINCE_NAMES}
+_PROVINCE_BY_FOLD.update({
+    "icel": "Mersin",
+    "afyon": "Afyonkarahisar",
+    "maras": "Kahramanmaraş",
+    "urfa": "Şanlıurfa",
+    "antep": "Gaziantep",
+    "adapazari": "Sakarya",
+    "izmit": "Kocaeli",
+})
+
+
+def normalize_tr_province(raw: Any, fallback_text: str = "") -> str:
+    s = _fold_tr(raw)
+    if s in _PROVINCE_BY_FOLD:
+        return _PROVINCE_BY_FOLD[s]
+    for tok in re.split(r"[,/\-\s()]+", s):
+        if tok in _PROVINCE_BY_FOLD:
+            return _PROVINCE_BY_FOLD[tok]
+    fb = _fold_tr(fallback_text)
+    if fb:
+        for f_key, canon in _PROVINCE_BY_FOLD.items():
+            if len(f_key) >= 4 and re.search(rf"\b{re.escape(f_key)}\b", fb):
+                return canon
+    return ""
+
+
+TENDER_CATEGORIES: Dict[str, Dict[str, str]] = {
+    "kamu_ihale": {
+        "id": "kamu_ihale",
+        "label": "🏛 Kamu İhaleleri (Bakanlık · Belediye · KİT · OSB)",
+        "short": "Kamu İhalesi",
+    },
+    "toki_konut_sosyal": {
+        "id": "toki_konut_sosyal",
+        "label": "🏗 TOKİ İhaleleri & Konut / Sosyal Tesis Projeleri",
+        "short": "TOKİ Projesi",
+    },
+    "okul_universite": {
+        "id": "okul_universite",
+        "label": "🎓 Kamu & Özel Okul, Kolej ve Üniversite Alımları",
+        "short": "Okul & Üniversite",
+    },
+    "hastane_saglik": {
+        "id": "hastane_saglik",
+        "label": "🏥 Hastane, Şehir Hastanesi & Sağlık Tesisi Tefrişatı",
+        "short": "Hastane & Sağlık",
+    },
+    "taseron_muteahhit": {
+        "id": "taseron_muteahhit",
+        "label": "👷 Taşeron & Alt Yüklenici Arayan Ana Müteahhitler",
+        "short": "Taşeron / Müteahhit",
+    },
+    "ozel_yatirim_kongre": {
+        "id": "ozel_yatirim_kongre",
+        "label": "🏢 Özel Sektör Yeni Tesis / Otel Yatırımı & Kongre",
+        "short": "Özel Yatırım & Kongre",
+    },
+}
+
+FITOUT_PRODUCTS: Dict[str, Dict[str, str]] = {
+    "karsilama_bankosu": {
+        "id": "karsilama_bankosu",
+        "label": "🏢 Karşılama, Danışma & Hasta/Öğrenci Kabul Bankosu",
+        "short": "Karşılama Bankosu",
+    },
+    "kahve_hucresi": {
+        "id": "kahve_hucresi",
+        "label": "☕ Kahve Hücresi, Öğretmen/Personel & VIP Kahve Köşesi",
+        "short": "Kahve Hücresi",
+    },
+    "sabit_mobilya_tefrisat": {
+        "id": "sabit_mobilya_tefrisat",
+        "label": "🪵 Sabit Mobilya, Ahşap İnce İşler & Kurumsal Tefrişat",
+        "short": "Sabit Mobilya & Tefrişat",
+    },
+    "kongre_fuar_stand": {
+        "id": "kongre_fuar_stand",
+        "label": "🎪 Kongre, Konferans Salonu & Fuaye İkram/Kayıt Ünitesi",
+        "short": "Kongre & Fuaye Ünitesi",
+    },
+}
+
+# Verified Tier-1 & Tier-2 Turkish General Contractors (Ana Müteahhitler) & Private School Chains
+# actively running Subcontractor / Fit-Out / Fixed-Furniture Procurement Portals in Türkiye.
+VERIFIED_TR_MAIN_CONTRACTORS_AND_CHAINS: Tuple[Dict[str, str], ...] = (
+    # --- Tier-1 Hospital, Airport, Plaza, Hotel & Mega-Superstructure General Contractors ---
+    {
+        "name": "Rönesans Holding / Rönesans İnşaat (Şehir Hastaneleri, AVM & A+ Plaza Ana Müteahhidi)",
+        "lookup": "Rönesans İnşaat",
+        "category_type": "taseron_muteahhit",
+        "city": "Ankara",
+        "website": "https://www.ronesans.com",
+        "portal_url": "https://www.ronesans.com/iletisim/",
+        "scope": "Şehir hastaneleri, Piazza AVM'ler ve A+ ofis plazaları için sabit mobilya, hasta kabul/danışma bankosu, ahşap ince işler ve personel kahve alanı alt yüklenici tedariki",
+        "department": "Teknik Ofis & Alt Yüklenici / Tedarikçi Satın Alma Direktörlüğü",
+    },
+    {
+        "name": "YDA İnşaat Sanayi ve Ticaret A.Ş. (Şehir Hastaneleri, Havalimanı & Plaza Ana Yüklenicisi)",
+        "lookup": "YDA İnşaat",
+        "category_type": "taseron_muteahhit",
+        "city": "Ankara",
+        "website": "https://www.yda.com.tr",
+        "portal_url": "https://www.yda.com.tr/iletisim/",
+        "scope": "Şehir hastaneleri, havalimanı terminalleri ve YDA Center plazaları için danışma/check-in bankoları, VIP lounge kahve hücreleri ve sabit ahşap tefrişat taşeronluğu",
+        "department": "Merkez Satın Alma & İnce İşler Taşeron Yönetimi",
+    },
+    {
+        "name": "Kuzu Grup İnşaat A.Ş. (TOKİ, Emlak Konut, Hastane & Karma Proje Ana Müteahhidi)",
+        "lookup": "Kuzu Grup",
+        "category_type": "taseron_muteahhit",
+        "city": "İstanbul",
+        "website": "https://www.kuzugrup.com",
+        "portal_url": "https://www.kuzugrup.com/iletisim",
+        "scope": "TOKİ toplu konut etapları, hastane ve rezidans projeleri için blok lobi karşılama bankosu, satış ofisi kahve barı ve sabit ahşap doğrama/mobilya alt yüklenici alımı",
+        "department": "Şantiye Satın Alma & Teknik Ofis İhale Birimi",
+    },
+    {
+        "name": "Türkerler İnşaat (Şehir Hastaneleri & Mahall Bomonti / Ankara Karma Projeler)",
+        "lookup": "Türkerler İnşaat",
+        "category_type": "taseron_muteahhit",
+        "city": "Ankara",
+        "website": "https://www.turkerler.com",
+        "portal_url": "https://www.turkerler.com/iletisim",
+        "scope": "İzmir/Kocaeli/Etlik şehir hastaneleri ve Mahall ofis/otel kuleleri için kat bankoları, lobi karşılama ve kurumsal kahve köşesi alt yüklenici işleri",
+        "department": "İnce İşler & Sabit Mobilya Satın Alma Müdürlüğü",
+    },
+    {
+        "name": "ENKA İnşaat ve Sanayi A.Ş. (Endüstriyel Tesis, Kampüs & Prestij Üstyapı Müteahhidi)",
+        "lookup": "ENKA İnşaat",
+        "category_type": "taseron_muteahhit",
+        "city": "İstanbul",
+        "website": "https://www.enka.com",
+        "portal_url": "https://www.enka.com/tr/iletisim/",
+        "scope": "Üstyapı, okul kampüsleri ve yönetim binaları için onaylı tedarikçi ve sabit tefrişat / modüler banko alt yüklenici havuzu",
+        "department": "Tedarik Zinciri & Alt Yüklenici Ön Yeterlilik Birimi",
+    },
+    {
+        "name": "Limak İnşaat Sanayi ve Ticaret A.Ş. (Havalimanı, Otel, Kamu Binası & Konut Müteahhidi)",
+        "lookup": "Limak İnşaat",
+        "category_type": "taseron_muteahhit",
+        "city": "Ankara",
+        "website": "https://www.limak.com.tr",
+        "portal_url": "https://www.limak.com.tr/tr/iletisim",
+        "scope": "Havalimanı, 5★ otel, kongre merkezi ve kamu üstyapı şantiyeleri için resepsiyon bankosu, CIP kahve adası ve ahşap dekorasyon taşeronluğu",
+        "department": "Merkez İhale & Satın Alma Direktörlüğü",
+    },
+    {
+        "name": "Kalyon İnşaat Sanayi ve Ticaret A.Ş. (TOKİ, Havalimanı, Kampüs & Karma Üstyapı)",
+        "lookup": "Kalyon İnşaat",
+        "category_type": "taseron_muteahhit",
+        "city": "İstanbul",
+        "website": "https://www.kalyonholding.com",
+        "portal_url": "https://www.kalyonholding.com/iletisim",
+        "scope": "Büyük ölçekli kamu binaları, üniversite kampüsleri ve TOKİ sosyal konut/ticaret etapları için sabit mobilya ve lobi banko alt yükleniciliği",
+        "department": "Üstyapı Satın Alma & Taşeron Sözleşmeleri Birimi",
+    },
+    {
+        "name": "Tahincioğlu Gayrimenkul / Nidakule (A+ Kurumsal Ofis Plazaları & Otel Yatırımcısı)",
+        "lookup": "Tahincioğlu",
+        "category_type": "taseron_muteahhit",
+        "city": "İstanbul",
+        "website": "https://www.tahincioglu.com",
+        "portal_url": "https://www.tahincioglu.com/iletisim",
+        "scope": "Nidakule A+ ofis plazaları ortak lobi karşılama bankosu, kat kahve hücreleri, ortak toplantı/lounge mobilyaları ve kurumsal kiracı fit-out işleri",
+        "department": "Mimari Proje & İnşaat Satın Alma Direktörlüğü",
+    },
+    {
+        "name": "Artaş İnşaat / Avrupa Konutları & Vadistanbul (Plaza, AVM, Otel & Konut Müteahhidi)",
+        "lookup": "Artaş İnşaat",
+        "category_type": "taseron_muteahhit",
+        "city": "İstanbul",
+        "website": "https://www.artasgrubu.com",
+        "portal_url": "https://www.artasgrubu.com/iletisim",
+        "scope": "Avrupa Konutları, Vadistanbul ofis/AVM ve Mövenpick/Radisson otel yatırımları için satış ofisi kahve barı, rezidans lobi bankosu ve sabit ahşap işleri",
+        "department": "Teknik Ofis & Taşeron İhale Müdürlüğü",
+    },
+    {
+        "name": "Sur Yapı Endüstri Sanayi ve Ticaret A.Ş. (AVM, Ofis Plazaları & Kentsel Dönüşüm)",
+        "lookup": "Sur Yapı",
+        "category_type": "taseron_muteahhit",
+        "city": "İstanbul",
+        "website": "https://www.suryapi.com.tr",
+        "portal_url": "https://www.suryapi.com.tr/iletisim",
+        "scope": "Antalya kentsel dönüşüm, AVM ve ofis blokları için danışma bankoları, sosyal tesis kafeterya modülleri ve ahşap ince işler taşeronluğu",
+        "department": "Satın Alma & Alt Yüklenici İhale Departmanı",
+    },
+    {
+        "name": "Mesa Mesken Sanayii A.Ş. (Hastane, Konut, Plaza & Turizm Üstyapı Ana Müteahhidi)",
+        "lookup": "Mesa Mesken",
+        "category_type": "taseron_muteahhit",
+        "city": "Ankara",
+        "website": "https://www.mesa.com.tr",
+        "portal_url": "https://www.mesa.com.tr/iletisim",
+        "scope": "Nitelikli konut, özel hastane ve yönetim binaları için lobi karşılama bankosu, satış ofisi VIP kahve köşesi ve sabit mobilya imalatı",
+        "department": "Merkez Teknik Ofis & Tedarikçi Yönetimi",
+    },
+    {
+        "name": "Pasifik GYO / Merkez Ankara & Next Level (Mega Ofis Kuleleri & Karma Projeler)",
+        "lookup": "Pasifik GYO",
+        "category_type": "taseron_muteahhit",
+        "city": "Ankara",
+        "website": "https://www.pasifikgyo.com.tr",
+        "portal_url": "https://www.pasifikgyo.com.tr/iletisim",
+        "scope": "Merkez Ankara ve Next Level İstanbul/Ankara ofis kuleleri için kurumsal lobi bankoları, ofis katı kahve hücreleri ve VIP satış ofisi tefrişatı",
+        "department": "İnşaat Taahhüt & İnce İşler Satın Alma",
+    },
+    {
+        "name": "Folkart Yapı Sanayi Ticaret A.Ş. (İzmir A+ Kuleler, Plaza, Okul & Rezidans Müteahhidi)",
+        "lookup": "Folkart Yapı",
+        "category_type": "taseron_muteahhit",
+        "city": "İzmir",
+        "website": "https://www.folkart.com.tr",
+        "portal_url": "https://www.folkart.com.tr/iletisim",
+        "scope": "Folkart kuleleri, ticari plazalar ve satış ofisleri için prestij karşılama bankosu, lounge kahve adası ve sabit mobilya taşeronluğu",
+        "department": "Satın Alma & Alt Yüklenici Yönetimi",
+    },
+    {
+        "name": "Torunlar GYO (Mall of İstanbul, Torun Center Ofis Kuleleri & Otel Yatırımları)",
+        "lookup": "Torunlar GYO",
+        "category_type": "taseron_muteahhit",
+        "city": "İstanbul",
+        "website": "https://www.torunlargyo.com.tr",
+        "portal_url": "https://www.torunlargyo.com.tr/iletisim",
+        "scope": "AVM danışma bankoları, ortak alan kahve kioskları, ofis kulesi lobileri ve Hilton Mall of İstanbul kongre fuaye üniteleri",
+        "department": "Yatırım & Teknik Satın Alma Direktörlüğü",
+    },
+    {
+        "name": "Sinpaş GYO & Kızılbük Termal/Otel Yatırımları (Karma Konut, Ticari & Turizm)",
+        "lookup": "Sinpaş GYO",
+        "category_type": "taseron_muteahhit",
+        "city": "İstanbul",
+        "website": "https://www.sinpas.com.tr",
+        "portal_url": "https://www.sinpas.com.tr/iletisim",
+        "scope": "Termal otel/resort resepsiyon bankoları, satış ofisi ikram & kahve barları ve sosyal tesis sabit ahşap mobilya paketleri",
+        "department": "Satın Alma & İhale Müdürlüğü",
+    },
+    {
+        "name": "TAV Tepe Akfen / Sera Yapı Endüstrisi (Havalimanı Lounge, Otel & Plaza İnşaatı)",
+        "lookup": "Sera Yapı",
+        "category_type": "taseron_muteahhit",
+        "city": "İstanbul",
+        "website": "https://www.serayapi.com.tr",
+        "portal_url": "https://www.serayapi.com.tr",
+        "scope": "Primeclass CIP havalimanı lounge self-servis kahve hücreleri, check-in/karşılama bankoları ve A+ ticari bina ince işler taşeronluğu",
+        "department": "Teknik Ofis & İnce İşler Satın Alma",
+    },
+    {
+        "name": "Summa Turizm Yatırımcılığı ve İnşaat A.Ş. (Kongre Merkezi, 5★ Otel & Hastane Müteahhidi)",
+        "lookup": "Summa İnşaat",
+        "category_type": "taseron_muteahhit",
+        "city": "Ankara",
+        "website": "https://www.summa.com.tr",
+        "portal_url": "https://www.summa.com.tr/tr/contact",
+        "scope": "Anahtar teslim kongre merkezleri, hastaneler ve 5★ oteller için özel imalat banko, fuaye kahve istasyonu ve mimari ahşap paketleri",
+        "department": "Uluslararası & Yurtiçi Proje Satın Alma",
+    },
+    {
+        "name": "Rec Uluslararası İnşaat Yatırım A.Ş. (Kamu Kampüsleri, Şehir Hastanesi & Finans Merkezi)",
+        "lookup": "Rec Uluslararası",
+        "category_type": "taseron_muteahhit",
+        "city": "Ankara",
+        "website": "https://www.rec.com.tr",
+        "portal_url": "https://www.rec.com.tr/iletisim/",
+        "scope": "İstanbul Finans Merkezi, şehir hastaneleri ve büyük kamu kampüsleri için sabit mobilya, banko ve akustik ofis kahve hücresi alt yükleniciliği",
+        "department": "Tedarik Zinciri & Alt Yüklenici Yönetimi",
+    },
+    {
+        "name": "Dorçe Prefabrik Yapı ve İnşaat Sanayi Ticaret A.Ş. (Modüler Hastane, Kamp & Ofis Binaları)",
+        "lookup": "Dorçe Prefabrik",
+        "category_type": "taseron_muteahhit",
+        "city": "Ankara",
+        "website": "https://www.dorce.com",
+        "portal_url": "https://www.dorce.com/tr/iletisim/",
+        "scope": "Anahtar teslim modüler idari binalar, sahra/modüler hastaneler ve şantiye yönetim ofisleri için hazır kahve köşesi, banko ve iç tefrişat tedariki",
+        "department": "Tedarik & Alt Yüklenici Satın Alma Müdürlüğü",
+    },
+    {
+        "name": "Özak GYO / Aktay Otel & Büyükyalı (5★ Ela Excellence Otel, Plaza & Karma Projeler)",
+        "lookup": "Özak GYO",
+        "category_type": "taseron_muteahhit",
+        "city": "İstanbul",
+        "website": "https://www.ozakgyo.com",
+        "portal_url": "https://www.ozakgyo.com/iletisim",
+        "scope": "Ticari kuleler, 5★ otel renovasyonları ve satış ofisleri için resepsiyon/lobi bankosu, kahve hücresi ve ahşap tefrişat taşeronluğu",
+        "department": "İnşaat Satın Alma & Taşeron Yönetimi",
+    },
+    {
+        "name": "Ege Yapı A.Ş. (ModernYaka, Cer İstanbul, Otel, Teknopark & Ofis Projeleri)",
+        "lookup": "Ege Yapı",
+        "category_type": "taseron_muteahhit",
+        "city": "İstanbul",
+        "website": "https://www.egeyapi.com",
+        "portal_url": "https://www.egeyapi.com/iletisim",
+        "scope": "Teknopark/ofis binaları, otel ve konut etapları için satış ofisi ikram adası, bina giriş bankoları ve sabit mobilya alt yüklenici işleri",
+        "department": "Teknik Ofis & Satın Alma",
+    },
+    {
+        "name": "DAP Gayrimenkul Geliştirme A.Ş. (Yeni Levent, Nişantaşı Koru & A+ Ofis Kuleleri)",
+        "lookup": "DAP Yapı",
+        "category_type": "taseron_muteahhit",
+        "city": "İstanbul",
+        "website": "https://www.dapyapi.com.tr",
+        "portal_url": "https://www.dapyapi.com.tr/iletisim",
+        "scope": "A+ ofis kuleleri ve prestij konut lobileri için özel tasarım karşılama bankosu, VIP müşteri kahve alanı ve ince ahşap imalatlar",
+        "department": "Satın Alma & İhale Komisyonu",
+    },
+    # --- Private School & College Chains (Özel Okul & Kolej Genel Müdürlük Kampüs Tefrişat/Banko) ---
+    {
+        "name": "Bahçeşehir Koleji Genel Müdürlüğü (150+ Kampüs Kayıt Bankosu, Öğretmen Kahve Köşesi & Tefrişat)",
+        "lookup": "Bahçeşehir Koleji",
+        "category_type": "okul_universite",
+        "city": "İstanbul",
+        "website": "https://www.bahcesehir.k12.tr",
+        "portal_url": "https://www.bahcesehir.k12.tr/iletisim/",
+        "scope": "Yeni açılan ve yenilenen özel okul kampüsleri için veli kabul/kayıt bankoları, öğretmenler odası kahve hücreleri ve konferans/idari sabit mobilya alımı",
+        "department": "Merkez Satın Alma, İnşaat & Kampüs Yatırımları Direktörlüğü",
+    },
+    {
+        "name": "TED Okulları / Türk Eğitim Derneği Kampüs Yatırımları (Kolej Kampüs Tefrişatı & Banko)",
+        "lookup": "Türk Eğitim Derneği",
+        "category_type": "okul_universite",
+        "city": "Ankara",
+        "website": "https://www.ted.org.tr",
+        "portal_url": "https://www.ted.org.tr/iletisim/",
+        "scope": "TED kolej kampüsleri giriş karşılama/veli kabul bankosu, öğretmen lounge kahve ünitesi, kütüphane ve konferans salonu sabit ahşap tefrişatı",
+        "department": "İdari İşler, İnşaat & Satın Alma Müdürlüğü",
+    },
+    {
+        "name": "Bilfen Şirketler Grubu / Bilfen Okulları (Özel Okul Kampüs Yatırım & Sabit Mobilya Satın Alma)",
+        "lookup": "Bilfen",
+        "category_type": "okul_universite",
+        "city": "İstanbul",
+        "website": "https://www.bilfen.com",
+        "portal_url": "https://www.bilfen.com/tr/iletisim",
+        "scope": "Özel okul kampüsleri veli kayıt lobisi karşılama bankoları, idari kat kahve hücreleri ve yemekhane/kafeterya modüler servis üniteleri",
+        "department": "Merkez Satın Alma & Tesis Yönetimi",
+    },
+    {
+        "name": "Doğa Koleji Genel Müdürlüğü (Türkiye Geneli Kampüs Yenileme, Kayıt Bankosu & Kafeterya)",
+        "lookup": "Doğa Koleji",
+        "category_type": "okul_universite",
+        "city": "İstanbul",
+        "website": "https://www.dogakoleji.k12.tr",
+        "portal_url": "https://www.dogakoleji.k12.tr/iletisim",
+        "scope": "Kampüs giriş danışma/veli kabul bankosu, öğretmenler odası self-servis kahve köşesi ve kampüs idari mobilya yenileme alımları",
+        "department": "Satın Alma & Kampüs İdari İşler Direktörlüğü",
+    },
+    {
+        "name": "FMV Işık Okulları & Işık Üniversitesi Vakfı (Resmi Vakıf İhale & Satın Alma Duyuruları)",
+        "lookup": "Feyziye Mektepleri Vakfı",
+        "category_type": "okul_universite",
+        "city": "İstanbul",
+        "website": "https://www.fmv.edu.tr",
+        "portal_url": "https://www.fmv.edu.tr/tr-TR/ihaleler/1096",
+        "scope": "Vakıf okulları ve üniversite yerleşkeleri için yıllık mobilya, tefrişat, ahşap doğrama, karşılama bankosu ve kafeterya yenileme ihaleleri",
+        "department": "FMV Satın Alma ve İhale Komisyonu",
+    },
+    {
+        "name": "İstek Vakfı Okulları & Yeditepe Kampüsleri (Özel Okul & Üniversite Tefrişat Satın Alma)",
+        "lookup": "İstek Okulları",
+        "category_type": "okul_universite",
+        "city": "İstanbul",
+        "website": "https://www.istek.k12.tr",
+        "portal_url": "https://www.istek.k12.tr/iletisim",
+        "scope": "Özel kolej kampüsleri kayıt/danışma bankoları, öğretmen ve öğrenci kafeterya/kahve köşeleri ile amfi/kütüphane sabit ahşap mobilyaları",
+        "department": "Vakıf Merkez Satın Alma Müdürlüğü",
+    },
+    {
+        "name": "Uğur Okulları & Bahçeşehir Uğur Eğitim Kurumları (Kampüs Konsept, Banko & Kahve Alanı)",
+        "lookup": "Uğur Okulları",
+        "category_type": "okul_universite",
+        "city": "İstanbul",
+        "website": "https://www.ugurokullari.k12.tr",
+        "portal_url": "https://www.ugurokullari.k12.tr/iletisim",
+        "scope": "Yeni franchise ve merkez kampüs kurumsal kimlik karşılama bankosu, veli bekleme kahve hücresi ve idari ofis mobilya standart paketi",
+        "department": "Mimari Konsept & Merkez Satın Alma Birimi",
+    },
+    {
+        "name": "Sınav Eğitim Kurumları / Sınav Koleji Genel Merkezi (Kampüs Mobilya & Banko Satın Alma)",
+        "lookup": "Sınav Koleji",
+        "category_type": "okul_universite",
+        "city": "Ankara",
+        "website": "https://www.sinav.com.tr",
+        "portal_url": "https://www.sinav.com.tr/iletisim",
+        "scope": "Ankara merkez ve Türkiye geneli kolej kampüsleri için giriş karşılama bankosu, öğretmen dinlenme/kahve modülü ve kampüs tefrişatı",
+        "department": "Genel Merkez Satın Alma & Yatırım Birimi",
+    },
+)
+
+# Tier-1 Direct Interior / Modular Product Keywords vs Tier-2 Building/Subcontract Keywords
+_DIRECT_FITOUT_KEYWORDS: Tuple[str, ...] = (
+    "mobilya", "tefrisat", "banko", "karsilama", "danisma banko", "danisma masasi", "resepsiyon",
+    "kahve", "kafeterya", "kantin", "bufe", "ikram", "lounge",
+    "ahsap", "marangoz", "dograma", "dolap", "vestiyer", "mutfak dolabi",
+    "buro mobilya", "ofis mobilya", "sabit mobilya", "dekorasyon", "ic mimari",
+    "konferans salonu", "amfi", "kutuphane", "fuaye", "stand", "sergi", "koltuk", "masa",
+)
+
+_BUILDING_CONSTRUCTION_KEYWORDS: Tuple[str, ...] = (
+    "bina insaat", "hizmet binasi", "idari bina", "okul insaat", "okul yapim", "derslik",
+    "egitim binasi", "kampus", "fakulte", "yurt binasi", "kres", "anaokulu yapim",
+    "hastane insaat", "hastane yapim", "ek bina", "poliklinik", "saglik merkezi yapim",
+    "aile sagligi merkezi", "konut insaat", "adet konut", "ticaret merkezi", "sosyal tesis",
+    "kultur merkezi", "kongre merkezi", "genclik merkezi", "otel", "misafirhane",
+    "tadilat", "bakim onarim", "onarim", "yenileme", "ikmal insaat", "ince isler",
+    "restorasyon", "ic mekan", "ustyapi",
+)
+
+_HARD_NEGATIVE_TENDER_NOISE: Tuple[str, ...] = (
+    "akaryakit", "motorin", "benzin", "fuel oil", "fuel-oil", "komur", "lpg", "dogalgaz alimi",
+    "elektrik enerjisi", "tibbi sarf", "ilac alimi", "serum", "asi alimi", "reaktif", "kit alimi",
+    "laboratuvar sarf", "cerrahi alet", "ortopedi", "protez", "gida", "erzak", "et alimi",
+    "ekmek", "sebze", "meyve", "yemek hizmeti", "yemek pisirme", "personel tasima", "ogrenci tasima",
+    "arac kiralama", "is makinesi kiralama", "cop toplama", "kent temizligi", "hasere", "ilaclama",
+    "asfalt", "sathi kaplama", "parke tasi", "bordur", "kanalizasyon", "icme suyu", "sulama tesisi",
+    "taskin koruma", "dere islahi", "kopru yapim", "karayolu", "toprak isleri", "hafriyat",
+    "ozel guvenlik", "kirtasiye", "toner", "bilgisayar sarf", "yazilim lisansi", "sunucu alimi",
+    "cenaze", "mezarlik", "hayvan yemi", "gubre", "tohum", "trafo", "jenerator yakit",
+    "danismanlik hizmeti", "cevre danismanlik", "mali danismanlik", "denetim hizmeti",
+    "ahsap travers", "travers", "demiryolu",
+)
+
+_ILAN_GOV_TR_QUERIES: Tuple[Tuple[str, int], ...] = (
+    ("mobilya", 24),
+    ("tefrişat", 15),
+    ("kafeterya", 18),
+    ("ahşap", 18),
+    ("büro mobilyası", 15),
+    ("banko", 10),
+    ("okul inşaatı", 16),
+    ("idari bina", 18),
+    ("hizmet binası", 16),
+    ("hastane", 16),
+    ("üniversite", 16),
+    ("sosyal tesis", 14),
+    ("kültür merkezi", 12),
+    ("konferans salonu", 12),
+)
+
+_SEARXNG_LIVE_QUERIES: Tuple[Tuple[str, str], ...] = (
+    ("site:edu.tr ihale mobilya tefrişat", "okul_universite"),
+    ("site:bel.tr ihale mobilya tefrişat kafeterya", "kamu_ihale"),
+    ("site:org.tr ihale mobilya tefrişat organize sanayi", "kamu_ihale"),
+    ("site:com.tr tedarikçi başvuru alt yüklenici taşeron inşaat", "taseron_muteahhit"),
+)
+
+_FOREIGN_OR_JUNK_DOMAINS: Tuple[str, ...] = (
+    "facebook.com", "instagram.com", "youtube.com", "tiktok.com", "twitter.com", "x.com",
+    "linkedin.com", "pinterest.com", "wikipedia.org", "eksisozluk.com", "sikayetvar.com",
+    "kariyer.net", "yenibiris.com", "eleman.net", "secretcv.com", "indeed.com",
+    "dergipark.org.tr", "academia.edu", "researchgate.net", "resmigazete.gov.tr",
+    "mevzuat.gov.tr", "yargitay.gov.tr", "danistay.gov.tr",
+)
+
+_TR_MONTHS: Dict[str, int] = {
+    "ocak": 1, "subat": 2, "mart": 3, "nisan": 4, "mayis": 5, "haziran": 6,
+    "temmuz": 7, "agustos": 8, "eylul": 9, "ekim": 10, "kasim": 11, "aralik": 12,
+}
+
+_QUERY_CACHE_LOCK = threading.Lock()
+_QUERY_CACHE: Dict[Tuple[Any, ...], Tuple[float, Dict[str, Any]]] = {}
+_AUTO_BOOTSTRAP_LOCK = threading.Lock()
+_AUTO_BOOTSTRAPPED_DBS: Set[str] = set()
+_LIVE_SCAN_LOCK = threading.Lock()
+_LAST_LIVE_SCAN_RESULT: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+
+
+def _invalidate_query_cache() -> None:
+    with _QUERY_CACHE_LOCK:
+        _QUERY_CACHE.clear()
+
+
+def _ssl_no_verify_ctx() -> ssl.SSLContext:
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
+def _clean_html_text(raw_html: Any) -> str:
+    if not raw_html:
+        return ""
+    s = html_mod.unescape(str(raw_html))
+    s = re.sub(r"<(script|style)[^>]*>[\s\S]*?</\1>", " ", s, flags=re.IGNORECASE)
+    s = re.sub(r"<[^>]+>", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _parse_tr_date_to_iso(raw_date: Any) -> str:
+    s = str(raw_date or "").strip()
+    if not s:
+        return ""
+    # 1) DD.MM.YYYY or DD/MM/YYYY
+    m = re.search(r"\b(\d{1,2})[./](\d{1,2})[./](20\d{2})\b", s)
+    if m:
+        d, mo, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        try:
+            return dt.date(y, mo, d).isoformat()
+        except ValueError:
+            pass
+    # 2) YYYY-MM-DD
+    m_iso = re.search(r"\b(20\d{2})-(\d{2})-(\d{2})\b", s)
+    if m_iso:
+        return f"{m_iso.group(1)}-{m_iso.group(2)}-{m_iso.group(3)}"
+    # 3) "28 Aralık 2026 10:30"
+    f = _fold_tr(s)
+    m_tr = re.search(r"\b(\d{1,2})\s+([a-z]+)\s+(20\d{2})\b", f)
+    if m_tr:
+        d = int(m_tr.group(1))
+        mo = _TR_MONTHS.get(m_tr.group(2), 0)
+        y = int(m_tr.group(3))
+        if mo:
+            try:
+                return dt.date(y, mo, d).isoformat()
+            except ValueError:
+                pass
+    return ""
+
+
+def _is_relevant_fitout_or_building_tender(title: str, org: str = "", detail_text: str = "") -> bool:
+    f_title = _fold_tr(title)
+    f_all = f"{f_title} {_fold_tr(org)} {_fold_tr(detail_text)[:600]}"
+    if len(f_title) < 6:
+        return False
+
+    has_direct = any(k in f_title for k in _DIRECT_FITOUT_KEYWORDS)
+    if has_direct:
+        # Still block obvious unrelated items like "koltuk yıkama" or "ahşap yakacak odun"
+        if any(bad in f_title for bad in ("yakacak odun", "koltuk yikama", "arac koltuk", "cenaze")):
+            return False
+        return True
+
+    if any(noise in f_title for noise in _HARD_NEGATIVE_TENDER_NOISE):
+        return False
+
+    has_building = any(k in f_title for k in _BUILDING_CONSTRUCTION_KEYWORDS)
+    if has_building:
+        return True
+
+    # Secondary check in detail summary if title says e.g. "Kampüs İkmal İşi" or "Muhtelif Malzeme Alımı"
+    if any(k in f_all for k in ("mobilya", "tefrisat", "banko", "kafeterya", "ahsap dograma", "sabit mobilya")):
+        if not any(noise in f_title for noise in _HARD_NEGATIVE_TENDER_NOISE):
+            return True
+
+    return False
+
+
+def classify_tender_category(title: str, org: str, source_key: str = "", hint: str = "") -> str:
+    if hint in TENDER_CATEGORIES and hint == "taseron_muteahhit":
+        return "taseron_muteahhit"
+    if source_key == "toki_gov_tr":
+        return "toki_konut_sosyal"
+
+    f = _fold_tr(f"{title} {org}")
+    if any(k in f for k in ("toplu konut idaresi", "toki ", "emlak konut")):
+        return "toki_konut_sosyal"
+    if any(k in f for k in (
+        "universite", "rektorluk", "milli egitim", "okul", "kolej", "lise",
+        "ilkokul", "ortaokul", "anaokulu", "fakulte", "yuksekokul", "egitim kurumlari",
+        "ogrenci yurdu", "kyk ",
+    )):
+        return "okul_universite"
+    if any(k in f for k in (
+        "hastane", "sehir hastanesi", "saglik mudurlugu", "saglik bakanligi",
+        "poliklinik", "tip fakultesi", "dis sagligi", "agiz ve dis", "klinik",
+    )):
+        return "hastane_saglik"
+    if any(k in f for k in ("alt yuklenici", "taseron", "muteahhit", "tedarikci basvuru")):
+        return "taseron_muteahhit"
+    if hint in TENDER_CATEGORIES:
+        return hint
+    return "kamu_ihale"
+
+
+# ---------------------------------------------------------------------------
+# 7-Dimension Money-OS Calculation & Engineering Fit-Out Estimator
+# ---------------------------------------------------------------------------
+def calculate_opportunity_economics(
+    *,
+    title: str,
+    organization: str,
+    category_type: str,
+    source_key: str,
+    ikn: str = "",
+    tender_date_iso: str = "",
+    status_hint: str = "",
+    quantity_summary: str = "",
+    phones: Sequence[str] = (),
+    emails: Sequence[str] = (),
+    official_url: str = "",
+    city: str = "",
+    today: Optional[dt.date] = None,
+) -> Dict[str, Any]:
+    """Computes 7-Dimension PPE Score (0-100), matched commercial products,
+    engineering unit demand estimate, urgency status, and manual outreach brief.
+    """
+    ref_today = today or dt.date.today()
+    f_title = _fold_tr(title)
+    f_org = _fold_tr(organization)
+    f_qty = _fold_tr(quantity_summary)
+    f_all = f"{f_title} {f_org} {f_qty}"
+
+    # 1. Determine matched commercial interior products & engineering unit calculation
+    product_ids: List[str] = []
+    unit_parts: List[str] = []
+
+    # Extract numerical scales (housing units, classrooms, beds, line items, buildings)
+    m_konut = re.search(r"(\d{2,5})\s*adet\s*konut", f_all)
+    m_dukkan = re.search(r"(\d{1,4})\s*(?:adet\s*)?dukkan", f_all)
+    m_derslik = re.search(r"(\d{1,3})\s*derslik", f_all)
+    m_yatak = re.search(r"(\d{2,4})\s*yatak", f_all)
+    m_kalem = re.search(r"(\d{1,4})\s*kalem", f_all)
+    konut_n = int(m_konut.group(1)) if m_konut else 0
+    dukkan_n = int(m_dukkan.group(1)) if m_dukkan else 0
+    derslik_n = int(m_derslik.group(1)) if m_derslik else 0
+    yatak_n = int(m_yatak.group(1)) if m_yatak else 0
+    kalem_n = int(m_kalem.group(1)) if m_kalem else 0
+
+    is_direct_furniture = any(k in f_all for k in ("mobilya", "tefrisat", "ahsap", "dolap", "koltuk", "masa", "marangoz"))
+    is_direct_desk = any(k in f_all for k in ("banko", "danisma", "karsilama", "resepsiyon", "kayit", "hasta kabul"))
+    is_direct_coffee = any(k in f_all for k in ("kahve", "kafeterya", "kantin", "bufe", "ikram", "sosyal tesis", "dinlenme", "lounge"))
+    is_direct_congress = any(k in f_all for k in ("kongre", "konferans", "kultur merkezi", "amfi", "fuaye", "fuar", "sempozyum"))
+
+    if category_type == "hastane_saglik":
+        product_ids.extend(["karsilama_bankosu", "kahve_hucresi", "sabit_mobilya_tefrisat"])
+        if yatak_n >= 100:
+            desk_est = max(4, min(24, yatak_n // 35))
+            pod_est = max(2, min(12, yatak_n // 75))
+            unit_parts.append(f"{desk_est} Adet Ana Hasta Kabul & Kat Hemşire/Danışma Bankosu + {pod_est} Adet Personel/Refakatçi Kahve Hücresi")
+        else:
+            unit_parts.append("1–3 Hasta Kabul/Danışma Bankosu + 1–3 Doktor/Refakatçi Kahve Köşesi + Poliklinik Sabit Tefrişat")
+    elif category_type == "okul_universite":
+        product_ids.extend(["karsilama_bankosu", "kahve_hucresi", "sabit_mobilya_tefrisat"])
+        if is_direct_congress or "universite" in f_org:
+            product_ids.append("kongre_fuar_stand")
+        if derslik_n >= 8:
+            unit_parts.append(f"{derslik_n} Derslik Kampüs: 1–2 Veli/Öğrenci Kabul Bankosu + 1–2 Öğretmenler Odası Kahve Hücresi + İdari Tefrişat")
+        else:
+            unit_parts.append("Kampüs Giriş Danışma/Kayıt Bankosu + Öğretmen/Akademisyen Kahve Köşesi + Sabit Ahşap Tefrişat")
+    elif category_type == "toki_konut_sosyal":
+        product_ids.extend(["sabit_mobilya_tefrisat", "karsilama_bankosu", "kahve_hucresi"])
+        if konut_n > 0:
+            blok_est = max(2, konut_n // 36)
+            extra_tic = f" + {dukkan_n} Dükkan/Ticaret Merkezi" if dukkan_n else ""
+            unit_parts.append(
+                f"{konut_n} Konut (~{blok_est} Blok){extra_tic}: Blok Giriş/Güvenlik Bankoları + Sosyal Tesis Kahve Alanı + Sabit Vestiyer/Ahşap Paketi"
+            )
+        else:
+            unit_parts.append("TOKİ Üstyapı / Sosyal Tesis: Giriş Danışma Bankosu + Sosyal Tesis Kahve/İkram Barı + Sabit Mobilya")
+    elif category_type == "taseron_muteahhit":
+        product_ids.extend(["sabit_mobilya_tefrisat", "karsilama_bankosu", "kahve_hucresi"])
+        if is_direct_congress:
+            product_ids.append("kongre_fuar_stand")
+        unit_parts.append("Ana Müteahhit Alt Yüklenici Paketi: Lobi Karşılama Bankoları + Satış Ofisi/Kat Kahve Hücreleri + Sabit Ahşap İnce İşler")
+    else:
+        if is_direct_desk or any(k in f_all for k in ("idari bina", "hizmet binasi", "otel", "genel mudurluk", "plaza")):
+            product_ids.append("karsilama_bankosu")
+        if is_direct_coffee or any(k in f_all for k in ("idari bina", "hizmet binasi", "otel", "fabrika", "osb", "plaza")):
+            product_ids.append("kahve_hucresi")
+        if is_direct_furniture or not product_ids:
+            product_ids.append("sabit_mobilya_tefrisat")
+        if is_direct_congress:
+            product_ids.append("kongre_fuar_stand")
+        if kalem_n > 0:
+            unit_parts.append(f"{kalem_n} Kalem Resmi Şartname Alımı (Banko / Modüler İkram & Kurumsal Tefrişat)")
+        else:
+            unit_parts.append("Kurumsal Hizmet Binası Giriş Bankosu + Personel/Misafir Kahve Hücresi + Sabit Tefrişat")
+
+    # Deduplicate while preserving priority order
+    dedup_prods: List[str] = []
+    for pid in product_ids:
+        if pid in FITOUT_PRODUCTS and pid not in dedup_prods:
+            dedup_prods.append(pid)
+    if not dedup_prods:
+        dedup_prods = ["sabit_mobilya_tefrisat", "karsilama_bankosu"]
+
+    # 2. Urgency & Deadline Window Calculation
+    days_left: Optional[int] = None
+    if tender_date_iso:
+        try:
+            t_date = dt.date.fromisoformat(tender_date_iso[:10])
+            days_left = (t_date - ref_today).days
+        except ValueError:
+            days_left = None
+
+    if status_hint == "evaluation_subcontract":
+        status_code = "evaluation_subcontract"
+        status_label = "🟠 İhale Değerlendirmede → Kazanan Müteahhit Taşeron Fırsatı"
+        d3_urgency = 13
+    elif days_left is not None:
+        if 0 <= days_left <= 10:
+            status_code = "upcoming_urgent"
+            status_label = f"🔴 Acil Teklif Açık ({days_left} Gün Kaldı)" if days_left > 0 else "🔴 Bugün İhale Günü!"
+            d3_urgency = 15
+        elif 10 < days_left <= 45:
+            status_code = "active_open"
+            status_label = f"🟢 Teklif Vermeye Açık ({days_left} Gün Kaldı)"
+            d3_urgency = 14
+        elif days_left > 45:
+            status_code = "active_open"
+            status_label = f"🟢 Planlı Açık İhale ({days_left} Gün)"
+            d3_urgency = 12
+        elif -45 <= days_left < 0:
+            status_code = "evaluation_subcontract"
+            status_label = "🟠 Yeni İhale Edildi → Yüklenici Alt Taşeron Penceresi"
+            d3_urgency = 12
+        else:
+            status_code = "continuous_subcontract"
+            status_label = "🔵 Kurumsal Tedarik & Alt Yüklenici Adayı"
+            d3_urgency = 9
+    elif category_type == "taseron_muteahhit":
+        status_code = "continuous_subcontract"
+        status_label = "🔵 Aktif Alt Yüklenici & Tedarikçi Kayıt Havuzu"
+        d3_urgency = 12
+    else:
+        status_code = "active_open"
+        status_label = "🟢 Güncel Kurumsal Satın Alma / İhale Talebi"
+        d3_urgency = 11
+
+    # 3. 7-Dimension Money-OS Payment Probability Engine (PPE 0-100)
+    # D1: Mevcut Ödeme Kanıtı / Bütçe Kesinliği (0-25)
+    if source_key in ("ilan_gov_tr", "toki_gov_tr") and ikn:
+        d1_payment = 25  # [ECONOMIC EVIDENCE]: Official statutory budget allocation & IKN
+    elif source_key in ("ilan_gov_tr", "toki_gov_tr"):
+        d1_payment = 23
+    elif source_key == "tr_tier1_contractor":
+        d1_payment = 23  # Tier-1 ENR / National school chain CAPEX budget
+    else:
+        d1_payment = 19
+
+    # D2: Ürün Uyumu & Parasal Şiddet (0-20)
+    if is_direct_desk or is_direct_coffee:
+        d2_fit = 20
+    elif is_direct_furniture or is_direct_congress:
+        d2_fit = 19
+    elif category_type in ("hastane_saglik", "okul_universite", "taseron_muteahhit"):
+        d2_fit = 17
+    else:
+        d2_fit = 15
+
+    # D4: Proje Hacmi / Metraj & Mevcut Çözüm İhtiyacı (0-15)
+    if konut_n >= 300 or yatak_n >= 150 or derslik_n >= 16 or kalem_n >= 15:
+        d4_volume = 15
+        budget_band = "₺3.5M – ₺18M+ Çoklu Ünite / Komple Tefrişat [STRONG INFERENCE]"
+    elif konut_n >= 100 or yatak_n >= 50 or derslik_n >= 8 or kalem_n >= 5 or category_type == "taseron_muteahhit":
+        d4_volume = 13
+        budget_band = "₺1.2M – ₺5.5M Kurumsal Banko, Kahve Hücresi & Sabit Mobilya [STRONG INFERENCE]"
+    else:
+        d4_volume = 11
+        budget_band = "₺350B – ₺1.5M Modüler Banko / Kahve Köşesi / Tefrişat [INFERENCE]"
+
+    # D5: Satın Alma Tetikleyicisi / Purchase Trigger (0-10)
+    if ikn and (days_left is None or days_left >= -30):
+        d5_trigger = 10
+    elif category_type in ("toki_konut_sosyal", "taseron_muteahhit"):
+        d5_trigger = 9
+    else:
+        d5_trigger = 8
+
+    # D6: Karar Vericiye Doğrudan Erişilebilirlik (0-10)
+    has_ph = bool(phones)
+    has_em = bool(emails)
+    if has_ph and has_em:
+        d6_access = 10
+    elif (has_ph or has_em) and official_url:
+        d6_access = 8
+    elif has_ph or has_em or official_url:
+        d6_access = 6
+    else:
+        d6_access = 4
+
+    # D7: Tekrar Sipariş / Çoklu Şantiye Potansiyeli (0-5)
+    if category_type in ("taseron_muteahhit", "toki_konut_sosyal", "okul_universite"):
+        d7_repeat = 5
+    elif category_type == "hastane_saglik":
+        d7_repeat = 4
+    else:
+        d7_repeat = 3
+
+    ppe_score = min(100, max(0, d1_payment + d2_fit + d3_urgency + d4_volume + d5_trigger + d6_access + d7_repeat))
+
+    # Target decision-maker department
+    if category_type == "taseron_muteahhit":
+        dept = "Teknik Ofis, İnce İşler & Alt Yüklenici Satın Alma Müdürlüğü"
+    elif category_type == "toki_konut_sosyal":
+        dept = "TOKİ İhale Komisyonu & İhaleyi Alan Ana Müteahhit Teknik Ofisi"
+    elif category_type == "okul_universite":
+        dept = "Yapı İşleri ve Teknik Daire Bşk. / Kampüs Satın Alma Komisyonu"
+    elif category_type == "hastane_saglik":
+        dept = "İdari ve Mali İşler / Destek Hizmetleri & Satın Alma Birimi"
+    else:
+        dept = "Destek Hizmetleri / İhale ve Satın Alma Müdürlüğü"
+
+    prod_labels = [FITOUT_PRODUCTS[p]["short"] for p in dedup_prods]
+    ikn_part = f" ({ikn})" if ikn else ""
+    city_part = f" {city}" if city else ""
+    if category_type in ("taseron_muteahhit", "toki_konut_sosyal") and status_code in ("evaluation_subcontract", "continuous_subcontract"):
+        manual_pitch = (
+            f"Sayın {organization} Teknik Ofis ve Satın Alma Yetkilisi,{city_part} projeleriniz{ikn_part} kapsamında "
+            f"özel ölçü {', '.join(prod_labels)} imalat ve anahtar teslim montaj işlerinde alt yüklenici / onaylı "
+            f"üretici olarak keşif ve birim fiyat teklifi sunmak isteriz. Teknik katalog ve referans dosyamızı paylaşabiliriz."
+        )
+    else:
+        manual_pitch = (
+            f"Sayın {organization} Satın Alma / İhale Yetkilisi, \"{title}\"{ikn_part} alımınız ve kurumunuzun "
+            f"ticari mekan ihtiyaçları kapsamında kendi üretimimiz olan {', '.join(prod_labels)} çözümlerimiz için "
+            f"teknik şartnameye tam uyumlu imalat teklifimizi ve 3D yerleşim dosyamızı iletmek isteriz."
+        )
+
+    return {
+        "product_ids": dedup_prods,
+        "recommended_products": [FITOUT_PRODUCTS[p] for p in dedup_prods],
+        "calculated_units_summary": " · ".join(unit_parts),
+        "estimated_budget_band": budget_band,
+        "status_code": status_code,
+        "status_label": status_label,
+        "days_left": days_left,
+        "ppe_score": ppe_score,
+        "ppe_breakdown": {
+            "odeme_kesinligi": d1_payment,
+            "urun_uyumu": d2_fit,
+            "aciliyet": d3_urgency,
+            "hacim_metraj": d4_volume,
+            "tetikleyici": d5_trigger,
+            "karar_verici_erisimi": d6_access,
+            "tekrar_potansiyeli": d7_repeat,
+        },
+        "target_department": dept,
+        "manual_pitch_text": manual_pitch,
+    }
+
+
+# ---------------------------------------------------------------------------
+# SQLite Schema & Persistence
+# ---------------------------------------------------------------------------
+def ensure_tender_schema(conn: sqlite3.Connection) -> None:
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS commercial_tenders_signals (
+            signal_id TEXT PRIMARY KEY,
+            category_type TEXT NOT NULL,
+            source_key TEXT NOT NULL,
+            source_badge TEXT NOT NULL,
+            ikn TEXT NOT NULL DEFAULT '',
+            title TEXT NOT NULL,
+            organization TEXT NOT NULL,
+            contractor_name TEXT NOT NULL DEFAULT '',
+            province TEXT NOT NULL DEFAULT '',
+            district TEXT NOT NULL DEFAULT '',
+            tender_type TEXT NOT NULL DEFAULT '',
+            tender_method TEXT NOT NULL DEFAULT '',
+            tender_date_raw TEXT NOT NULL DEFAULT '',
+            tender_date_iso TEXT NOT NULL DEFAULT '',
+            status_code TEXT NOT NULL DEFAULT '',
+            status_label TEXT NOT NULL DEFAULT '',
+            quantity_summary TEXT NOT NULL DEFAULT '',
+            product_ids_json TEXT NOT NULL DEFAULT '[]',
+            calculated_units_summary TEXT NOT NULL DEFAULT '',
+            estimated_budget_band TEXT NOT NULL DEFAULT '',
+            ppe_score INTEGER NOT NULL DEFAULT 75,
+            ppe_breakdown_json TEXT NOT NULL DEFAULT '{}',
+            target_department TEXT NOT NULL DEFAULT '',
+            phones_json TEXT NOT NULL DEFAULT '[]',
+            emails_json TEXT NOT NULL DEFAULT '[]',
+            whatsapp_url TEXT NOT NULL DEFAULT '',
+            official_url TEXT NOT NULL DEFAULT '',
+            website TEXT NOT NULL DEFAULT '',
+            manual_pitch_text TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_tenders_ppe ON commercial_tenders_signals(ppe_score DESC, tender_date_iso DESC);
+        CREATE INDEX IF NOT EXISTS idx_tenders_cat ON commercial_tenders_signals(category_type, ppe_score DESC);
+        CREATE INDEX IF NOT EXISTS idx_tenders_prov ON commercial_tenders_signals(province, ppe_score DESC);
+        """
+    )
+
+
+def _make_signal_id(source_key: str, unique_ref: str, org: str) -> str:
+    seed = f"{source_key}|{_fold_tr(unique_ref)}|{_fold_tr(org)}"
+    return "sig_" + hashlib.sha1(seed.encode("utf-8")).hexdigest()[:16]
+
+
+def _extract_contacts_from_text(text: str) -> Tuple[List[str], List[str]]:
+    phones: Set[str] = set()
+    emails: Set[str] = set()
+    if not text:
+        return [], []
+
+    # Turkish landline & mobile phone extraction (0312..., 0212..., +90 532..., 0(388) 232 33 77)
+    for m in re.finditer(r"(?:\+?90[\s\-()]*)?0?\s*\(?([23458]\d{2})\)?[\s\-]*(\d{3})[\s\-]*(\d{2})[\s\-]*(\d{2})\b", text):
+        cand = f"+90{m.group(1)}{m.group(2)}{m.group(3)}{m.group(4)}"
+        norm_p = phone_normalize(cand)
+        if norm_p:
+            phones.add(norm_p)
+
+    for m_em in re.finditer(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,12}", text):
+        em = m_em.group(0).lower().strip(".,;:()[]<>\"'")
+        if is_usable_commercial_email(em) and not em.endswith(".kep.tr"):
+            emails.add(em)
+
+    return sorted(phones), sorted(emails)
+
+
+# ---------------------------------------------------------------------------
+# 1.73M SQLite Local Contact Cross-Enrichment (Authority & Contractor Match)
+# ---------------------------------------------------------------------------
+_GENERIC_ORG_WORDS: Set[str] = {
+    "tc", "t", "c", "ve", "ile", "icin", "mudurlugu", "baskanligi", "genel", "daire",
+    "kurumu", "bakanligi", "il", "ilce", "merkez", "anonim", "sirketi", "limited",
+    "sanayi", "ticaret", "as", "ltd", "sti", "insaat", "taahhut", "yapi", "grup",
+    "holding", "yatirim", "gayrimenkul", "gelistirme", "turizm",
+}
+
+
+def _enrich_contacts_from_1_73m(
+    conn: sqlite3.Connection,
+    org_name: str,
+    province: str = "",
+    website_hint: str = "",
+) -> Tuple[List[str], List[str], str]:
+    """Cross-matches an institution or main contractor against the 1.73M SQLite catalog
+    to attach verified phones, procurement emails, and corporate website.
+    """
+    phones: Set[str] = set()
+    emails: Set[str] = set()
+    found_web = website_hint or ""
+
+    has_places = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='places'"
+    ).fetchone()
+    if not has_places:
+        return [], [], found_web
+
+    has_fts = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='places_fts'"
+    ).fetchone()
+
+    dom_clean = ""
+    if website_hint:
+        try:
+            host = urllib.parse.urlsplit(website_hint).netloc.lower()
+            if host.startswith("www."):
+                host = host[4:]
+            dom_clean = host.split(":")[0]
+        except Exception:
+            dom_clean = ""
+
+    rows: List[Tuple[Any, ...]] = []
+    dom_root = dom_clean.split(".")[0] if dom_clean else ""
+
+    # 1) Fast O(log N) FTS5 bounded lookup using ASCII-folded tokens (matches catalog.fold search_text!)
+    if has_fts:
+        folded_words = [
+            w for w in re.findall(r"[0-9a-z]{3,}", _fold_tr(org_name))
+            if w not in _GENERIC_ORG_WORDS
+        ]
+        fts_queries: List[str] = []
+        if dom_root and len(dom_root) >= 4 and dom_root not in _GENERIC_ORG_WORDS:
+            if folded_words and folded_words[0] != dom_root:
+                fts_queries.append(f'"{dom_root}" OR "{folded_words[0]}"')
+            else:
+                fts_queries.append(f'"{dom_root}"')
+        if folded_words:
+            q_and = " AND ".join(f'"{w}"' for w in folded_words[:3])
+            if q_and not in fts_queries:
+                fts_queries.append(q_and)
+
+        for fq in fts_queries:
+            try:
+                rows = conn.execute(
+                    """
+                    WITH hits AS (
+                        SELECT rowid FROM places_fts WHERE places_fts MATCH ? LIMIT 40
+                    )
+                    SELECT p.name, p.website, m.province, m.emails, m.phones
+                    FROM hits h
+                    JOIN places p ON p.rowid = h.rowid
+                    LEFT JOIN place_meta m ON m.place_id = p.id
+                    ORDER BY p.confidence DESC
+                    LIMIT 12
+                    """,
+                    (fq,),
+                ).fetchall()
+            except sqlite3.Error:
+                rows = []
+            if rows:
+                break
+
+    # 2) Fallback website LIKE ONLY on small test DBs (< 10,000 rows), NEVER full-scan 1.73M places!
+    if not rows and dom_clean and len(dom_clean) >= 5:
+        try:
+            max_rid_row = conn.execute("SELECT max(rowid) FROM places").fetchone()
+            approx_rows = int(max_rid_row[0] or 0) if max_rid_row else 0
+            if approx_rows < 10000:
+                rows = conn.execute(
+                    """
+                    SELECT p.name, p.website, m.province, m.emails, m.phones
+                    FROM places p
+                    LEFT JOIN place_meta m ON m.place_id = p.id
+                    WHERE p.website LIKE ?
+                    ORDER BY p.confidence DESC
+                    LIMIT 8
+                    """,
+                    (f"%{dom_clean}%",),
+                ).fetchall()
+        except sqlite3.Error:
+            rows = []
+
+    f_prov = _fold_tr(province)
+    f_org_full = _fold_tr(org_name)
+    f_org_tokens = {
+        w for w in f_org_full.split()
+        if len(w) >= 3 and w not in _GENERIC_ORG_WORDS and w not in _PROVINCE_BY_FOLD
+    }
+    is_public_or_univ = any(
+        kw in f_org_full
+        for kw in ("mudurlugu", "bakanligi", "baskanligi", "belediyesi", "universitesi", "rektorlugu", "valiligi", "kaymakamligi", "idaresi", "devlet hastanesi", "sehir hastanesi")
+    )
+
+    for r_name, r_web, r_prov, raw_em, raw_ph in rows:
+        r_web_low = str(r_web or "").lower()
+        if dom_clean:
+            # Strict domain ownership: never pull contacts from unrelated namesakes (e.g. artronesans / hotmail / adanacevremerkezi)
+            if dom_clean not in r_web_low and not any(
+                str(e).lower().endswith(("@" + dom_clean, "." + dom_clean)) for e in catalog._loads_list(raw_em)
+            ):
+                continue
+        else:
+            if f_prov and r_prov and _fold_tr(r_prov) != f_prov:
+                continue
+            r_fold = _fold_tr(r_name)
+            r_tokens = {w for w in r_fold.split() if len(w) >= 3 and w not in _GENERIC_ORG_WORDS and w not in _PROVINCE_BY_FOLD}
+            if not f_org_tokens or not (f_org_tokens & r_tokens):
+                continue
+            if len(f_org_tokens) >= 2 and len(f_org_tokens & r_tokens) < 2:
+                continue
+            if is_public_or_univ and not any(
+                ik in r_fold for ik in ("mudurluk", "mudurlugu", "bakanlik", "baskanlik", "belediye", "universite", "hastane", "idare", "valilik", "rekt", "devlet")
+            ):
+                continue
+
+        if not found_web and r_web:
+            found_web = str(r_web)
+        for em in catalog._loads_list(raw_em):
+            em_low = str(em).lower().strip()
+            if not is_usable_commercial_email(em_low) or em_low.endswith(".kep.tr"):
+                continue
+            em_dom = em_low.split("@", 1)[-1]
+            if dom_clean and not (em_dom == dom_clean or em_dom.endswith("." + dom_clean)):
+                continue
+            if is_public_or_univ and not em_dom.endswith((".gov.tr", ".edu.tr", ".bel.tr", ".org.tr", ".k12.tr", ".pol.tr")):
+                continue
+            emails.add(em_low)
+        for ph in catalog._loads_list(raw_ph):
+            np = phone_normalize(str(ph))
+            if np and np.startswith("+90") and len(np) == 13:
+                phones.add(np)
+
+    # Sort emails so satinalma/ihale/tedarik/teknik/destek/idari come first!
+    def _email_rank(e: str) -> Tuple[int, str]:
+        loc = e.split("@", 1)[0]
+        if any(k in loc for k in ("satinalma", "ihale", "tedarik", "procurement", "purchasing", "teknik", "idari", "destek")):
+            return (0, e)
+        if dom_clean and e.endswith(dom_clean):
+            return (1, e)
+        return (2, e)
+
+    return sorted(phones)[:4], sorted(emails, key=_email_rank)[:4], found_web
+
+
+# ---------------------------------------------------------------------------
+# Live Collector 1: ilan.gov.tr Official Public & Foundation Tender API
+# ---------------------------------------------------------------------------
+_ILAN_HEADERS: Dict[str, str] = {
+    "accept": "text/plain",
+    "accept-language": "tr-TR,tr;q=0.9",
+    "content-type": "application/json-patch+json",
+    "origin": "https://www.ilan.gov.tr",
+    "referer": "https://www.ilan.gov.tr/ilan/tum-ilanlar",
+    "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+    "x-request-origin": "IGT-UI",
+    "x-requested-with": "XMLHttpRequest",
+}
+
+
+def _fetch_ilan_query(query_text: str, max_count: int = 18, timeout_s: float = 12.0) -> List[Dict[str, Any]]:
+    ctx = _ssl_no_verify_ctx()
+    payload = json.dumps({
+        "keys": {"q": [query_text], "ats": [3]},  # ats=[3] => Official İHALE category
+        "skipCount": 0,
+        "maxResultCount": max_count,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        "https://www.ilan.gov.tr/api/api/services/app/Ad/AdsByFilter",
+        data=payload,
+        headers=_ILAN_HEADERS,
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s, context=ctx) as resp:
+            data = json.loads(resp.read().decode("utf-8", "ignore"))
+            return list((data.get("result") or {}).get("ads") or [])
+    except Exception as exc:
+        LOGGER.debug("ilan.gov.tr search [%s] warning: %s", query_text, exc)
+        return []
+
+
+def _fetch_ilan_detail(ad_int_id: Any, timeout_s: float = 10.0) -> Dict[str, Any]:
+    if not ad_int_id:
+        return {}
+    ctx = _ssl_no_verify_ctx()
+    url = f"https://www.ilan.gov.tr/api/api/services/app/AdDetail/GetAdDetail?id={urllib.parse.quote(str(ad_int_id))}"
+    req = urllib.request.Request(url, headers=_ILAN_HEADERS)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s, context=ctx) as resp:
+            data = json.loads(resp.read().decode("utf-8", "ignore"))
+            res = data.get("result") or {}
+            if res.get("isMasked"):
+                return {}
+            c_txt = _clean_html_text(res.get("content") or "")
+            if not c_txt:
+                return {}
+            phones, emails = _extract_contacts_from_text(c_txt)
+            m_qty = re.search(
+                r"(?:Niteliği,\s*türü\s*ve\s*miktarı|İşin\s*niteliği)\s*:\s*(.{10,260}?)(?:\s+3\.3\.|\s+Ayrıntılı\s+bilgiye|\s+4-|\s+İhale\s+doküman)",
+                c_txt,
+                flags=re.IGNORECASE,
+            )
+            qty = m_qty.group(1).strip(" :-.") if m_qty else ""
+            m_ikn = re.search(r"\b(202[5-8]/\d{4,9})\b", c_txt)
+            return {
+                "phones": phones,
+                "emails": emails,
+                "quantity_summary": qty[:220],
+                "ikn": m_ikn.group(1) if m_ikn else "",
+                "plain_text": c_txt[:900],
+            }
+    except Exception as exc:
+        LOGGER.debug("ilan.gov.tr detail [%s] warning: %s", ad_int_id, exc)
+        return {}
+
+
+def harvest_ilan_gov_tr_tenders(timeout_s: float = 9.0, max_detail_fetches: int = 24) -> List[Dict[str, Any]]:
+    seen_ads: Dict[str, Dict[str, Any]] = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+        futs = [pool.submit(_fetch_ilan_query, q_txt, max_c, timeout_s) for q_txt, max_c in _ILAN_GOV_TR_QUERIES]
+        for fut in concurrent.futures.as_completed(futs):
+            for ad in fut.result():
+                if ad.get("isArchived"):
+                    continue
+                ad_key = str(ad.get("adNo") or ad.get("idInt") or ad.get("id") or "")
+                if not ad_key or ad_key in seen_ads:
+                    continue
+                title = _clean_html_text(ad.get("title") or "")
+                org = _clean_html_text(ad.get("advertiserName") or "")
+                if not title or not org:
+                    continue
+                if not _is_relevant_fitout_or_building_tender(title, org):
+                    continue
+                seen_ads[ad_key] = ad
+
+    # Prioritize direct furniture/fit-out/cafeteria/hospital/school tenders for full HTML spec enrichment
+    def _detail_priority(ad_obj: Dict[str, Any]) -> int:
+        ft = _fold_tr(ad_obj.get("title") or "")
+        if any(k in ft for k in ("mobilya", "tefrisat", "banko", "kafeterya", "ahsap")):
+            return 0
+        if any(k in ft for k in ("hastane", "universite", "okul", "kolej", "idari bina")):
+            return 1
+        return 2
+
+    ordered_items = sorted(seen_ads.values(), key=_detail_priority)
+    detail_targets = ordered_items[:max_detail_fetches]
+    details_by_id: Dict[str, Dict[str, Any]] = {}
+    if detail_targets:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=12) as d_pool:
+            fut_map = {
+                d_pool.submit(_fetch_ilan_detail, ad.get("idInt") or ad.get("id"), min(10.0, timeout_s)): str(ad.get("adNo") or ad.get("idInt"))
+                for ad in detail_targets
+            }
+            for fut, key_id in fut_map.items():
+                try:
+                    details_by_id[key_id] = fut.result()
+                except Exception:
+                    details_by_id[key_id] = {}
+
+    records: List[Dict[str, Any]] = []
+    for ad in ordered_items:
+        ad_no = str(ad.get("adNo") or ad.get("idInt") or "")
+        title = _clean_html_text(ad.get("title") or "")
+        org = _clean_html_text(ad.get("advertiserName") or "")
+        filters = {str(x.get("key") or ""): str(x.get("value") or "") for x in (ad.get("adTypeFilters") or []) if isinstance(x, dict)}
+        det = details_by_id.get(ad_no) or {}
+
+        ikn = filters.get("İhale Kayıt No") or det.get("ikn") or ad_no
+        t_date_raw = filters.get("İhale ve Teklif Açma Tarihi") or str(ad.get("publishStartDate") or "")[:16]
+        t_date_iso = _parse_tr_date_to_iso(t_date_raw)
+        t_type = filters.get("İhale Türü") or "Resmi İhale"
+        t_method = filters.get("İhale Usulü") or "4734 Kamu / Kurum İhalesi"
+        prov = normalize_tr_province(ad.get("addressCityName"), f"{org} {title}")
+        dist = _clean_html_text(ad.get("addressCountyName") or "").title()
+        url_str = str(ad.get("urlStr") or "")
+        full_url = f"https://www.ilan.gov.tr{url_str}" if url_str.startswith("/") else (url_str or "https://www.ilan.gov.tr/ilan/kategori/9/ihale-duyurulari")
+
+        cat_type = classify_tender_category(title, org, source_key="ilan_gov_tr")
+        records.append({
+            "source_key": "ilan_gov_tr",
+            "source_badge": "Resmi İhale (ilan.gov.tr)",
+            "unique_ref": ikn or ad_no or full_url,
+            "category_type": cat_type,
+            "ikn": ikn,
+            "title": title,
+            "organization": org,
+            "contractor_name": "",
+            "province": prov,
+            "district": dist,
+            "tender_type": t_type,
+            "tender_method": t_method,
+            "tender_date_raw": t_date_raw,
+            "tender_date_iso": t_date_iso,
+            "status_hint": "",
+            "quantity_summary": det.get("quantity_summary") or f"{t_type} · {ad_no}",
+            "phones": det.get("phones") or [],
+            "emails": det.get("emails") or [],
+            "official_url": full_url,
+            "website": "",
+        })
+    return records
+
+
+# ---------------------------------------------------------------------------
+# Live Collector 2: toki.gov.tr Official Tender Schedule & Evaluation Projects
+# ---------------------------------------------------------------------------
+def _fetch_toki_page(path: str, timeout_s: float = 12.0) -> str:
+    ctx = _ssl_no_verify_ctx()
+    req = urllib.request.Request(
+        f"https://www.toki.gov.tr{path}",
+        headers={
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36",
+            "accept-language": "tr-TR,tr;q=0.9",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s, context=ctx) as resp:
+            return resp.read().decode("utf-8", "ignore")
+    except Exception as exc:
+        LOGGER.debug("toki.gov.tr [%s] warning: %s", path, exc)
+        return ""
+
+
+def _fetch_toki_detail_ikn(detail_path: str, timeout_s: float = 9.0) -> Tuple[str, List[str]]:
+    html_raw = _fetch_toki_page(detail_path, timeout_s=timeout_s)
+    if not html_raw:
+        return "", []
+    txt = _clean_html_text(html_raw)
+    m_ikn = re.search(r"\b(202[5-8]/\d{4,9})\b", txt)
+    phones, _ = _extract_contacts_from_text(txt)
+    return (m_ikn.group(1) if m_ikn else ""), phones
+
+
+def harvest_toki_tenders(timeout_s: float = 12.0) -> List[Dict[str, Any]]:
+    pages = [
+        ("/ihale-tarihleri", "active_open", "TOKİ Güncel İhale Takvimi"),
+        ("/degerlendirme-asamasindaki-ihaleler", "evaluation_subcontract", "TOKİ Değerlendirme (Taşeron Penceresi)"),
+    ]
+    parsed_rows: List[Dict[str, Any]] = []
+    detail_paths: List[str] = []
+
+    for path, status_hint, badge in pages:
+        raw_html = _fetch_toki_page(path, timeout_s=timeout_s)
+        if not raw_html:
+            continue
+        for tr_html in re.findall(r"<tr[^>]*>([\s\S]*?)</tr>", raw_html, flags=re.IGNORECASE):
+            tds = re.findall(r"<td[^>]*>([\s\S]*?)</td>", tr_html, flags=re.IGNORECASE)
+            if len(tds) < 4:
+                continue
+            seq_txt = _clean_html_text(tds[0])
+            if not seq_txt.isdigit():
+                continue
+            proj_title = _clean_html_text(tds[1])
+            konut_cnt = _clean_html_text(tds[2])
+            date_raw = _clean_html_text(tds[3])
+            f_proj = _fold_tr(proj_title)
+            if not proj_title:
+                continue
+            # Exclude pure earthwork/infrastructure-only tenders with no building/social facility
+            if any(k in f_proj for k in ("genel altyapi", "atiksu", "icmesuyu", "dere islahi")) and not any(
+                b in f_proj for b in ("konut", "dukkan", "ticaret", "okul", "cami", "bina", "sosyal tesis", "hastane", "millet bahcesi")
+            ):
+                continue
+
+            m_href = re.search(r"href=[\"'](/ihale-tarihleri/\d+)[\"']", tr_html, flags=re.IGNORECASE)
+            det_href = m_href.group(1) if m_href else ""
+            if det_href and len(detail_paths) < 12 and det_href not in detail_paths:
+                detail_paths.append(det_href)
+
+            prov = normalize_tr_province("", proj_title)
+            m_ilce = re.search(r"İli[,\s]+([A-Za-zÇĞİÖŞÜçğıöşü]+)\s+İlçesi", proj_title)
+            dist = m_ilce.group(1).strip() if m_ilce else ""
+            qty_str = f"{konut_cnt} Adet Konut + Sosyal/Ticari Üstyapı" if konut_cnt.isdigit() else "TOKİ Üstyapı & Ticari/Sosyal Donatı Projesi"
+
+            parsed_rows.append({
+                "source_key": "toki_gov_tr",
+                "source_badge": badge,
+                "unique_ref": det_href or proj_title[:120],
+                "category_type": "toki_konut_sosyal",
+                "ikn": det_href.replace("/ihale-tarihleri/", "TOKİ-") if det_href else "",
+                "title": proj_title,
+                "organization": "T.C. Çevre, Şehircilik ve İklim Değişikliği Bakanlığı — TOKİ Başkanlığı",
+                "contractor_name": "",
+                "province": prov or "Ankara",
+                "district": dist,
+                "tender_type": "Yapım & Üstyapı İhalesi",
+                "tender_method": "4734 Açık İhale (TOKİ)",
+                "tender_date_raw": date_raw,
+                "tender_date_iso": _parse_tr_date_to_iso(date_raw),
+                "status_hint": status_hint if status_hint == "evaluation_subcontract" else "",
+                "quantity_summary": qty_str,
+                "phones": ["+903125652000"],
+                "emails": [],
+                "official_url": f"https://www.toki.gov.tr{det_href}" if det_href else f"https://www.toki.gov.tr{path}",
+                "website": "https://www.toki.gov.tr",
+                "_det_href": det_href,
+            })
+            if len([r for r in parsed_rows if r["source_badge"] == badge]) >= 28:
+                break
+
+    if detail_paths:
+        ikn_map: Dict[str, Tuple[str, List[str]]] = {}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            fmap = {pool.submit(_fetch_toki_detail_ikn, dp, 8.0): dp for dp in detail_paths}
+            for fut, dp in fmap.items():
+                try:
+                    ikn_map[dp] = fut.result()
+                except Exception:
+                    pass
+        for r in parsed_rows:
+            dp = r.pop("_det_href", "")
+            if dp and dp in ikn_map:
+                real_ikn, phs = ikn_map[dp]
+                if real_ikn:
+                    r["ikn"] = real_ikn
+                    r["unique_ref"] = real_ikn
+                if phs:
+                    r["phones"] = phs
+    else:
+        for r in parsed_rows:
+            r.pop("_det_href", None)
+
+    return parsed_rows
+
+
+# ---------------------------------------------------------------------------
+# Live Collector 3: Tier-1 Turkish Main Contractors & Private School Chains
+# ---------------------------------------------------------------------------
+def _micro_crawl_corporate_contacts(portal_url: str, website: str, timeout_s: float = 4.5) -> Tuple[List[str], List[str]]:
+    """Fetches a verified contractor/school contact page to extract authentic domain-matched emails & +90 phones."""
+    ctx = _ssl_no_verify_ctx()
+    dom = urllib.parse.urlsplit(website or portal_url).netloc.lower().replace("www.", "").split(":")[0]
+    req = urllib.request.Request(
+        portal_url or website,
+        headers={
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36",
+            "accept-language": "tr-TR,tr;q=0.9",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s, context=ctx) as resp:
+            raw = resp.read(220_000).decode("utf-8", "ignore")
+    except Exception:
+        return [], []
+    # Also preserve mailto: and tel: attributes before stripping HTML tags
+    mailtos = " ".join(re.findall(r"mailto:([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,12})", raw, flags=re.IGNORECASE))
+    txt = _clean_html_text(raw) + " " + mailtos
+    phs, ems = _extract_contacts_from_text(txt)
+    phs_tr = [p for p in phs if p.startswith("+90") and len(p) == 13]
+    if dom:
+        ems = [e for e in ems if e.split("@", 1)[-1] == dom or e.split("@", 1)[-1].endswith("." + dom)]
+    return phs_tr[:4], ems[:4]
+
+
+def harvest_verified_contractors_and_schools(
+    conn: sqlite3.Connection,
+    *,
+    allow_live_crawl: bool = False,
+) -> List[Dict[str, Any]]:
+    records: List[Dict[str, Any]] = []
+    crawl_indices: List[int] = []
+    for item in VERIFIED_TR_MAIN_CONTRACTORS_AND_CHAINS:
+        phs, ems, web = _enrich_contacts_from_1_73m(
+            conn,
+            org_name=item["lookup"],
+            province=item["city"],
+            website_hint=item["website"],
+        )
+        cat_type = item["category_type"]
+        is_school = cat_type == "okul_universite"
+        rec = {
+            "source_key": "tr_tier1_contractor",
+            "source_badge": "Özel Okul/Kolej Satın Alma" if is_school else "Ana Müteahhit Taşeron Havuzu",
+            "unique_ref": item["website"],
+            "category_type": cat_type,
+            "ikn": "KAMPÜS-2026" if is_school else "TAŞERON-2026",
+            "title": item["scope"],
+            "organization": item["name"],
+            "contractor_name": "" if is_school else item["lookup"],
+            "province": item["city"],
+            "district": "",
+            "tender_type": "Özel Kampüs Tefrişat & Banko Alımı" if is_school else "Alt Yüklenici / Tedarikçi Alımı",
+            "tender_method": "Kurumsal Teklif İsteme (RFQ) / Tedarikçi Ön Yeterlilik",
+            "tender_date_raw": "2026 Aktif Satın Alma Dönemi",
+            "tender_date_iso": "",
+            "status_hint": "active_open" if is_school else "continuous_subcontract",
+            "quantity_summary": item["scope"],
+            "phones": phs,
+            "emails": ems,
+            "official_url": item["portal_url"],
+            "website": web or item["website"],
+            "_enriched_1_73m": bool(phs or ems),
+        }
+        if allow_live_crawl and (not phs or not ems):
+            crawl_indices.append(len(records))
+        records.append(rec)
+
+    if allow_live_crawl and crawl_indices:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=10) as pool:
+            fmap = {
+                pool.submit(
+                    _micro_crawl_corporate_contacts,
+                    str(records[idx]["official_url"]),
+                    str(records[idx]["website"]),
+                    4.5,
+                ): idx
+                for idx in crawl_indices
+            }
+            for fut, idx in fmap.items():
+                try:
+                    c_phs, c_ems = fut.result()
+                except Exception:
+                    c_phs, c_ems = [], []
+                if c_phs or c_ems:
+                    merged_ph = sorted(set(records[idx]["phones"]) | set(c_phs))[:4]
+                    merged_em = sorted(set(records[idx]["emails"]) | set(c_ems))[:4]
+                    records[idx]["phones"] = merged_ph
+                    records[idx]["emails"] = merged_em
+                    records[idx]["_enriched_1_73m"] = True
+
+    # Also pull top verified Turkish construction general contractors from 1.73M SQLite with both Phone & Email
+    has_fts = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='places_fts'"
+    ).fetchone()
+    if has_fts:
+        seen_domains = {urllib.parse.urlsplit(x["website"]).netloc.replace("www.", "").lower() for x in VERIFIED_TR_MAIN_CONTRACTORS_AND_CHAINS}
+        try:
+            db_rows = conn.execute(
+                """
+                WITH hits AS (
+                    SELECT rowid FROM places_fts
+                    WHERE places_fts MATCH '"insaat" AND "taahhut"'
+                    LIMIT 220
+                )
+                SELECT p.name, p.website, m.province, m.district, m.emails, m.phones
+                FROM hits h
+                JOIN places p ON p.rowid = h.rowid
+                JOIN place_meta m ON m.place_id = p.id
+                WHERE p.website != ''
+                  AND m.emails != '[]'
+                  AND m.phones != '[]'
+                ORDER BY p.confidence DESC
+                LIMIT 45
+                """
+            ).fetchall()
+        except sqlite3.Error:
+            db_rows = []
+
+        added_db = 0
+        for r_name, r_web, r_prov, r_dist, raw_em, raw_ph in db_rows:
+            f_nm = _fold_tr(r_name)
+            if any(skip in f_nm for skip in ("emlak", "gayrimenkul danisman", "nalbur", "hirdavat", "boya", "tesisat", "elektrikci")):
+                continue
+            dom = urllib.parse.urlsplit(str(r_web)).netloc.replace("www.", "").lower()
+            if not dom or dom in seen_domains:
+                continue
+            ems = [
+                str(e).lower()
+                for e in catalog._loads_list(raw_em)
+                if is_usable_commercial_email(e) and not str(e).lower().endswith(".kep.tr")
+            ]
+            phs = [p for p in (phone_normalize(str(x)) for x in catalog._loads_list(raw_ph)) if p]
+            if not ems or not phs:
+                continue
+            seen_domains.add(dom)
+            prov_norm = normalize_tr_province(r_prov, str(r_name)) or "İstanbul"
+            records.append({
+                "source_key": "catalog_1_73m_contractor",
+                "source_badge": "1.73M Doğrulanmış Müteahhit",
+                "unique_ref": f"db_contractor_{dom}",
+                "category_type": "taseron_muteahhit",
+                "ikn": "ŞANTİYE-2026",
+                "title": f"{r_name} — Üstyapı & Ticari Bina Sabit Mobilya, Banko ve İnce İşler Alt Yüklenici Adayı",
+                "organization": str(r_name),
+                "contractor_name": str(r_name),
+                "province": prov_norm,
+                "district": str(r_dist or ""),
+                "tender_type": "Müteahhit Teknik Ofis & Satın Alma",
+                "tender_method": "Doğrudan Teknik Ofis Teklif / Tedarikçi Kaydı",
+                "tender_date_raw": "Aktif Şantiye Tedarik",
+                "tender_date_iso": "",
+                "status_hint": "continuous_subcontract",
+                "quantity_summary": "Üstyapı şantiye karşılama bankosu, ofis/şantiye kahve köşesi ve sabit ahşap imalat kalemleri",
+                "phones": phs[:3],
+                "emails": ems[:3],
+                "official_url": str(r_web),
+                "website": str(r_web),
+            })
+            added_db += 1
+            if added_db >= 18:
+                break
+
+    return records
+
+
+# ---------------------------------------------------------------------------
+# Live Collector 4: SearXNG Turkish Institutional RFQ & Investment OSINT
+# ---------------------------------------------------------------------------
+def _is_trusted_turkish_signal_url(url: str, title: str, content: str) -> bool:
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        host = parsed.netloc.lower().split(":")[0]
+    except Exception:
+        return False
+    if not host:
+        return False
+    if host.startswith("www."):
+        host = host[4:]
+    if any(host == jd or host.endswith("." + jd) for jd in _FOREIGN_OR_JUNK_DOMAINS):
+        return False
+    # Exclude ilan/toki duplicates already harvested via official structured APIs & archival years
+    if host.endswith("ilan.gov.tr") or host.endswith("toki.gov.tr"):
+        return False
+    url_low = url.lower()
+    if re.search(r"/20(?:1\d|2[0-4])/", url_low):
+        return False
+    if any(skip in url_low for skip in ("stratejik-plan", "etik-ilke", "isci-sagligi", "surdurulebilirlik", "kvkk", "gizlilik", "/firmalar")):
+        return False
+
+    is_tr_tld = host.endswith((".gov.tr", ".edu.tr", ".bel.tr", ".org.tr", ".com.tr", ".k12.tr", ".net.tr"))
+    combined = f"{title} {content}"
+    f_comb = _fold_tr(combined)
+
+    # Require explicit active procurement/subcontract intent in URL or Title
+    f_title_url = _fold_tr(f"{title} {url_low}")
+    if not any(k in f_title_url for k in ("ihale", "teklif", "satinalma", "satin-alma", "satin alma", "tedarikci", "taseron", "yuklenici", "dogrudan temin", "sartname")):
+        return False
+
+    # Block legal essays, academic theses, dictionary/blog fluff
+    if any(bad in f_comb for bad in (
+        "eser sozlesmesi", "yargitay", "hukuk burosu", "avukat", "makale", "nedir",
+        "tez ", "ansiklopedi", "casino", "bahis", "bet ", "porn",
+    )):
+        return False
+
+    tr_words_hits = sum(
+        1 for w in ("ihale", "satinalma", "satin alma", "teklif", "mobilya", "tefrisat", "insaat", "yatirim", "kampus", "taseron", "yuklenici")
+        if w in f_comb
+    )
+    if is_tr_tld and tr_words_hits >= 1:
+        return True
+
+    # Allow .com / .org only if unmistakable Turkish characters + multiple Turkish procurement terms exist
+    has_tr_chars = any(ch in combined for ch in "ğĞşŞıİçÇöÖüÜ")
+    if host.endswith((".com", ".org", ".net")) and has_tr_chars and tr_words_hits >= 2:
+        return True
+    return False
+
+
+def harvest_live_searxng_signals(
+    searxng_url: str = "http://127.0.0.1:8088/search",
+    timeout_s: float = 7.0,
+) -> List[Dict[str, Any]]:
+    seen_urls: Set[str] = set()
+    out: List[Dict[str, Any]] = []
+
+    def _run_one(q_str: str, cat_hint: str) -> List[Dict[str, Any]]:
+        params = urllib.parse.urlencode({
+            "q": q_str,
+            "format": "json",
+            "language": "tr-TR",
+        })
+        req = urllib.request.Request(
+            f"{searxng_url}?{params}",
+            headers={"accept": "application/json", "user-agent": "HaritalarTier0/12.5"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+                payload = json.loads(resp.read().decode("utf-8", "ignore"))
+                return [(r, cat_hint) for r in (payload.get("results") or [])[:12]]  # type: ignore[misc]
+        except Exception:
+            return []
+
+    raw_pairs: List[Tuple[Dict[str, Any], str]] = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        futs = [pool.submit(_run_one, q_s, c_h) for q_s, c_h in _SEARXNG_LIVE_QUERIES]
+        for fut in concurrent.futures.as_completed(futs):
+            raw_pairs.extend(fut.result())
+
+    for res_item, cat_hint in raw_pairs:
+        url = str(res_item.get("url") or "").strip()
+        if not url or url in seen_urls:
+            continue
+        title = _clean_html_text(res_item.get("title") or "")
+        snippet = _clean_html_text(res_item.get("content") or "")
+        if not _is_trusted_turkish_signal_url(url, title, snippet):
+            continue
+        if not _is_relevant_fitout_or_building_tender(title, "", snippet) and cat_hint != "ozel_yatirim_kongre":
+            continue
+        seen_urls.add(url)
+        host = urllib.parse.urlsplit(url).netloc.replace("www.", "")
+        org_guess = title.split("|")[-1].split(" - ")[-1].strip() if ("|" in title or " - " in title) else host
+        if len(org_guess) < 4 or len(org_guess) > 95:
+            org_guess = host
+        phs, ems = _extract_contacts_from_text(snippet)
+        prov = normalize_tr_province("", f"{title} {snippet}")
+        cat_final = classify_tender_category(title, org_guess, source_key="searxng_live_tr", hint=cat_hint)
+
+        out.append({
+            "source_key": "searxng_live_tr",
+            "source_badge": "Canlı Kurumsal Duyuru / Web",
+            "unique_ref": url,
+            "category_type": cat_final,
+            "ikn": "",
+            "title": title[:200],
+            "organization": org_guess[:120],
+            "contractor_name": "",
+            "province": prov,
+            "district": "",
+            "tender_type": "Kurumsal İhale / Yatırım Duyurusu",
+            "tender_method": "Açık Kurumsal İlan / Teklif İsteme",
+            "tender_date_raw": _parse_tr_date_to_iso(f"{title} {snippet}") or "2026 Güncel Duyuru",
+            "tender_date_iso": _parse_tr_date_to_iso(f"{title} {snippet}"),
+            "status_hint": "",
+            "quantity_summary": snippet[:210] if snippet else title,
+            "phones": phs,
+            "emails": ems,
+            "official_url": url,
+            "website": f"https://{host}",
+        })
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Full Live Orchestrator: Scan -> Cross-Enrich -> Calculate PPE -> Upsert
+# ---------------------------------------------------------------------------
+def scan_and_persist_live_tenders(
+    db_path: pathlib.Path | str,
+    *,
+    include_network: bool = True,
+    timeout_s: float = 14.0,
+) -> Dict[str, Any]:
+    """Runs all native tender, TOKİ, school/hospital, and main-contractor collectors
+    in parallel, cross-enriches contacts against the 1.73M SQLite catalog, calculates
+    7-Dimension Money-OS PPE scores & unit estimates, and persists to SQLite.
+    """
+    t0 = time.perf_counter()
+    p_db = pathlib.Path(db_path)
+    p_db.parent.mkdir(parents=True, exist_ok=True)
+    db_key = f"{p_db.resolve()}|net={int(include_network)}"
+
+    with _LIVE_SCAN_LOCK:
+        prev = _LAST_LIVE_SCAN_RESULT.get(db_key)
+        if include_network and prev and (time.time() - prev[0]) < 20.0:
+            return dict(prev[1])
+        res_out = _scan_and_persist_live_tenders_locked(p_db, include_network=include_network, timeout_s=timeout_s, t0=t0)
+        if include_network:
+            _LAST_LIVE_SCAN_RESULT[db_key] = (time.time(), res_out)
+        return dict(res_out)
+
+
+def _scan_and_persist_live_tenders_locked(
+    p_db: pathlib.Path,
+    *,
+    include_network: bool,
+    timeout_s: float,
+    t0: float,
+) -> Dict[str, Any]:
+
+    raw_items: List[Dict[str, Any]] = []
+    source_counts: Dict[str, int] = {
+        "ilan_gov_tr": 0,
+        "toki_gov_tr": 0,
+        "tr_tier1_contractor": 0,
+        "searxng_live_tr": 0,
+    }
+
+    if include_network:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+            f_ilan = pool.submit(harvest_ilan_gov_tr_tenders, timeout_s)
+            f_toki = pool.submit(harvest_toki_tenders, timeout_s)
+            f_sx = pool.submit(harvest_live_searxng_signals, "http://127.0.0.1:8088/search", min(7.0, timeout_s))
+
+            for key_name, fut in (("ilan_gov_tr", f_ilan), ("toki_gov_tr", f_toki), ("searxng_live_tr", f_sx)):
+                try:
+                    res_list = fut.result()
+                except Exception as exc:
+                    LOGGER.warning("Collector %s warning: %s", key_name, exc)
+                    res_list = []
+                source_counts[key_name] = len(res_list)
+                raw_items.extend(res_list)
+
+    now_iso = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    upserted = 0
+    enriched_contacts = 0
+
+    with sqlite3.connect(str(p_db), timeout=30.0) as conn:
+        conn.execute("PRAGMA journal_mode=WAL")
+        ensure_tender_schema(conn)
+
+        contractor_items = harvest_verified_contractors_and_schools(conn, allow_live_crawl=include_network)
+        source_counts["tr_tier1_contractor"] = len(contractor_items)
+        raw_items.extend(contractor_items)
+
+        seen_sig_ids: Set[str] = set()
+        for item in raw_items:
+            sig_id = _make_signal_id(
+                str(item.get("source_key") or "live"),
+                str(item.get("unique_ref") or item.get("title") or ""),
+                str(item.get("organization") or ""),
+            )
+            if sig_id in seen_sig_ids:
+                continue
+            seen_sig_ids.add(sig_id)
+
+            phs_set = {p for p in (phone_normalize(str(x)) for x in (item.get("phones") or [])) if p}
+            ems_set = {
+                str(e).lower()
+                for e in (item.get("emails") or [])
+                if is_usable_commercial_email(e) and not str(e).lower().endswith(".kep.tr")
+            }
+            web_url = str(item.get("website") or "")
+
+            if item.get("_enriched_1_73m"):
+                enriched_contacts += 1
+            elif not phs_set or not ems_set:
+                db_phs, db_ems, db_web = _enrich_contacts_from_1_73m(
+                    conn,
+                    org_name=str(item.get("organization") or ""),
+                    province=str(item.get("province") or ""),
+                    website_hint=web_url,
+                )
+                if db_phs or db_ems:
+                    enriched_contacts += 1
+                phs_set.update(db_phs)
+                ems_set.update(db_ems)
+                if not web_url and db_web:
+                    web_url = db_web
+
+            phs_final = sorted(phs_set)[:5]
+            ems_final = sorted(ems_set)[:5]
+            wa_num = next((p for p in phs_final if is_whatsapp_phone(p)), "")
+            wa_link = whatsapp_url(wa_num) if wa_num else ""
+
+            econ = calculate_opportunity_economics(
+                title=str(item.get("title") or ""),
+                organization=str(item.get("organization") or ""),
+                category_type=str(item.get("category_type") or "kamu_ihale"),
+                source_key=str(item.get("source_key") or ""),
+                ikn=str(item.get("ikn") or ""),
+                tender_date_iso=str(item.get("tender_date_iso") or ""),
+                status_hint=str(item.get("status_hint") or ""),
+                quantity_summary=str(item.get("quantity_summary") or ""),
+                phones=phs_final,
+                emails=ems_final,
+                official_url=str(item.get("official_url") or ""),
+                city=str(item.get("province") or ""),
+            )
+
+            conn.execute(
+                """
+                INSERT INTO commercial_tenders_signals (
+                    signal_id, category_type, source_key, source_badge, ikn, title,
+                    organization, contractor_name, province, district, tender_type,
+                    tender_method, tender_date_raw, tender_date_iso, status_code,
+                    status_label, quantity_summary, product_ids_json,
+                    calculated_units_summary, estimated_budget_band, ppe_score,
+                    ppe_breakdown_json, target_department, phones_json, emails_json,
+                    whatsapp_url, official_url, website, manual_pitch_text, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(signal_id) DO UPDATE SET
+                    category_type = excluded.category_type,
+                    source_badge = excluded.source_badge,
+                    ikn = CASE WHEN excluded.ikn != '' THEN excluded.ikn ELSE commercial_tenders_signals.ikn END,
+                    title = excluded.title,
+                    organization = excluded.organization,
+                    province = CASE WHEN excluded.province != '' THEN excluded.province ELSE commercial_tenders_signals.province END,
+                    district = CASE WHEN excluded.district != '' THEN excluded.district ELSE commercial_tenders_signals.district END,
+                    tender_date_raw = excluded.tender_date_raw,
+                    tender_date_iso = excluded.tender_date_iso,
+                    status_code = excluded.status_code,
+                    status_label = excluded.status_label,
+                    quantity_summary = excluded.quantity_summary,
+                    product_ids_json = excluded.product_ids_json,
+                    calculated_units_summary = excluded.calculated_units_summary,
+                    estimated_budget_band = excluded.estimated_budget_band,
+                    ppe_score = excluded.ppe_score,
+                    ppe_breakdown_json = excluded.ppe_breakdown_json,
+                    target_department = excluded.target_department,
+                    phones_json = CASE WHEN excluded.phones_json != '[]' THEN excluded.phones_json ELSE commercial_tenders_signals.phones_json END,
+                    emails_json = CASE WHEN excluded.emails_json != '[]' THEN excluded.emails_json ELSE commercial_tenders_signals.emails_json END,
+                    whatsapp_url = CASE WHEN excluded.whatsapp_url != '' THEN excluded.whatsapp_url ELSE commercial_tenders_signals.whatsapp_url END,
+                    official_url = excluded.official_url,
+                    website = CASE WHEN excluded.website != '' THEN excluded.website ELSE commercial_tenders_signals.website END,
+                    manual_pitch_text = excluded.manual_pitch_text,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    sig_id,
+                    str(item.get("category_type") or "kamu_ihale"),
+                    str(item.get("source_key") or "live"),
+                    str(item.get("source_badge") or "Canlı İhale"),
+                    str(item.get("ikn") or ""),
+                    str(item.get("title") or ""),
+                    str(item.get("organization") or ""),
+                    str(item.get("contractor_name") or ""),
+                    str(item.get("province") or ""),
+                    str(item.get("district") or ""),
+                    str(item.get("tender_type") or ""),
+                    str(item.get("tender_method") or ""),
+                    str(item.get("tender_date_raw") or ""),
+                    str(item.get("tender_date_iso") or ""),
+                    econ["status_code"],
+                    econ["status_label"],
+                    str(item.get("quantity_summary") or ""),
+                    json.dumps(econ["product_ids"], ensure_ascii=False),
+                    econ["calculated_units_summary"],
+                    econ["estimated_budget_band"],
+                    int(econ["ppe_score"]),
+                    json.dumps(econ["ppe_breakdown"], ensure_ascii=False),
+                    econ["target_department"],
+                    json.dumps(phs_final, ensure_ascii=False),
+                    json.dumps(ems_final, ensure_ascii=False),
+                    wa_link,
+                    str(item.get("official_url") or ""),
+                    web_url,
+                    econ["manual_pitch_text"],
+                    now_iso,
+                ),
+            )
+            upserted += 1
+        conn.commit()
+        total_db = int(conn.execute("SELECT count(*) FROM commercial_tenders_signals").fetchone()[0])
+
+    _invalidate_query_cache()
+    return {
+        "ok": True,
+        "upserted": upserted,
+        "total_indexed": total_db,
+        "cross_enriched_contacts": enriched_contacts,
+        "sources": source_counts,
+        "updated_at": now_iso,
+        "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Fast Filtered Query API
+# ---------------------------------------------------------------------------
+def query_tenders_signals(
+    db_path: pathlib.Path | str,
+    *,
+    category_type: str = "",
+    product: str = "",
+    province: str = "",
+    status_filter: str = "all",
+    contact_mode: str = "all",
+    search_q: str = "",
+    offset: int = 0,
+    limit: int = 100,
+    auto_bootstrap: bool = True,
+) -> Dict[str, Any]:
+    t0 = time.perf_counter()
+    p_db = pathlib.Path(db_path)
+    p_db.parent.mkdir(parents=True, exist_ok=True)
+
+    cat_clean = str(category_type or "").strip()
+    prod_clean = str(product or "").strip()
+    prov_clean = normalize_tr_province(province) if province and province not in ("__all__", "all") else ""
+    st_clean = str(status_filter or "all").strip()
+    cm_clean = str(contact_mode or "all").strip()
+    q_clean = str(search_q or "").strip()
+    f_q = _fold_tr(q_clean)
+    offset_i = max(0, int(offset))
+    limit_i = max(1, min(500, int(limit)))
+
+    db_key = str(p_db.resolve())
+    with sqlite3.connect(str(p_db), timeout=30.0) as conn:
+        ensure_tender_schema(conn)
+        existing_cnt = int(conn.execute("SELECT count(*) FROM commercial_tenders_signals").fetchone()[0])
+
+    if existing_cnt == 0 and auto_bootstrap:
+        with _AUTO_BOOTSTRAP_LOCK:
+            if db_key not in _AUTO_BOOTSTRAPPED_DBS:
+                _AUTO_BOOTSTRAPPED_DBS.add(db_key)
+                # Fast initial seed with local verified contractors/schools (<100ms), while live scan button or background thread pulls network tenders
+                scan_and_persist_live_tenders(p_db, include_network=False)
+
+    cache_key = (db_key, cat_clean, prod_clean, prov_clean, st_clean, cm_clean, f_q, offset_i, limit_i)
+    with _QUERY_CACHE_LOCK:
+        cached = _QUERY_CACHE.get(cache_key)
+        if cached and (time.time() - cached[0]) < 45.0:
+            return dict(cached[1])
+
+    with sqlite3.connect(str(p_db), timeout=30.0) as conn:
+        conn.row_factory = sqlite3.Row
+        ensure_tender_schema(conn)
+        all_rows = conn.execute(
+            """
+            SELECT *
+            FROM commercial_tenders_signals
+            ORDER BY
+                CASE status_code
+                    WHEN 'upcoming_urgent' THEN 0
+                    WHEN 'active_open' THEN 1
+                    WHEN 'evaluation_subcontract' THEN 2
+                    ELSE 3
+                END ASC,
+                ppe_score DESC,
+                tender_date_iso DESC,
+                updated_at DESC
+            """
+        ).fetchall()
+
+    matched: List[Dict[str, Any]] = []
+    kpi_kamu_toki = 0
+    kpi_school_hosp = 0
+    kpi_subcontractor = 0
+    kpi_urgent_open = 0
+    kpi_with_contact = 0
+    prov_counts: Dict[str, int] = {}
+    cat_counts: Dict[str, int] = {}
+    last_updated = ""
+
+    for r in all_rows:
+        r_cat = r["category_type"]
+        if cat_clean and r_cat != cat_clean:
+            continue
+
+        r_prov = r["province"] or ""
+        if prov_clean and _fold_tr(r_prov) != _fold_tr(prov_clean):
+            continue
+
+        prods = json.loads(r["product_ids_json"] or "[]")
+        if prod_clean and prod_clean not in prods:
+            continue
+
+        r_status = r["status_code"] or ""
+        if st_clean == "urgent_open" and r_status not in ("upcoming_urgent", "active_open"):
+            continue
+        if st_clean == "official_ikn" and r["source_key"] not in ("ilan_gov_tr", "toki_gov_tr"):
+            continue
+        if st_clean == "subcontract_window" and r_status not in ("evaluation_subcontract", "continuous_subcontract"):
+            continue
+
+        phs = json.loads(r["phones_json"] or "[]")
+        ems = json.loads(r["emails_json"] or "[]")
+        has_ph, has_em = bool(phs), bool(ems)
+        if cm_clean == "both" and not (has_ph and has_em):
+            continue
+        if cm_clean == "phone" and not has_ph:
+            continue
+        if cm_clean == "email" and not has_em:
+            continue
+        if cm_clean == "ppe_85" and int(r["ppe_score"] or 0) < 85:
+            continue
+
+        if f_q:
+            hay = _fold_tr(f"{r['title']} {r['organization']} {r['ikn']} {r['province']} {r['quantity_summary']} {r['source_badge']}")
+            if not all(tok in hay for tok in f_q.split()):
+                continue
+
+        if r["updated_at"] and r["updated_at"] > last_updated:
+            last_updated = r["updated_at"]
+
+        if r_cat in ("kamu_ihale", "toki_konut_sosyal"):
+            kpi_kamu_toki += 1
+        if r_cat in ("okul_universite", "hastane_saglik"):
+            kpi_school_hosp += 1
+        if r_cat == "taseron_muteahhit":
+            kpi_subcontractor += 1
+        if r_status in ("upcoming_urgent", "active_open"):
+            kpi_urgent_open += 1
+        if has_ph or has_em:
+            kpi_with_contact += 1
+
+        if r_prov:
+            prov_counts[r_prov] = prov_counts.get(r_prov, 0) + 1
+        cat_counts[r_cat] = cat_counts.get(r_cat, 0) + 1
+
+        cat_meta = TENDER_CATEGORIES.get(r_cat, TENDER_CATEGORIES["kamu_ihale"])
+        matched.append({
+            "signal_id": r["signal_id"],
+            "category_type": r_cat,
+            "category_label": cat_meta["label"],
+            "category_short": cat_meta["short"],
+            "source_key": r["source_key"],
+            "source_badge": r["source_badge"],
+            "ikn": r["ikn"],
+            "title": r["title"],
+            "organization": r["organization"],
+            "contractor_name": r["contractor_name"],
+            "city": r_prov or "Türkiye Geneli",
+            "district": r["district"],
+            "tender_type": r["tender_type"],
+            "tender_method": r["tender_method"],
+            "tender_date_raw": r["tender_date_raw"],
+            "tender_date_iso": r["tender_date_iso"],
+            "status_code": r_status,
+            "status_label": r["status_label"],
+            "quantity_summary": r["quantity_summary"],
+            "product_ids": prods,
+            "recommended_products": [FITOUT_PRODUCTS[p] for p in prods if p in FITOUT_PRODUCTS],
+            "calculated_units_summary": r["calculated_units_summary"],
+            "estimated_budget_band": r["estimated_budget_band"],
+            "ppe_score": int(r["ppe_score"] or 0),
+            "ppe_breakdown": json.loads(r["ppe_breakdown_json"] or "{}"),
+            "target_department": r["target_department"],
+            "phones": phs,
+            "emails": ems,
+            "whatsapp_url": r["whatsapp_url"],
+            "official_url": r["official_url"],
+            "website": r["website"],
+            "manual_pitch_text": r["manual_pitch_text"],
+            "updated_at": r["updated_at"],
+        })
+
+    page_rows = matched[offset_i : offset_i + limit_i]
+    result = {
+        "total": len(matched),
+        "kamu_toki_count": kpi_kamu_toki,
+        "school_hospital_count": kpi_school_hosp,
+        "subcontractor_count": kpi_subcontractor,
+        "urgent_open_count": kpi_urgent_open,
+        "with_contact_count": kpi_with_contact,
+        "top_provinces": sorted(prov_counts.items(), key=lambda kv: kv[1], reverse=True)[:16],
+        "category_counts": cat_counts,
+        "last_updated": last_updated,
+        "rows": page_rows,
+        "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+    }
+    with _QUERY_CACHE_LOCK:
+        if len(_QUERY_CACHE) >= 64:
+            _QUERY_CACHE.clear()
+        _QUERY_CACHE[cache_key] = (time.time(), result)
+    return dict(result)
+
+
+# ---------------------------------------------------------------------------
+# Excel (.xlsx) & CSV Export for Tenders & Subcontractor Signals
+# ---------------------------------------------------------------------------
+def _safe_cell(val: Any) -> str:
+    s = str(val if val is not None else "").strip()
+    if s.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return "'" + s
+    return s
+
+
+def export_tenders_signals_csv_bytes(rows: Sequence[Dict[str, Any]]) -> bytes:
+    buf = io.StringIO()
+    writer = csv.writer(buf, delimiter=";")
+    writer.writerow([
+        "PPE Skoru (0-100)",
+        "Talep / İhale Kategorisi",
+        "İKN / Kayıt No",
+        "İhale / Proje / İhtiyaç Başlığı",
+        "İdare / Kurum / Ana Müteahhit",
+        "Durum & Takvim",
+        "İhale Tarihi",
+        "İl",
+        "İlçe",
+        "Uygun Ticari Ürünler",
+        "Hesaplanan Ünite & Metraj Tahmini",
+        "Tahmini Paket Bütçesi",
+        "Muhatap Birim",
+        "Telefonlar",
+        "WhatsApp",
+        "Kurumsal E-postalar",
+        "Resmi İlan / Başvuru Linki",
+        "Hazır Manuel Teklif Metni",
+    ])
+    for r in rows:
+        prods = " | ".join(p.get("short", "") for p in (r.get("recommended_products") or []))
+        writer.writerow([
+            str(r.get("ppe_score", "")),
+            _safe_cell(r.get("category_short") or r.get("category_label")),
+            _safe_cell(r.get("ikn")),
+            _safe_cell(r.get("title")),
+            _safe_cell(r.get("organization")),
+            _safe_cell(r.get("status_label")),
+            _safe_cell(r.get("tender_date_raw")),
+            _safe_cell(r.get("city")),
+            _safe_cell(r.get("district")),
+            _safe_cell(prods),
+            _safe_cell(r.get("calculated_units_summary")),
+            _safe_cell(r.get("estimated_budget_band")),
+            _safe_cell(r.get("target_department")),
+            _safe_cell(", ".join(r.get("phones") or [])),
+            _safe_cell(r.get("whatsapp_url")),
+            _safe_cell(", ".join(r.get("emails") or [])),
+            _safe_cell(r.get("official_url")),
+            _safe_cell(r.get("manual_pitch_text")),
+        ])
+    return ("\ufeff" + buf.getvalue()).encode("utf-8")
+
+
+def export_tenders_signals_xlsx(rows: Sequence[Dict[str, Any]], dest_path: pathlib.Path | str) -> None:
+    if _xlsxwriter is None:
+        pathlib.Path(dest_path).write_bytes(export_tenders_signals_csv_bytes(rows))
+        return
+    wb = _xlsxwriter.Workbook(str(dest_path))
+    ws = wb.add_worksheet("Guncel Ihale ve Taseron")
+    hdr_fmt = wb.add_format({"bold": True, "bg_color": "#0F172A", "font_color": "#FFFFFF", "border": 1})
+    cell_fmt = wb.add_format({"border": 1, "valign": "top"})
+    headers = [
+        "PPE Skoru",
+        "Kategori",
+        "İKN / Kayıt No",
+        "İhale / Proje Başlığı",
+        "Kurum / Ana Müteahhit",
+        "Durum",
+        "İhale Tarihi",
+        "İl",
+        "İlçe",
+        "Uygun Ürünler",
+        "Hesaplanan Ünite & Metraj",
+        "Tahmini Bütçe Bandı",
+        "Muhatap Birim",
+        "Telefonlar",
+        "WhatsApp",
+        "E-postalar",
+        "Resmi İlan / Başvuru Linki",
+        "Manuel Teklif Metni",
+    ]
+    for col, h in enumerate(headers):
+        ws.write(0, col, h, hdr_fmt)
+        ws.set_column(col, col, 22 if col not in (0, 2, 6, 7, 8) else 15)
+    ws.set_column(3, 4, 38)
+    ws.set_column(10, 11, 34)
+    ws.set_column(17, 17, 48)
+
+    for r_idx, r in enumerate(rows, start=1):
+        prods = " · ".join(p.get("short", "") for p in (r.get("recommended_products") or []))
+        vals = [
+            int(r.get("ppe_score") or 0),
+            _safe_cell(r.get("category_short") or r.get("category_label")),
+            _safe_cell(r.get("ikn")),
+            _safe_cell(r.get("title")),
+            _safe_cell(r.get("organization")),
+            _safe_cell(r.get("status_label")),
+            _safe_cell(r.get("tender_date_raw")),
+            _safe_cell(r.get("city")),
+            _safe_cell(r.get("district")),
+            _safe_cell(prods),
+            _safe_cell(r.get("calculated_units_summary")),
+            _safe_cell(r.get("estimated_budget_band")),
+            _safe_cell(r.get("target_department")),
+            _safe_cell(", ".join(r.get("phones") or [])),
+            _safe_cell(r.get("whatsapp_url")),
+            _safe_cell(", ".join(r.get("emails") or [])),
+            _safe_cell(r.get("official_url")),
+            _safe_cell(r.get("manual_pitch_text")),
+        ]
+        for col, v in enumerate(vals):
+            ws.write(r_idx, col, v, cell_fmt)
+    wb.close()
