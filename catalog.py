@@ -169,7 +169,8 @@ ALIASES: dict[str, str] = {
     'otomotiv': 'car dealer|auto parts store|automotive|truck dealer|motorcycle dealer|automobile|concessionnaire|autohaus|autoteile|autoricambi|automocion|oto galeri|yedek parca|otomotiv yan sanayi',
     'lojistik': 'logistics|transportation service|freight forwarding|shipping company|trucking company|warehouse|cargo|logistique|transport|fret|entrepot|spedition|logistik|trasporti|logistica|transporte|logistiek|nakliyat|nakliye|kargo|antrepo|depolama|gumruk',
     'diş hekimi': 'dentist|dental clinic|dental care|orthodontist|oral surgeon|dentiste|cabinet dentaire|zahnarzt|dentista|tandarts|agiz ve dis|poliklinik',
-    'sağlık': 'hospital|medical center|clinic|doctor|health care|physiotherapy|laboratory|clinique|hopital|medizin|klinik|ospedale|clinica|hospital|tip merkezi|hastane|medikal',
+    'ilaç': 'pharmaceutical|pharmaceutical manufacturer|pharma|farma|biofarma|biopharma|biyoteknoloji|biotech|ilac sanayi|ecza deposu|drug manufacturer|pharmazeutisch|laboratoire pharmaceutique|farmaceutica',
+    'sağlık': 'hospital|medical center|clinic|doctor|health care|physiotherapy|laboratory|clinique|hopital|medizin|klinik|ospedale|clinica|hospital|tip merkezi|hastane|ozel hastane|saglik grubu|medikal',
     'medikal': 'medical supply store|medical equipment|orthotics|hearing aid|materiel medical|medizintechnik|sanitaetshaus|forniture mediche|ortopedia|suministros medicos|medikal|tibbi cihaz',
     'eczane': 'pharmacy|drugstore|optician|pharmacie|apotheke|farmacia|apotheek|optik',
     'market': 'grocery store|supermarket|convenience store|hypermarket|wholesaler|supermarche|epicerie|supermarkt|supermercato|supermercado|toptan gida|bakkal|sarkuteri',
@@ -336,6 +337,11 @@ OSM_SECTOR_FILTERS: dict[str, list[str]] = {
     'eczane': [
         '["amenity"="pharmacy"]',
         '["shop"="chemist"]',
+    ],
+    'ilac': [
+        '["industrial"~"pharmaceutical|chemical|biotechnology"]',
+        '["office"~"pharmaceutical|company|research"]',
+        '["name"~"İlaç|Ilac|Pharma|Farma|Biofarma|Biotech|Ecza",i]',
     ],
     'banka': [
         '["amenity"~"bank|bureau_de_change"]',
@@ -683,7 +689,9 @@ _GENERIC_MODIFIER_WORDS = frozenset({
     'fabrika', 'fabrikasi', 'fabrikalari', 'sanayi', 'ticaret', 'toptan', 'perakende', 'satis', 'bayi', 'bayii',
     'magaza', 'magazasi', 'magazalari', 'dukkan', 'atolye', 'atolyesi', 'merkezi', 'hizmet', 'hizmetleri',
     'sistem', 'sistemleri', 'urun', 'urunleri', 'malzeme', 'malzemeleri', 'ekipman', 'ekipmanlari',
-    'sirket', 'sirketi', 'firma', 'firmasi', 'firmalari', 'grup', 'kurumsal',
+    'sirket', 'sirketi', 'sirketler', 'sirketleri', 'firma', 'firmasi', 'firmalar', 'firmalari',
+    'sektor', 'sektoru', 'sektorleri', 'kurum', 'kurumu', 'kurumlari', 'kurulus', 'kurulusu', 'kuruluslari',
+    'merkezleri', 'depolari', 'grup', 'kurumsal', 'sector', 'industry',
     'manufacturer', 'manufacturers', 'manufacturing', 'maker', 'makers', 'factory', 'factories',
     'wholesaler', 'wholesalers', 'wholesale', 'supplier', 'suppliers', 'supply', 'supplies',
     'store', 'stores', 'shop', 'shops', 'company', 'companies', 'service', 'services', 'equipment',
@@ -820,6 +828,15 @@ def terms(query: str) -> list[str]:
         # matches single-word company/category names without requiring exact 3-word adjacency.
         m_toks = _meaningful_tokens(fp)
         non_generic = [t for t in m_toks if t not in _GENERIC_MODIFIER_WORDS and _stem_intl(_stem_tr(t)) not in _GENERIC_MODIFIER_WORDS]
+        if non_generic and len(non_generic) < len(m_toks):
+            core_fp = ' '.join(non_generic)
+            out.append(core_fp)
+            for ck2 in _resolve_canonical_sectors(core_fp):
+                if ck2 not in canon_keys:
+                    canon_keys.append(ck2)
+                    out.append(ck2)
+                    if ck2 in FOLDED_ALIASES:
+                        out.extend(fold(x) for x in FOLDED_ALIASES[ck2].split('|') if fold(x))
         token_pool = non_generic if non_generic else (m_toks if not canon_keys else [])
         for tok in token_pool:
             if len(tok) >= 3:

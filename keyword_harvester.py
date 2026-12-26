@@ -113,6 +113,11 @@ try:
 except ImportError:  # pragma: no cover
     _mkt = None  # type: ignore[assignment]
 
+try:
+    import pharma_health_engine as _pharma
+except ImportError:  # pragma: no cover
+    _pharma = None  # type: ignore[assignment]
+
 HAS_GLINER = importlib.util.find_spec("gliner") is not None
 
 ROOT = pathlib.Path(__file__).resolve().parent
@@ -1030,10 +1035,17 @@ def expand_keyword_profile(keyword: str) -> Dict[str, Any]:
                     if len(ptok) >= 2:
                         dept_token_vocab.add(ptok)
 
+    _B2B_NOISE_QUALIFIERS = frozenset({
+        "firma", "firmasi", "firmalar", "firmalari", "sirket", "sirketi", "sirketler", "sirketleri",
+        "sektor", "sektoru", "sektorleri", "uretici", "ureticileri", "fabrika", "fabrikalari",
+        "tedarikci", "tedarikcileri", "kurum", "kurumlari", "kurulus", "kuruluslari",
+        "merkezi", "merkezleri", "depolari", "company", "companies", "manufacturer", "manufacturers",
+        "sector", "industry", "suppliers",
+    })
     entity_terms: List[str] = []
     if matched_keys:
         for rem_tok in re.findall(r"[a-z0-9]{3,}", dept_strip_text):
-            if rem_tok not in dept_token_vocab and rem_tok not in entity_terms:
+            if rem_tok not in dept_token_vocab and rem_tok not in _B2B_NOISE_QUALIFIERS and rem_tok not in entity_terms:
                 entity_terms.append(rem_tok)
     is_compound_entity_dept = bool(matched_keys and entity_terms)
     entity_phrase = " ".join(entity_terms)
@@ -1041,7 +1053,45 @@ def expand_keyword_profile(keyword: str) -> Dict[str, Any]:
         # Never pollute Stage-1 entity filter with generic factory/wholesaler fallback words
         b2b_expansion = []
 
-    tokens = [t for t in folded.split() if len(t) >= 2]
+    raw_tokens = [t for t in folded.split() if len(t) >= 2]
+    core_sector_tokens = [t for t in raw_tokens if t not in _B2B_NOISE_QUALIFIERS]
+    tokens = core_sector_tokens if core_sector_tokens else raw_tokens
+    if core_sector_tokens and len(core_sector_tokens) < len(raw_tokens):
+        core_phrase = " ".join(core_sector_tokens)
+        if core_phrase not in synonyms:
+            synonyms.insert(0, core_phrase)
+
+    # Sector-level vertical expansion (Pharma, Biotech, Medical Device, Hospital & Healthcare)
+    if not is_compound_entity_dept:
+        tok_set = set(tokens)
+        is_pest_q = bool(tok_set & {"ilaclama", "bocek", "hasere", "kemirgen", "zirai", "tarim", "veteriner"})
+        if not is_pest_q and (tok_set & {"ilac", "farma", "pharma", "pharmaceutical", "biofarma", "biyoteknoloji", "biotech", "ecza"}):
+            synonyms.extend([
+                "ilaç", "ilac sanayi", "pharma", "pharmaceutical", "farma", "biofarma",
+                "biyoteknoloji", "biotech", "ecza deposu", "pharmaceuticals",
+            ])
+            email_prefixes.extend(["info", "medikal", "medical", "satinalma", "ruhsatlandirma", "pv", "ihracat", "kurumsal"])
+            decision_maker_titles.extend([
+                "Medikal Direktör", "Satın Alma Müdürü", "Ruhsatlandırma Müdürü",
+                "Fabrika Müdürü", "Klinik Araştırma Müdürü", "İş Geliştirme Müdürü", "Genel Müdür",
+            ])
+            dork_tr = "ilaç sanayi farma iletişim"
+            dork_en = "pharmaceutical company biotech"
+        elif tok_set & {"saglik", "hastane", "hastanesi", "hospital", "klinik", "clinic", "medikal", "medical", "tibbi", "healthcare", "laboratuvar"}:
+            if tok_set & {"medikal", "medical", "tibbi"} and not (tok_set & {"saglik", "hastane", "hospital"}):
+                synonyms.extend(["medikal", "tıbbi cihaz", "medical", "medical device", "biyomedikal", "dental", "ortopedi"])
+            else:
+                synonyms.extend([
+                    "sağlık grubu", "özel hastane", "hastane", "hospital", "tıp merkezi",
+                    "klinik", "medikal", "tıbbi cihaz", "healthcare", "medical center", "laboratuvar", "ilaç", "pharma",
+                ])
+            email_prefixes.extend(["info", "satinalma", "kurumsal", "bashekimlik", "medikal", "biyomedikal", "iletisim"])
+            decision_maker_titles.extend([
+                "Başhekim", "Hastane Müdürü", "Satın Alma Müdürü",
+                "Biyomedikal Müdürü", "Medikal Direktör", "Genel Müdür",
+            ])
+            dork_tr = "özel hastane sağlık grubu medikal iletişim"
+            dork_en = "hospital healthcare medical group"
     joined_nospace = "".join(tokens)
     joined_dash = "-".join(tokens)
     if joined_nospace and len(joined_nospace) >= 3:
@@ -1136,9 +1186,14 @@ def _matches_stage1_entity(lead: Dict[str, Any], profile: Dict[str, Any]) -> boo
     # or explicitly "<Brand> <Entity>" in snippet when domain is a corporate/procurement portal
     if len(ent_terms) == 1:
         et = ent_terms[0]
-        if et in company_core:
+        equivs = [et]
+        if et in ("ilac", "farma", "pharma"):
+            equivs = ["ilac", "farma", "pharma", "pharmaceutical", "biofarma", "biyoteknoloji", "biotech", "ecza"]
+        elif et in ("saglik", "hastane"):
+            equivs = ["saglik", "hastane", "hospital", "klinik", "clinic", "tip merkezi", "medikal", "healthcare"]
+        if any(eq in company_core for eq in equivs):
             return True
-        return bool(re.search(rf"\b[a-z0-9]{{3,}}\s+{re.escape(et)}\b", snip_core))
+        return any(bool(re.search(rf"\b[a-z0-9]{{3,}}\s+{re.escape(eq)}\b", snip_core)) for eq in equivs)
     return sum(1 for et in ent_terms if et in f"{company_core} {snip_core}") >= max(1, len(ent_terms) - 1)
 
 
@@ -3989,15 +4044,17 @@ def harvest_phase1_instant(
     legal_data: Dict[str, Any] = {"gleif": [], "wikidata": []}
     maps_data: Dict[str, Any] = {"merged_pois": [], "engines_used": []}
     mkt_data: Dict[str, Any] = {"merchants": [], "platforms_used": [], "direct_stores_parsed": 0}
+    pharma_data: Dict[str, Any] = {"active": False, "leads": [], "crawl_targets": [], "sources_used": []}
     sources_used: List[str] = []
 
     is_comp_q = bool(profile.get("is_compound_entity_dept"))
     entity_lookup_q = profile["entity_phrase"] if is_comp_q else kw_clean
+    pharma_intent = _pharma.classify_pharma_health_intent(entity_lookup_q) if _pharma is not None else {"is_active": False, "allow_pest_control": True}
     use_browser_maps = bool(use_maps and (not profile.get("matched_profiles") or bool(scope_info.get("city"))))
     map_query = f"{entity_lookup_q} {scope_info.get('city') or ''}".strip()
     phase1_pool_timeout = 8.5 if use_browser_maps else (7.2 if is_comp_q else 5.8)
 
-    pool = concurrent.futures.ThreadPoolExecutor(max_workers=7)
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=8)
     try:
         futs: Dict[concurrent.futures.Future[Any], str] = {}
         local_fut: Optional[concurrent.futures.Future[Any]] = None
@@ -4015,6 +4072,8 @@ def harvest_phase1_instant(
             futs[pool.submit(search_ct_domains_by_keyword, profile, scope_info, 12)] = "ct"
         if use_registries:
             futs[pool.submit(_query_legal_registries_sync, entity_lookup_q, scope_info)] = "legal"
+        if _pharma is not None and pharma_intent.get("is_active"):
+            futs[pool.submit(_pharma.harvest_pharma_health_vertical, entity_lookup_q, scope, country, city, min(180, target_limit))] = "pharma_vertical"
         if use_maps:
             futs[pool.submit(_query_smart_maps_sync, map_query, scope_info["is_tr"], searx_url, use_browser_maps, 20, 10.5 if use_browser_maps else 3.5)] = "maps"
         if use_marketplaces and _mkt is not None and (not is_comp_q or bool(marketplace_platforms)):
@@ -4060,6 +4119,10 @@ def harvest_phase1_instant(
                     mkt_data = res
                     for m_badge in (res.get("platforms_used") or []):
                         sources_used.append(m_badge)
+                elif name == "pharma_vertical" and isinstance(res, dict) and res.get("active"):
+                    pharma_data = res
+                    for p_badge in (res.get("sources_used") or []):
+                        sources_used.append(p_badge)
             except Exception:
                 continue
     except concurrent.futures.TimeoutError:
@@ -4187,6 +4250,15 @@ def harvest_phase1_instant(
             if mk_dom and mk_dom not in seen_q_hosts:
                 seen_q_hosts.add(mk_dom)
                 crawl_queue.insert(0, mkq)
+
+    # Attach Authoritative Pharma & Healthcare Vertical Registries (İEİS, AİFD, TİTCK ilaclardb, NIH ClinicalTrials.gov v2, CMS NPPES NPI)
+    if pharma_data.get("leads"):
+        snippet_leads = [*pharma_data["leads"], *snippet_leads]
+    for pq in (pharma_data.get("crawl_targets") or []):
+        p_dom = (urlsplit(pq["url"]).hostname or "").lower().lstrip("www.")
+        if p_dom and p_dom not in seen_q_hosts:
+            seen_q_hosts.add(p_dom)
+            crawl_queue.insert(0, pq)
 
     # Queue local B2B websites that don't yet have target department email for Phase 2 deep crawling!
     prefixes = profile.get("email_prefixes") or []
@@ -4384,6 +4456,11 @@ def harvest_phase1_instant(
             or (r.get("storefront_url") and ((r.get("corporate_ids") or {}).get("vkn") or (r.get("corporate_ids") or {}).get("mersis") or (r.get("corporate_ids") or {}).get("eu_vat")))
         )
     ]
+    if _pharma is not None and pharma_intent.get("is_active") and not pharma_intent.get("allow_pest_control"):
+        scored_valid = [
+            r for r in scored_valid
+            if not _pharma.is_pest_or_agro_noise(r.get("company_name"), r.get("category"), r.get("snippet"), r.get("domain"))
+        ]
     if is_comp_q:
         tier1_comp = [r for r in scored_valid if _passes_compound_two_stage_gate(r, profile)]
         tier2_comp = [r for r in scored_valid if r not in tier1_comp and _matches_stage1_entity(r, profile)]
@@ -4391,9 +4468,22 @@ def harvest_phase1_instant(
     else:
         scored = scored_valid
     city_sort_f = fold_text(scope_info.get("city") or "")
+    is_pharma_sort = bool(_pharma is not None and pharma_intent.get("is_active"))
+    def _pharma_tier(rec: Dict[str, Any]) -> int:
+        if not is_pharma_sort:
+            return 0
+        sts = rec.get("waterfall_stages") or []
+        if any(("İEİS" in st or "AİFD" in st or "TİTCK" in st or "Sağlık-Endeksi" in st) for st in sts):
+            return 0
+        if any(("ClinicalTrials" in st or "NPI" in st) for st in sts):
+            return 1
+        return 2
+
     scored.sort(
         key=lambda r: (
             0 if (not is_comp_q or _passes_compound_two_stage_gate(r, profile)) else 1,
+            1 if (is_pharma_sort and _pharma.is_low_value_public_asm(r.get("company_name"), r.get("emails") or [], r.get("website") or "")) else 0,
+            _pharma_tier(r),
             0 if "Birebir Marka Eşleşmesi" in (r.get("match_reasons") or []) else 1,
             0 if (city_sort_f and city_sort_f in fold_text(f"{r.get('city', '')} {r.get('address', '')} {r.get('company_name', '')}")) else 1,
             -r["relevance_score"],
