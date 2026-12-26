@@ -1522,7 +1522,7 @@ body.flow-home .netsis-menu-ribbon {
 
 .netsis-shortcuts-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 20px 16px;
   justify-items: center;
   align-items: start;
@@ -1530,8 +1530,8 @@ body.flow-home .netsis-menu-ribbon {
 
 @media (max-width: 1240px) {
   .netsis-shortcuts-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 22px 16px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px 16px;
   }
 }
 
@@ -2243,6 +2243,164 @@ button.sm.is-active {
   background: #fffbeb;
   color: #92400e;
   border-color: #fcd34d;
+}
+
+/* Commercial Product & High-Budget Buyer Intelligence Workspace */
+.cb-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 14px;
+}
+
+.cb-actions-bar {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.cb-actions-bar .btn {
+  width: 100%;
+  justify-content: center;
+  min-height: 40px;
+}
+
+.btn-success {
+  background: #059669;
+  color: #ffffff;
+  border: 1px solid #047857;
+}
+
+.btn-success:hover {
+  background: #047857;
+}
+
+.cb-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.cb-kpi-box {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cb-kpi-box span {
+  font-size: 11px;
+  color: #475569;
+  font-weight: 600;
+}
+
+.cb-kpi-box strong {
+  font-size: 16px;
+  color: #0f172a;
+  font-weight: 700;
+}
+
+.cb-repos-panel {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.cb-repos-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.cb-repo-card {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.cb-repo-card strong {
+  font-size: 12.5px;
+  color: #0f172a;
+}
+
+.cb-repo-card p {
+  margin: 0;
+  font-size: 11.5px;
+  color: #475569;
+  line-height: 1.35;
+}
+
+.cb-repo-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cb-prod-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.cb-prod-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #ecfeff;
+  color: #0f766e;
+  border: 1px solid #99f6e4;
+}
+
+.cb-gh-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+  text-decoration: none;
+}
+
+@media (max-width: 960px) {
+  .cb-filter-grid,
+  .cb-repos-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cb-actions-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cb-kpi-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .cb-filter-grid,
+  .cb-repos-grid,
+  .cb-actions-bar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cb-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 

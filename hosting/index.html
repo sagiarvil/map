@@ -7,9 +7,9 @@
   <meta name="description" content="B2B Haritalar mimarisiyle 81 ilde kurumsal firma arama, NACE Rev. 2, WhatsApp, e-Fatura istihbaratı ve ERP cari kartı oluşturma merkezi.">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%230F172A'/%3E%3Crect y='28' width='32' height='4' fill='%23009999'/%3E%3Cpath d='M9 21V10h3.5v4.5h7V10H23v11h-3.5v-4.5h-7V21z' fill='%23fff'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://unpkg.com" crossorigin>
-  <link rel="stylesheet" href="/style.css?v=12.3.0">
+  <link rel="stylesheet" href="/style.css?v=12.4.2">
   <script src="/xlsx-engine.js?v=7.5.5" defer></script>
-  <script src="/app.js?v=12.3.0" defer></script>
+  <script src="/app.js?v=12.4.2" defer></script>
   <script src="/satis.js?v=1.0.0" defer></script>
 </head>
 <body class="flow-home">
@@ -24,6 +24,7 @@
       <button id="flowBackBtn" class="btn btn-secondary sm" type="button" aria-label="Önceki ekrana dön" hidden>← Geri</button>
       <nav class="netsis-menu-ribbon subtle-hide" aria-label="Sistem Menüsü">
         <span data-open-workspace="search" title="Firma &amp; İstihbarat Arama">Firma Arama</span>
+        <span data-open-workspace="commercial_buyers" title="Kahve Hücresi · Karşılama Bankosu · Kongre &amp; Plaza Yüksek Bütçeli Alıcılar (12 GitHub Veri Seti)">Ticari Alıcılar</span>
         <span data-open-workspace="maps_harvester" title="Yandex Harita + Bing Maps + OSM Canlı Kazıma" hidden aria-hidden="true">Canlı Harita</span>
         <span data-open-workspace="marketplace_harvester" title="Trendyol · Hepsiburada · N11 · Sahibinden · Amazon · Alibaba · eBay · Made-in-China Satıcı Kazıma">Pazaryerleri</span>
         <span data-open-workspace="keyword_harvester" title="Anahtar Kelime ile Telefon &amp; Mail Çıkarma">Anahtar Kelime Avcısı</span>
@@ -139,6 +140,15 @@
             </span>
             <span class="netsis-tile-name">Pazaryerleri Avcısı</span>
             <small class="netsis-tile-sub">Sahibinden · Trendyol · HB · N11 · Amazon · Alibaba</small>
+          </button>
+
+          <!-- 08. Ticari Ürün & Yüksek Bütçeli Alıcılar (Kahve Hücresi · Banko · 12 GitHub Repo) -->
+          <button type="button" class="netsis-tile" data-open-workspace="commercial_buyers" title="Kahve Hücresi, Karşılama Bankosu ve Kongre Modülleri için 12 Türkiye GitHub Veri Seti + 1.73M Kurumsal Alıcı Motoru">
+            <span class="netsis-icon-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/><path d="M9 9v.01"/><path d="M9 13v.01"/><path d="M9 17v.01"/></svg>
+            </span>
+            <span class="netsis-tile-name">Ticari Ürün &amp; Alıcılar</span>
+            <small class="netsis-tile-sub">Kahve Hücresi · Banko · 12 GitHub Veri Seti</small>
           </button>
         </div>
       </div>
@@ -1045,6 +1055,146 @@
               </tr>
             </thead>
             <tbody id="kwResultsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================= -->
+    <!-- VIEW 10: Ticari Ürün & Yüksek Bütçeli Alıcı İstihbarat Motoru -->
+    <!-- ============================================================= -->
+    <section id="viewCommercialBuyers" class="flow-workspace" hidden>
+      <div class="netsis-win-titlebar">
+        <div class="netsis-win-left">
+          <span class="netsis-logo-l">T</span>
+          <span class="netsis-win-title">10. Kahve Hücresi · Karşılama Bankosu · Kongre &amp; Plaza Yüksek Bütçeli Alıcı Motoru (12 Türkiye GitHub Veri Seti)</span>
+        </div>
+        <div class="netsis-win-controls">
+          <button type="button" class="netsis-win-ctrl-btn close" title="Kapat" data-trigger-click="flowHomeBtn">✕</button>
+        </div>
+      </div>
+
+      <div class="card search-card">
+        <div class="form-grid cb-filter-grid">
+          <div class="field">
+            <label for="cbProductSelect">Ticari Ürün Grubu</label>
+            <select id="cbProductSelect">
+              <option value="">Tüm Ürünler (Kahve Hücresi + Banko + Kongre)</option>
+              <option value="kahve_hucresi">☕ Kahve Hücresi &amp; Kurumsal Kahve Köşesi</option>
+              <option value="karsilama_bankosu">🏢 Karşılama &amp; Resepsiyon Bankosu</option>
+              <option value="kongre_fuar_stand">🎪 Kongre Bilgi Bankosu &amp; Fuaye Kahve Barı</option>
+              <option value="vip_showroom_lounge">🛋 VIP Müşteri Showroom &amp; Lounge Adası</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="cbSegmentSelect">Ödeme Gücü Yüksek Sektör</label>
+            <select id="cbSegmentSelect">
+              <option value="">Tüm Yüksek Bütçeli Sektörler (12 Dikey)</option>
+              <option value="pharma_congress">İlaç &amp; Biyoteknoloji (Kongre + Plaza + Fabrika)</option>
+              <option value="bist_holding_plaza">BIST / KAP Şirketleri, Holdingler &amp; Büyük Plazalar</option>
+              <option value="factory_osb_industrial">Çok Çalışanlı Fabrikalar, OSB &amp; İhracatçı Sanayi</option>
+              <option value="private_hospital_health_tourism">Özel Hastaneler &amp; Sağlık Turizmi Merkezleri</option>
+              <option value="dental_aesthetic_clinic">Diş / İmplant Poliklinikleri &amp; Estetik Zincirleri</option>
+              <option value="medtech_lab_equipment">Tıbbi Cihaz, Dental İmplant &amp; Laboratuvar</option>
+              <option value="technopark_software_rd">Teknopark / Teknokent, Yazılım, Telekom &amp; Ar-Ge</option>
+              <option value="hotel_congress_venue">5★ Kongre Otelleri, Fuar Merkezleri &amp; Ajanslar</option>
+              <option value="bank_finance_law_hq">Banka, Sigorta, Finans Genel Müdürlükleri &amp; Hukuk</option>
+              <option value="mall_cowork_gyo_airport">AVM, Hazır Ofis / Coworking, GYO &amp; Üniversiteler</option>
+              <option value="auto_plaza_marina">Otomotiv Plazaları, Yetkili Bayiler &amp; Marinalar</option>
+              <option value="fitout_architect_ocs_channel">İç Mimarlık, Ticari Fit-Out &amp; Kahve (OCS) Kanalı</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="cbSourceSelect">GitHub &amp; Kurumsal Veri Kaynağı</label>
+            <select id="cbSourceSelect">
+              <option value="all">12 GitHub Veri Seti + 1.73M Türkiye Kataloğu</option>
+              <option value="github_only">Sadece GitHub Doğrulamalı Kurumlar (BIST · TİTCK · Sağlık · AVM · Banka)</option>
+              <option value="pykap_bist">GitHub: cemsinano/pykap (803 BIST / KAP Dev Şirket &amp; Fabrika)</option>
+              <option value="titck_ilaclardb">GitHub: Tip-Atlasi/ilaclardb + İEİS/AİFD (Ruhsatlı İlaç &amp; Kongre)</option>
+              <option value="turkclinics_health_tourism">GitHub: turkclinicsguide (680 Sağlık Turizmi Hastane &amp; Klinik)</option>
+              <option value="tr_hospitals_json">GitHub: osman-koc/hospitals (568 Özel &amp; Üniversite Hastanesi)</option>
+              <option value="bddk_turkish_banks">GitHub: izzetemredemir/turkish-banks (68 Banka Genel Müdürlüğü)</option>
+              <option value="turkiye_avm_listesi">GitHub: metinagaoglu/Turkiye-AVM-Listesi (189 Türkiye AVM)</option>
+              <option value="tr_universities_json">GitHub: anilozmen/TR-universiteler (200+ Vakıf &amp; Devlet Üniv.)</option>
+              <option value="turkiye_brand_db">GitHub: f/turkiye-brand-db (386 Büyük Türk Markası Genel Merkezi)</option>
+              <option value="eventthing_hotels_venues">GitHub: eventthing-ai/venue-library (Türkiye 4-5★ Kongre Otelleri)</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="cbProvinceSelect">İl (Türkiye 81 İl)</label>
+            <select id="cbProvinceSelect">
+              <option value="">Tüm Türkiye (81 İl)</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="cbContactSelect">İletişim &amp; Bütçe Filtresi</label>
+            <select id="cbContactSelect">
+              <option value="all">Tüm Kurumlar (Ödeme Gücüne Göre Sıralı)</option>
+              <option value="tier_a_plus">Tier-A+ Ultra Bütçe (86+ Puan · Çoklu Ünite)</option>
+              <option value="both">Telefon + E-posta Doğrulanmış</option>
+              <option value="email">Kurumsal E-postalı</option>
+              <option value="phone">Telefonlu / WhatsApp</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="cbSearchInput">Kurum / Plaza / OSB Ara</label>
+            <input id="cbSearchInput" type="search" placeholder="Örn: Holding, İlaç, OSB, AVM, Hastane…" autocomplete="off">
+          </div>
+        </div>
+
+        <div class="cb-actions-bar">
+          <button id="cbSearchBtn" type="button" class="btn btn-primary">Alıcıları Listele</button>
+          <button id="cbToggleReposBtn" type="button" class="btn btn-secondary">📦 12 Türkiye GitHub Veri Deposu</button>
+          <button id="cbSyncGithubBtn" type="button" class="btn btn-secondary">🔄 GitHub Verilerini Güncelle</button>
+          <button id="cbExportXlsxBtn" type="button" class="btn btn-success">Excel İndir (.xlsx)</button>
+          <button id="cbExportCsvBtn" type="button" class="btn btn-secondary">CSV İndir</button>
+        </div>
+
+        <div id="cbReposPanel" class="cb-repos-panel" hidden>
+          <div id="cbReposGrid" class="cb-repos-grid"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="cb-kpi-strip">
+          <div class="cb-kpi-box"><span>Hedef Kurum</span><strong id="cbKpiTotal">0</strong></div>
+          <div class="cb-kpi-box"><span>GitHub Doğrulamalı</span><strong id="cbKpiGithub">0</strong></div>
+          <div class="cb-kpi-box"><span>☕ Kahve Hücresi</span><strong id="cbKpiCoffee">0</strong></div>
+          <div class="cb-kpi-box"><span>🏢 Karşılama Bankosu</span><strong id="cbKpiDesk">0</strong></div>
+          <div class="cb-kpi-box"><span>🎪 Kongre Harcayan</span><strong id="cbKpiCongress">0</strong></div>
+          <div class="cb-kpi-box"><span>🎯 Tel + Mail</span><strong id="cbKpiBoth">0</strong></div>
+        </div>
+
+        <div id="cbProvinceStrip" class="district-strip" style="margin-bottom:10px"></div>
+
+        <div class="kw-table-toolbar">
+          <span id="cbStatusSummary" style="font-size:12.5px; font-weight:600; color:var(--text)">Hazır</span>
+          <div class="kw-pager">
+            <button id="cbPrevBtn" type="button" class="btn btn-secondary sm" disabled>← Önceki</button>
+            <span id="cbPageInfo" style="font-size:12px; color:var(--muted)">1 / 1</span>
+            <button id="cbNextBtn" type="button" class="btn btn-secondary sm" disabled>Sonraki →</button>
+          </div>
+        </div>
+
+        <div class="table-wrap" style="max-height:64vh; overflow:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>Kurum / Fabrika / Plaza</th>
+                <th>Ödeme Gücü &amp; Sektör</th>
+                <th>Uygun Ürün &amp; Ünite Kapsamı</th>
+                <th>Muhatap Departman</th>
+                <th>Telefon &amp; WhatsApp</th>
+                <th>Kurumsal E-posta &amp; Web</th>
+                <th>İşlem</th>
+              </tr>
+            </thead>
+            <tbody id="cbResultsBody"></tbody>
           </table>
         </div>
       </div>

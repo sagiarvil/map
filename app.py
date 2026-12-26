@@ -36,6 +36,10 @@ from urllib.parse import parse_qs, urlsplit
 import catalog
 import engine
 try:
+    import commercial_buyer_engine
+except ImportError:  # pragma: no cover
+    commercial_buyer_engine = None  # type: ignore[assignment]
+try:
     import industrial_engine
 except ImportError:  # pragma: no cover
     industrial_engine = None  # type: ignore[assignment]
@@ -762,6 +766,24 @@ class Handler(BaseHTTPRequestHandler):
                     )
                 )
                 return
+            if p.path == '/api/industrial/commercial_buyers/sources' and commercial_buyer_engine is not None:
+                self.out(commercial_buyer_engine.get_github_repositories_catalog(DATA / 'leads.sqlite3'))
+                return
+            if p.path == '/api/industrial/commercial_buyers' and commercial_buyer_engine is not None:
+                self.out(
+                    commercial_buyer_engine.query_commercial_buyers(
+                        s,
+                        product=q.get('product', [''])[0],
+                        segment=q.get('segment', [''])[0],
+                        source_filter=q.get('source_filter', ['all'])[0],
+                        province=q.get('province', [''])[0],
+                        contact_mode=q.get('contact_mode', ['all'])[0],
+                        search_q=q.get('q', [''])[0],
+                        offset=int(q.get('offset', ['0'])[0]),
+                        limit=int(q.get('limit', ['100'])[0]),
+                    )
+                )
+                return
             if p.path.startswith('/api/industrial/') and industrial_engine is None:
                 self.out({'error': 'Endüstriyel modül bu sunucuda devre dışı', 'module': 'industrial_engine'}, 503)
                 return
@@ -1271,6 +1293,73 @@ class Handler(BaseHTTPRequestHandler):
                     keyword_harvester.export_harvest_csv_bytes(records, kw),
                     'text/csv; charset=utf-8',
                     extra={'Content-Disposition': 'attachment; filename="anahtar-kelime-cikti.csv"'},
+                )
+                return
+            if p == '/api/industrial/commercial_buyers' and commercial_buyer_engine is not None:
+                self.out(
+                    commercial_buyer_engine.query_commercial_buyers(
+                        s,
+                        product=str(d.get('product', '')).strip(),
+                        segment=str(d.get('segment', '')).strip(),
+                        source_filter=str(d.get('source_filter', 'all')).strip(),
+                        province=str(d.get('province', '')).strip(),
+                        contact_mode=str(d.get('contact_mode', 'all')).strip(),
+                        search_q=str(d.get('q', '')).strip(),
+                        offset=int(d.get('offset', 0)),
+                        limit=int(d.get('limit', 100)),
+                    )
+                )
+                return
+            if p == '/api/industrial/commercial_buyers/sync' and commercial_buyer_engine is not None:
+                self.out(commercial_buyer_engine.sync_github_commercial_repositories(DATA / 'leads.sqlite3'))
+                return
+            if p == '/api/industrial/commercial_buyers/export.xlsx' and commercial_buyer_engine is not None:
+                rows_exp = d.get('rows')
+                if not isinstance(rows_exp, list) or not rows_exp:
+                    q_res = commercial_buyer_engine.query_commercial_buyers(
+                        s,
+                        product=str(d.get('product', '')).strip(),
+                        segment=str(d.get('segment', '')).strip(),
+                        source_filter=str(d.get('source_filter', 'all')).strip(),
+                        province=str(d.get('province', '')).strip(),
+                        contact_mode=str(d.get('contact_mode', 'all')).strip(),
+                        search_q=str(d.get('q', '')).strip(),
+                        offset=0,
+                        limit=500,
+                    )
+                    rows_exp = q_res.get('rows', [])
+                with tempfile.NamedTemporaryFile(prefix='cb_xlsx_', suffix='.xlsx', delete=False) as tf:
+                    tmp_xlsx = Path(tf.name)
+                try:
+                    commercial_buyer_engine.export_commercial_buyers_xlsx(rows_exp, tmp_xlsx)
+                    xlsx_bytes = tmp_xlsx.read_bytes()
+                finally:
+                    tmp_xlsx.unlink(missing_ok=True)
+                self.send_data(
+                    xlsx_bytes,
+                    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    extra={'Content-Disposition': 'attachment; filename="ticari-urun-alicilari.xlsx"'},
+                )
+                return
+            if p == '/api/industrial/commercial_buyers/export.csv' and commercial_buyer_engine is not None:
+                rows_csv = d.get('rows')
+                if not isinstance(rows_csv, list) or not rows_csv:
+                    q_res = commercial_buyer_engine.query_commercial_buyers(
+                        s,
+                        product=str(d.get('product', '')).strip(),
+                        segment=str(d.get('segment', '')).strip(),
+                        source_filter=str(d.get('source_filter', 'all')).strip(),
+                        province=str(d.get('province', '')).strip(),
+                        contact_mode=str(d.get('contact_mode', 'all')).strip(),
+                        search_q=str(d.get('q', '')).strip(),
+                        offset=0,
+                        limit=500,
+                    )
+                    rows_csv = q_res.get('rows', [])
+                self.send_data(
+                    commercial_buyer_engine.export_commercial_buyers_csv_bytes(rows_csv),
+                    'text/csv; charset=utf-8',
+                    extra={'Content-Disposition': 'attachment; filename="ticari-urun-alicilari.csv"'},
                 )
                 return
             if p == '/api/industrial/dedup':

@@ -4618,6 +4618,7 @@
   const WORKSPACES = {
     launchpad: { id: 'viewLaunchpad', breadcrumb: 'B2B Haritalar', title: 'Kısayollarım', taskbarTitle: 'Masaüstü' },
     search: { id: 'viewSearch', breadcrumb: 'B2B Haritalar / İstihbarat', title: '01. Firma & İstihbarat Arama', taskbarTitle: 'B2B Haritalar \\ Firma Arama' },
+    commercial_buyers: { id: 'viewCommercialBuyers', breadcrumb: 'B2B Haritalar / Ticari Ürün Alıcıları', title: '10. Kahve Hücresi & Karşılama Bankosu Alıcıları', taskbarTitle: 'B2B Haritalar \\ Ticari Alıcılar' },
     maps_harvester: { id: 'viewKeywordHarvester', breadcrumb: 'B2B Haritalar / Canlı Harita Avcısı', title: '08. Canlı Harita Avcısı (Yandex · Bing · OSM)', taskbarTitle: 'B2B Haritalar \\ Canlı Harita Avcısı' },
     marketplace_harvester: { id: 'viewKeywordHarvester', breadcrumb: 'B2B Haritalar / Pazaryerleri Avcısı', title: '09. Pazaryerleri Avcısı (TR & Global Satıcılar)', taskbarTitle: 'B2B Haritalar \\ Pazaryerleri Avcısı' },
     keyword_harvester: { id: 'viewKeywordHarvester', breadcrumb: 'B2B Haritalar / Anahtar Kelime Avcısı', title: '07. Tier-0 Anahtar Kelime Telefon & Mail Avcısı', taskbarTitle: 'B2B Haritalar \\ Anahtar Kelime Avcısı' },
@@ -4731,6 +4732,10 @@
     if (key === 'database') {
       renderDatabaseStats();
       loadDuckDbAnalytics();
+    }
+
+    if (key === 'commercial_buyers' && typeof window.__loadCommercialBuyers === 'function') {
+      window.__loadCommercialBuyers();
     }
 
     if (key === 'export') {
@@ -5204,6 +5209,10 @@
     $('flowBackBtn').addEventListener('click', flowBack);
     $('headerSearchJumpBtn').addEventListener('click', () => openWorkspace('search'));
     $('headerExportJumpBtn').addEventListener('click', () => {
+      if (activeWorkspace === 'commercial_buyers' && $('cbExportXlsxBtn')) {
+        $('cbExportXlsxBtn').click();
+        return;
+      }
       if (['keyword_harvester', 'marketplace_harvester', 'maps_harvester'].includes(activeWorkspace) && $('kwExportXlsxBtn')) {
         $('kwExportXlsxBtn').click();
         return;
@@ -5288,8 +5297,15 @@
         if (e.key === 'Enter') {
           const q = netsisSearch.value.trim();
           const naceM = q.match(/^(?:nace\s*)?(\d{2}(?:\.\d{1,2})*)$/i);
-          const isDeptOrExec = /\b(sat[ıi]n\s*alma|sat[ıi]nalma|procurement|purchasing|ihracat|export|ithalat|insan\s*kaynaklar[ıi]|muhasebe|efatura|e-fatura|finans\s*m[üu]d|lojistik\s*m[üu]d|[üu]retim\s*m[üu]d|fabrika\s*m[üu]d|genel\s*m[üu]d|ceo|cfo|cto|ihale|teklif|ruhsatland[ıi]rma|klinik\s*ara[şs]t[ıi]rma)\b/i.test(q);
-          if (naceM) {
+          const isCommercialFitout = /\b(kahve\s*h[üu]cresi|kahve\s*k[öo][şs]esi|kar[şs][ıi]lama\s*banko|resepsiyon\s*banko|kongre\s*banko|kongre\s*stand)\b/i.test(q);
+          const isDeptOrExec = /\b(sat[ıi]n\s*alma|sat[ıi]nalma|idari\s*i[şs]ler|tesis\s*y[öo]netim|mimari\s*proje|procurement|purchasing|ihracat|export|ithalat|insan\s*kaynaklar[ıi]|muhasebe|efatura|e-fatura|finans\s*m[üu]d|lojistik\s*m[üu]d|[üu]retim\s*m[üu]d|fabrika\s*m[üu]d|genel\s*m[üu]d|ceo|cfo|cto|ihale|teklif|ruhsatland[ıi]rma|klinik\s*ara[şs]t[ıi]rma)\b/i.test(q);
+          if (isCommercialFitout) {
+            if ($('cbSearchInput')) $('cbSearchInput').value = '';
+            if ($('cbProductSelect')) {
+              $('cbProductSelect').value = /banko/i.test(q) ? 'karsilama_bankosu' : (/kongre/i.test(q) ? 'kongre_fuar_stand' : 'kahve_hucresi');
+            }
+            openWorkspace('commercial_buyers');
+          } else if (naceM) {
             if ($('sectorInput')) $('sectorInput').value = '';
             if ($('naceInput')) $('naceInput').value = naceM[1];
             openWorkspace('search');
@@ -6503,6 +6519,394 @@
     if (exportCsvBtn) exportCsvBtn.addEventListener('click', () => triggerExport('csv'));
   }
 
+  function initCommercialBuyersController() {
+    const viewEl = $('viewCommercialBuyers');
+    if (!viewEl) return;
+
+    const prodSel = $('cbProductSelect');
+    const segSel = $('cbSegmentSelect');
+    const srcSel = $('cbSourceSelect');
+    const provSel = $('cbProvinceSelect');
+    const contactSel = $('cbContactSelect');
+    const searchInp = $('cbSearchInput');
+    const searchBtn = $('cbSearchBtn');
+    const toggleReposBtn = $('cbToggleReposBtn');
+    const syncBtn = $('cbSyncGithubBtn');
+    const expXlsxBtn = $('cbExportXlsxBtn');
+    const expCsvBtn = $('cbExportCsvBtn');
+    const reposPanel = $('cbReposPanel');
+    const reposGrid = $('cbReposGrid');
+    const tbody = $('cbResultsBody');
+    const prevBtn = $('cbPrevBtn');
+    const nextBtn = $('cbNextBtn');
+    const pageInfo = $('cbPageInfo');
+    const statusSum = $('cbStatusSummary');
+    const provStrip = $('cbProvinceStrip');
+
+    if (provSel && provSel.options.length <= 1) {
+      for (const p of TR_PROVINCES) {
+        const opt = document.createElement('option');
+        opt.value = p;
+        opt.textContent = p;
+        provSel.appendChild(opt);
+      }
+    }
+
+    const cbState = {
+      offset: 0,
+      limit: 100,
+      total: 0,
+      rows: [],
+      reposLoaded: false,
+      hasQueried: false,
+      seq: 0,
+      abortCtrl: null,
+    };
+
+    async function loadGithubReposCatalog(force = false) {
+      if (cbState.reposLoaded && !force) return;
+      if (!turboConnected) await probeTurboBridge(true);
+      if (!turboConnected || !reposGrid) return;
+      try {
+        const cat = await turboApi('industrial/commercial_buyers/sources', undefined, 15000);
+        const repos = Array.isArray(cat.repositories) ? cat.repositories : [];
+        reposGrid.replaceChildren();
+        for (const rp of repos) {
+          const card = el('div', null, 'cb-repo-card');
+          const top = el('div');
+          top.appendChild(el('strong', rp.title || rp.repo));
+          const desc = el('p', rp.use_case || '');
+          top.appendChild(desc);
+          card.appendChild(top);
+
+          const foot = el('div', null, 'cb-repo-foot');
+          const link = el('a', `↗ ${rp.repo}`, 'cb-gh-badge');
+          link.href = rp.repo_url;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          foot.appendChild(link);
+
+          const cntTxt = rp.indexed_in_db > 0 ? `${fmt(rp.indexed_in_db)} DB / ${fmt(rp.tr_records)} TR` : `${fmt(rp.tr_records)} TR Kayıt`;
+          const filterBtn = el('button', `${cntTxt} · Filtrele`, 'btn btn-secondary sm');
+          filterBtn.type = 'button';
+          filterBtn.addEventListener('click', () => {
+            if (srcSel && Array.from(srcSel.options).some(o => o.value === rp.id)) {
+              srcSel.value = rp.id;
+            } else if (srcSel) {
+              srcSel.value = 'github_only';
+            }
+            cbState.offset = 0;
+            runCommercialQuery();
+          });
+          foot.appendChild(filterBtn);
+          card.appendChild(foot);
+          reposGrid.appendChild(card);
+        }
+        cbState.reposLoaded = true;
+      } catch (err) {
+        console.warn('GitHub repos catalog load warning:', err);
+      }
+    }
+
+    function renderCommercialRows(data) {
+      const rows = Array.isArray(data.rows) ? data.rows : [];
+      cbState.rows = rows;
+      cbState.total = Number(data.total || 0);
+      if ($('cbKpiTotal')) $('cbKpiTotal').textContent = fmt(data.total || 0);
+      if ($('cbKpiGithub')) $('cbKpiGithub').textContent = fmt(data.github_verified || 0);
+      if ($('cbKpiCoffee')) $('cbKpiCoffee').textContent = fmt(data.coffee_pod_buyers || 0);
+      if ($('cbKpiDesk')) $('cbKpiDesk').textContent = fmt(data.reception_desk_buyers || 0);
+      if ($('cbKpiCongress')) $('cbKpiCongress').textContent = fmt(data.congress_spenders || 0);
+      if ($('cbKpiBoth')) $('cbKpiBoth').textContent = fmt(data.with_both_contacts || 0);
+
+      const totalPages = Math.max(1, Math.ceil(cbState.total / cbState.limit));
+      const curPage = Math.floor(cbState.offset / cbState.limit) + 1;
+      if (pageInfo) pageInfo.textContent = `${curPage} / ${fmt(totalPages)} (${fmt(cbState.total)} kurum)`;
+      if (prevBtn) prevBtn.disabled = cbState.offset <= 0;
+      if (nextBtn) nextBtn.disabled = cbState.offset + cbState.limit >= cbState.total;
+      if (statusSum) {
+        statusSum.textContent = `${fmt(cbState.total)} yüksek ödeme niyetli kurum listelendi (${Math.round(data.elapsed_ms || 0)} ms).`;
+      }
+
+      if (provStrip) {
+        provStrip.replaceChildren();
+        const topProvs = Array.isArray(data.top_provinces) ? data.top_provinces : [];
+        if (topProvs.length > 0) {
+          const allChip = el('button', `Tüm Türkiye (${fmt(cbState.total)})`, `chip ${!provSel.value ? 'active' : ''}`);
+          allChip.type = 'button';
+          allChip.addEventListener('click', () => { provSel.value = ''; cbState.offset = 0; runCommercialQuery(); });
+          provStrip.appendChild(allChip);
+          for (const [pName, pCnt] of topProvs.slice(0, 12)) {
+            const cBtn = el('button', `${pName} (${fmt(pCnt)})`, `chip ${provSel.value === pName ? 'active' : ''}`);
+            cBtn.type = 'button';
+            cBtn.addEventListener('click', () => { provSel.value = pName; cbState.offset = 0; runCommercialQuery(); });
+            provStrip.appendChild(cBtn);
+          }
+        }
+      }
+
+      tbody.replaceChildren();
+      if (!rows.length) {
+        const tr = el('tr');
+        const td = el('td', 'Seçili filtreye uygun kurum bulunamadı. Filtreleri genişletebilirsiniz.');
+        td.colSpan = 7;
+        td.style.textAlign = 'center';
+        td.style.padding = '22px';
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+        return;
+      }
+
+      for (const r of rows) {
+        const tr = el('tr');
+
+        // 1. Kurum / Fabrika / Plaza
+        const tdFirm = el('td');
+        tdFirm.appendChild(el('div', r.name, 'firm-name'));
+        const locTxt = [r.district, r.city].filter(Boolean).join(', ');
+        if (locTxt) tdFirm.appendChild(el('div', locTxt, 'firm-addr'));
+        if (r.github_badge) {
+          if (r.github_repo_url) {
+            const ghA = el('a', r.github_badge, 'cb-gh-badge');
+            ghA.href = r.github_repo_url;
+            ghA.target = '_blank';
+            ghA.rel = 'noopener noreferrer';
+            tdFirm.appendChild(ghA);
+          } else {
+            tdFirm.appendChild(el('span', r.github_badge, 'cb-gh-badge'));
+          }
+        }
+        tr.appendChild(tdFirm);
+
+        // 2. Ödeme Gücü & Sektör
+        const tdScore = el('td');
+        tdScore.appendChild(el('span', `${r.payment_intent_score} Puan · ${r.budget_tier || ''}`, 'badge mx-ok'));
+        tdScore.appendChild(el('div', r.segment_label || r.category || '', 'cat-label'));
+        if (r.nace_code) {
+          const nb = el('span', `NACE: ${r.nace_code}`, 'badge nace');
+          nb.title = r.nace_title || '';
+          tdScore.appendChild(nb);
+        }
+        tr.appendChild(tdScore);
+
+        // 3. Uygun Ürün & Ünite Kapsamı
+        const tdProd = el('td');
+        const pillWrap = el('div', null, 'cb-prod-pills');
+        for (const p of (r.recommended_products || [])) {
+          pillWrap.appendChild(el('span', p.short, 'cb-prod-pill'));
+        }
+        tdProd.appendChild(pillWrap);
+        tdProd.appendChild(el('div', r.estimated_scope || '', 'firm-addr'));
+        tr.appendChild(tdProd);
+
+        // 4. Muhatap Departman
+        const tdDept = el('td');
+        tdDept.appendChild(el('div', r.target_departments || 'İdari İşler · Satın Alma', 'cat-label'));
+        tr.appendChild(tdDept);
+
+        // 5. Telefon & WhatsApp
+        const tdPh = el('td');
+        const phs = r.phones || [];
+        if (phs.length) {
+          const cl = el('div', null, 'contact-list');
+          for (const ph of phs.slice(0, 2)) cl.appendChild(el('span', ph, 'contact-item'));
+          if (r.whatsapp_url) {
+            const wa = el('a', '💬 WhatsApp', 'wa-btn');
+            wa.href = r.whatsapp_url;
+            wa.target = '_blank';
+            wa.rel = 'noopener noreferrer';
+            cl.appendChild(wa);
+          }
+          tdPh.appendChild(cl);
+        } else {
+          tdPh.appendChild(el('span', '—', 'contact-empty'));
+        }
+        tr.appendChild(tdPh);
+
+        // 6. Kurumsal E-posta & Web
+        const tdEm = el('td');
+        const ems = (r.emails || []).filter(isUsableCommercialEmail);
+        const clEm = el('div', null, 'contact-list');
+        for (const em of ems.slice(0, 2)) clEm.appendChild(el('span', em, 'contact-item'));
+        if (r.website) {
+          try {
+            const u = new URL(r.website);
+            const a = el('a', u.hostname.replace(/^www\./, '') + ' ↗', 'ext-link');
+            a.href = u.href;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            clEm.appendChild(a);
+          } catch (urlErr) {
+            console.debug('Skip malformed URL', urlErr);
+          }
+        }
+        if (!clEm.childNodes.length) clEm.appendChild(el('span', '—', 'contact-empty'));
+        tdEm.appendChild(clEm);
+        tr.appendChild(tdEm);
+
+        // 7. İşlem (Karar Verici Derin Tarama + Cari Kart)
+        const tdAct = el('td');
+        const actWrap = el('div', null, 'contact-list');
+        const harvBtn = el('button', '🎯 Karar Verici Bul', 'btn btn-primary sm');
+        harvBtn.type = 'button';
+        harvBtn.title = 'Bu kurumun İdari İşler, Kongre veya Satın Alma yetkililerini ve doğrulanmış e-postalarını canlı çıkar';
+        harvBtn.addEventListener('click', () => {
+          const cleanFirm = String(r.name || '').replace(/\s*\(BIST:\s*[A-Z0-9]+\)\s*/i, '').trim();
+          if ($('kwInput')) $('kwInput').value = cleanFirm;
+          if ($('kwScopeSelect')) $('kwScopeSelect').value = 'tr';
+          if ($('kwCityInput')) $('kwCityInput').value = r.city || '';
+          openWorkspace('keyword_harvester');
+          if ($('kwHarvestBtn')) $('kwHarvestBtn').click();
+        });
+        actWrap.appendChild(harvBtn);
+
+        const cariBtn = el('button', '+ Cari Kart', 'btn btn-secondary sm');
+        cariBtn.type = 'button';
+        cariBtn.addEventListener('click', () => {
+          openQuickPartyModal({
+            name: r.name,
+            city: r.city,
+            district: r.district,
+            address: r.address,
+            phones: r.phones || [],
+            emails: ems,
+            nace_code: r.nace_code,
+            efatura: true,
+          }, currentFilters());
+        });
+        actWrap.appendChild(cariBtn);
+        tdAct.appendChild(actWrap);
+        tr.appendChild(tdAct);
+
+        tbody.appendChild(tr);
+      }
+    }
+
+    async function runCommercialQuery() {
+      const mySeq = ++cbState.seq;
+      if (cbState.abortCtrl) {
+        cbState.abortCtrl.abort();
+      }
+      const ctrl = new AbortController();
+      cbState.abortCtrl = ctrl;
+      if (searchBtn) {
+        searchBtn.disabled = true;
+        searchBtn.textContent = 'Taranıyor…';
+      }
+      if (statusSum) statusSum.textContent = 'Filtreye göre kurumlar sorgulanıyor…';
+      try {
+        if (!turboConnected) await probeTurboBridge(true);
+        if (mySeq !== cbState.seq) return;
+        if (!turboConnected) {
+          if (statusSum) statusSum.textContent = 'Sunucu bağlantısı bekleniyor…';
+          return;
+        }
+        const data = await turboApi('industrial/commercial_buyers', {
+          product: prodSel ? prodSel.value : '',
+          segment: segSel ? segSel.value : '',
+          source_filter: srcSel ? srcSel.value : 'all',
+          province: provSel ? provSel.value : '',
+          contact_mode: contactSel ? contactSel.value : 'all',
+          q: searchInp ? searchInp.value.trim() : '',
+          offset: cbState.offset,
+          limit: cbState.limit,
+        }, 35000, ctrl.signal);
+        if (mySeq !== cbState.seq) return;
+        cbState.hasQueried = true;
+        renderCommercialRows(data);
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+        if (mySeq !== cbState.seq) return;
+        if (statusSum) statusSum.textContent = 'Sorgu hatası: ' + (err.message || err);
+      } finally {
+        if (mySeq === cbState.seq && searchBtn) {
+          searchBtn.disabled = false;
+          searchBtn.textContent = 'Alıcıları Listele';
+        }
+      }
+    }
+
+    async function exportCommercialFile(ext) {
+      if (!turboConnected) await probeTurboBridge(true);
+      if (!turboConnected) return;
+      try {
+        const res = await fetch(`${LOCAL_API}/api/industrial/commercial_buyers/export.${ext}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Local-Token': turboToken },
+          body: JSON.stringify({
+            product: prodSel ? prodSel.value : '',
+            segment: segSel ? segSel.value : '',
+            source_filter: srcSel ? srcSel.value : 'all',
+            province: provSel ? provSel.value : '',
+            contact_mode: contactSel ? contactSel.value : 'all',
+            q: searchInp ? searchInp.value.trim() : '',
+            rows: cbState.rows,
+          }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `ticari-urun-alicilari.${ext}`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      } catch (err) {
+        if (statusSum) statusSum.textContent = 'İhracat hatası: ' + (err.message || err);
+      }
+    }
+
+    if (searchBtn) searchBtn.addEventListener('click', () => { cbState.offset = 0; runCommercialQuery(); });
+    for (const sel of [prodSel, segSel, srcSel, provSel, contactSel]) {
+      if (sel) sel.addEventListener('change', () => { cbState.offset = 0; runCommercialQuery(); });
+    }
+    if (searchInp) {
+      searchInp.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          cbState.offset = 0;
+          runCommercialQuery();
+        }
+      });
+    }
+    if (toggleReposBtn && reposPanel) {
+      toggleReposBtn.addEventListener('click', () => {
+        reposPanel.hidden = !reposPanel.hidden;
+        if (!reposPanel.hidden) loadGithubReposCatalog(false);
+      });
+    }
+    if (syncBtn) {
+      syncBtn.addEventListener('click', async () => {
+        syncBtn.disabled = true;
+        syncBtn.textContent = '⏳ 12 GitHub Deposu Eşitleniyor…';
+        try {
+          if (!turboConnected) await probeTurboBridge(true);
+          const syncRes = await turboApi('industrial/commercial_buyers/sync', {}, 90000);
+          await loadGithubReposCatalog(true);
+          cbState.offset = 0;
+          await runCommercialQuery();
+          if (statusSum && syncRes) {
+            statusSum.textContent = `✓ GitHub eşitlemesi tamamlandı: ${fmt(syncRes.upserted || 0)} kurum güncellendi (${fmt(syncRes.cross_enriched_with_1_73m || 0)} kurum 1.73M iletişim verisiyle birleştirildi).`;
+          }
+        } catch (err) {
+          if (statusSum) statusSum.textContent = 'GitHub eşitleme uyarısı: ' + (err.message || err);
+        } finally {
+          syncBtn.disabled = false;
+          syncBtn.textContent = '🔄 GitHub Verilerini Güncelle';
+        }
+      });
+    }
+    if (prevBtn) prevBtn.addEventListener('click', () => { cbState.offset = Math.max(0, cbState.offset - cbState.limit); runCommercialQuery(); });
+    if (nextBtn) nextBtn.addEventListener('click', () => { cbState.offset += cbState.limit; runCommercialQuery(); });
+    if (expXlsxBtn) expXlsxBtn.addEventListener('click', () => exportCommercialFile('xlsx'));
+    if (expCsvBtn) expCsvBtn.addEventListener('click', () => exportCommercialFile('csv'));
+
+    window.__loadCommercialBuyers = () => {
+      loadGithubReposCatalog(false);
+      if (!cbState.hasQueried) runCommercialQuery();
+    };
+  }
+
   // Bootstrap Application (Synchronous UI init first so controls are never blank or unresponsive)
   async function boot() {
     initMotion();
@@ -6516,6 +6920,7 @@
     const initialCity = $('citySelect') ? $('citySelect').value : '__all__';
     populateDistricts(initialCity !== '__all__' ? initialCity : '');
     bindEvents();
+    initCommercialBuyersController();
     resetResultsView();
 
     try {

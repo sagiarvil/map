@@ -327,6 +327,57 @@ KEYWORD_KNOWLEDGE_GRAPH: Dict[str, Dict[str, Any]] = {
         "dork_en": "human resources",
         "dork_tr": "insan kaynakları ik",
     },
+    "idari işler": {
+        "synonyms": [
+            "idari işler", "idari isler", "tesis yönetimi", "tesis yonetimi", "bina yönetimi",
+            "facility management", "workplace", "ofis yönetimi", "administrative affairs", "teknik hizmetler",
+        ],
+        "b2b_expansion": ["holding", "fabrika", "sanayi", "plaza", "hastane", "genel müdürlük"],
+        "decision_maker_titles": [
+            "İdari İşler Müdürü", "Tesis Yönetimi Müdürü", "İdari İşler ve Satın Alma Müdürü",
+            "Workplace Manager", "Facility Manager", "Teknik ve İdari İşler Müdürü",
+        ],
+        "email_prefixes": [
+            "idariisler", "idari.isler", "idari", "tesis", "facility", "facilities",
+            "workplace", "teknik", "operasyon", "satinalma",
+        ],
+        "url_slugs": ["idari-isler", "kurumsal", "yonetim", "ekibimiz", "hakkimizda", "iletisim", "contact"],
+        "dork_en": "facility management administrative affairs",
+        "dork_tr": "idari işler tesis yönetimi",
+    },
+    "kongre": {
+        "synonyms": [
+            "kongre", "sempozyum", "etkinlik", "kurumsal iletişim", "lansman",
+            "congress", "event management", "corporate communications", "medical affairs",
+        ],
+        "b2b_expansion": ["ilaç", "pharma", "medikal", "otel", "organizasyon"],
+        "decision_maker_titles": [
+            "Kongre ve Etkinlik Yöneticisi", "Kurumsal İletişim Müdürü", "Pazarlama Müdürü",
+            "Medikal Direktör", "Event Manager", " Ürün Müdürü",
+        ],
+        "email_prefixes": [
+            "kongre", "etkinlik", "event", "events", "kurumsaliletisim",
+            "pazarlama", "marketing", "medikal", "iletisim",
+        ],
+        "url_slugs": ["etkinlik", "kongre", "kurumsal-iletisim", "medikal", "iletisim", "contact"],
+        "dork_en": "congress event manager pharma",
+        "dork_tr": "kongre etkinlik kurumsal iletişim",
+    },
+    "mimari proje": {
+        "synonyms": [
+            "mimari proje", "inşaat emlak", "yatırım", "şube açılış", "konsept",
+            "store development", "construction", "fit out", "uygulama projesi",
+        ],
+        "b2b_expansion": ["banka", "perakende", "zincir", "otel", "hastane", "mimarlık"],
+        "decision_maker_titles": [
+            "Mimari Proje Müdürü", "İnşaat ve Emlak Müdürü", "Yatırımlar Direktörü",
+            "Mağaza Geliştirme Müdürü", "Teknik Müdür",
+        ],
+        "email_prefixes": ["mimari", "proje", "yatirim", "insaat", "emlak", "teknik", "satinalma"],
+        "url_slugs": ["projeler", "yatirimci-iliskileri", "kurumsal", "iletisim", "contact"],
+        "dork_en": "architecture construction project manager",
+        "dork_tr": "mimari proje inşaat emlak yatırım",
+    },
     "muhasebe": {
         "synonyms": ["muhasebe", "finans", "mali işler", "accounting", "finance", "billing", "efatura", "e-fatura"],
         "b2b_expansion": [],
