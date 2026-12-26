@@ -1259,8 +1259,12 @@ async def fetch_marketplace_merchants_intelligence(
     reg_norm = ",".join(sorted({str(r).lower() for r in (regions or ("tr", "global"))}))
     plat_norm = ",".join(sorted({k.lower() for k in (platform_keys or ())}))
     want_regions = {str(r).lower() for r in (regions or ("tr", "global"))}
+    if scope == "tr":
+        want_regions = {"tr"}
+    elif scope == "world":
+        want_regions = {"global"}
     key_filter = {k.lower() for k in (platform_keys or ())}
-    cache_key = "haritalar:mkt:v9:" + hashlib.md5(f"{q.lower()}|{scope}|{country.lower()}|{city.lower()}|{reg_norm}|{plat_norm}".encode()).hexdigest()
+    cache_key = "haritalar:mkt:v9:" + hashlib.md5(f"{q.lower()}|{scope}|{country.lower()}|{city.lower()}|{','.join(sorted(want_regions))}|{plat_norm}".encode()).hexdigest()
     if rds is not None:
         try:
             cached = rds.get(cache_key)

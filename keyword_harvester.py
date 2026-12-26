@@ -1054,6 +1054,35 @@ def expand_keyword_profile(keyword: str) -> Dict[str, Any]:
         if len(tok) >= 4 and tok not in url_slugs:
             url_slugs.append(tok)
 
+    # Turkish typo/fuzzy sector normalization (e.g. "mütaahit" -> "müteahhit", "insat" -> "inşaat")
+    _TR_TYPO_ALIASES = {
+        "mutaahit": ["müteahhit", "müteahhitlik", "inşaat"],
+        "muteahit": ["müteahhit", "müteahhitlik", "inşaat"],
+        "muthait": ["müteahhit", "müteahhitlik", "inşaat"],
+        "insat": ["inşaat", "yapı"],
+        "moblya": ["mobilya", "dekorasyon"],
+        "elektirk": ["elektrik", "elektronik"],
+        "lojstik": ["lojistik", "nakliyat"],
+        "otomotif": ["otomotiv", "oto"],
+        "mimari": ["mimarlık", "mimar"],
+    }
+    _TR_FUZZY_VOCAB = (
+        "muteahhit", "mimarlik", "muhendislik", "mobilya", "insaat", "tekstil", "makina",
+        "lojistik", "otomotiv", "elektronik", "medikal", "yazilim", "danismanlik", "emlak",
+        "kimya", "plastik", "aluminyum", "mermer", "seramik", "tesisat", "elektrik",
+        "nakliyat", "sigorta", "reklam", "matbaa", "temizlik", "guvenlik", "peyzaj",
+        "dekorasyon", "aydinlatma", "asansor", "iklimlendirme", "sogutma", "jenerator",
+        "ambalaj", "madencilik", "tarim", "restoran", "eczane", "hastane", "avukat",
+    )
+    if not is_compound_entity_dept:
+        import difflib
+        for tok in tokens:
+            if tok in _TR_TYPO_ALIASES:
+                synonyms.extend(_TR_TYPO_ALIASES[tok])
+            elif len(tok) >= 5 and tok not in _TR_FUZZY_VOCAB:
+                for cm in difflib.get_close_matches(tok, _TR_FUZZY_VOCAB, n=2, cutoff=0.78):
+                    synonyms.append(cm)
+
     if not decision_maker_titles and raw:
         title_cap = _tr_title(raw)
         decision_maker_titles.extend([f"{title_cap} Müdürü", f"{title_cap} Yöneticisi", "Satın Alma Müdürü", "Genel Müdür"])
@@ -4857,11 +4886,17 @@ def search_live_marketplaces_direct(
 
     merged = _merge_leads([*mkt_leads, *micro_leads])
     scored = [_score_and_enrich_lead(ld, profile, verify_mx=False) for ld in merged]
+    _rel_terms = [t for t in (profile.get("synonyms_folded") or []) if len(t) >= 3]
     scored = [
         r for r in scored
-        if r["emails"] or r["phone_numbers"] or r["decision_makers"] or r.get("storefront_url")
+        if (r["emails"] or r["phone_numbers"] or r["decision_makers"])
+        or (
+            r.get("storefront_url")
+            and any(rt in fold_text(f"{r.get('company_name', '')} {r.get('snippet', '')} {r.get('category', '')}") for rt in _rel_terms)
+        )
     ]
-    if len(scored) < 3:
+    contact_hits = sum(1 for r in scored if r["emails"] or r["phone_numbers"])
+    if contact_hits < 5:
         try:
             local_fallback = search_local_sqlite_by_keyword(effective_db, profile, scope_info, limit=min(40, limit))
             if local_fallback:
