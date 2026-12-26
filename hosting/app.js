@@ -1251,7 +1251,27 @@
     return false;
   }
 
-  async function turboApi(path, body, timeoutMs = 8000, externalSignal = null) {
+  async function authedLocalFetch(apiUrl, fetchOpts = {}, allowRetry = true) {
+    if (!turboToken) {
+      await probeTurboBridge(true);
+    }
+    const baseHeaders = { ...(fetchOpts.headers || {}) };
+    if (turboToken) baseHeaders['X-Local-Token'] = turboToken;
+    let res = await fetch(apiUrl, { ...fetchOpts, headers: baseHeaders });
+    if ((res.status === 401 || res.status === 403) && allowRetry) {
+      const refreshed = await probeTurboBridge(true);
+      if (refreshed && turboToken) {
+        const retryHeaders = { ...(fetchOpts.headers || {}), 'X-Local-Token': turboToken };
+        res = await fetch(apiUrl, { ...fetchOpts, headers: retryHeaders });
+      }
+    }
+    return res;
+  }
+
+  async function turboApi(path, body, timeoutMs = 8000, externalSignal = null, _isRetry = false) {
+    if (!turboToken && !_isRetry) {
+      await probeTurboBridge(true);
+    }
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     const onExternalAbort = () => ctrl.abort();
@@ -1269,6 +1289,12 @@
         signal: ctrl.signal,
         ...(body === undefined ? {} : { body: JSON.stringify(body) })
       });
+      if ((res.status === 401 || res.status === 403) && !_isRetry) {
+        const ok = await probeTurboBridge(true);
+        if (ok && turboToken) {
+          return await turboApi(path, body, timeoutMs, externalSignal, true);
+        }
+      }
       const payload = await res.json();
       if (!res.ok) throw new Error(payload.error || 'Yerel motor hatası');
       return payload;
@@ -3347,9 +3373,7 @@
           contact_mode: f.contactMode
         });
         try {
-          const res = await fetch(`${LOCAL_API}/api/export.xlsx?${params}`, {
-            headers: { 'X-Local-Token': turboToken }
-          });
+          const res = await authedLocalFetch(`${LOCAL_API}/api/export.xlsx?${params}`);
           if (res.ok) {
             const blob = await res.blob();
             triggerDownload(blob, fileSlug);
@@ -3410,9 +3434,7 @@
       });
       try {
         setStatus('Tüm eşleşen firmalar CSV olarak hazırlanıyor…', 'CSV Üretimi', false, 55);
-        const res = await fetch(`${LOCAL_API}/api/portfolio.csv?${params}`, {
-          headers: turboToken ? { 'X-Local-Token': turboToken } : {}
-        });
+        const res = await authedLocalFetch(`${LOCAL_API}/api/portfolio.csv?${params}`);
         if (res.ok) {
           const blob = await res.blob();
           triggerDownload(blob, fileSlug);
@@ -3516,9 +3538,7 @@
     const fname = isBundle ? 'veri_bankasi_paket.zip' : 'Satis_Takip_CRM.html';
     setStatus(isBundle ? '4\'lü Veri Bankası Paketi (.zip) hazırlanıyor…' : 'Tek Dosya Satış Takip CRM (.html) hazırlanıyor…', 'V8 Paket', false, 60);
     try {
-      const res = await fetch(`${LOCAL_API}/api/${path}`, {
-        headers: { 'X-Local-Token': turboToken }
-      });
+      const res = await authedLocalFetch(`${LOCAL_API}/api/${path}`);
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         throw new Error(err.error || `HTTP ${res.status}`);
@@ -4873,9 +4893,9 @@
           const ctUrl = turboConnected
             ? `${LOCAL_API}/api/ct_logs?query=${encodeURIComponent(q)}&limit=${limit}`
             : `/api/cloud/ct_logs?query=${encodeURIComponent(q)}&limit=${limit}`;
-          const res = await fetch(ctUrl, {
-            headers: (turboConnected && turboToken) ? { 'X-Local-Token': turboToken } : {}
-          });
+          const res = turboConnected
+            ? await authedLocalFetch(ctUrl)
+            : await fetch(ctUrl);
           const data = await res.json().catch(() => ({}));
           if (res.ok) {
             anyProviderOk = true;
@@ -6081,9 +6101,8 @@
     }
 
     async function consumeSseJobStream(jobId, signal) {
-      const res = await fetch(`${LOCAL_API}/api/keyword/stream?job_id=${encodeURIComponent(jobId)}`, {
+      const res = await authedLocalFetch(`${LOCAL_API}/api/keyword/stream?job_id=${encodeURIComponent(jobId)}`, {
         method: 'GET',
-        headers: { 'X-Local-Token': turboToken },
         signal,
       });
       if (!res.ok || !res.body) throw new Error(`SSE HTTP ${res.status}`);
@@ -6418,9 +6437,9 @@
       const slug = (state.keyword || 'cikti').replace(/\s+/g, '-').toLowerCase().slice(0, 40);
       if (turboConnected) {
         try {
-          const res = await fetch(`${LOCAL_API}/api/keyword/export.${kind}`, {
+          const res = await authedLocalFetch(`${LOCAL_API}/api/keyword/export.${kind}`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-Local-Token': turboToken },
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ keyword: state.keyword, records: rows }),
           });
           if (res.ok) {
@@ -6898,9 +6917,9 @@
       if (!turboConnected) await probeTurboBridge(true);
       if (!turboConnected) return;
       try {
-        const res = await fetch(`${LOCAL_API}/api/industrial/commercial_buyers/export.${ext}`, {
+        const res = await authedLocalFetch(`${LOCAL_API}/api/industrial/commercial_buyers/export.${ext}`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Local-Token': turboToken },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             product: prodSel ? prodSel.value : '',
             segment: segSel ? segSel.value : '',
@@ -7353,9 +7372,9 @@
       if (!turboConnected) await probeTurboBridge(true);
       if (!turboConnected) return;
       try {
-        const res = await fetch(`${LOCAL_API}/api/industrial/tenders_signals/export.${ext}`, {
+        const res = await authedLocalFetch(`${LOCAL_API}/api/industrial/tenders_signals/export.${ext}`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Local-Token': turboToken },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             category_type: catSel ? catSel.value : '',
             ownership_tier: tsState.ownershipTier || 'all',

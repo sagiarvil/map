@@ -73,9 +73,31 @@ try:
 except ImportError:  # pragma: no cover
     _apex_v8 = None  # type: ignore[assignment]
 
+def _load_or_create_persistent_token(data_dir: Path) -> str:
+    env_tok = os.environ.get('LEAD_SESSION_TOKEN', '').strip()
+    if len(env_tok) >= 24:
+        return env_tok
+    tok_file = data_dir / '.session_token'
+    try:
+        if tok_file.is_file():
+            saved = tok_file.read_text(encoding='utf-8').strip()
+            if len(saved) >= 24:
+                return saved
+        data_dir.mkdir(parents=True, exist_ok=True)
+        fresh = secrets.token_urlsafe(32)
+        tok_file.write_text(fresh, encoding='utf-8')
+        try:
+            os.chmod(tok_file, 0o600)
+        except OSError:
+            logging.getLogger(__name__).debug('chmod 600 skipped on session token')
+        return fresh
+    except OSError:
+        return secrets.token_urlsafe(32)
+
+
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ.get('LEAD_DATA', str(ROOT / 'data'))).expanduser()
-TOKEN = secrets.token_urlsafe(32)
+TOKEN = _load_or_create_persistent_token(DATA)
 
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS jobs(

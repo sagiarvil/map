@@ -122,16 +122,27 @@ def _has_libpostal_available() -> bool:
     env_dir = os.environ.get("LIBPOSTAL_DATA_DIR", "").strip()
     if env_dir and pathlib.Path(env_dir).is_dir():
         return True
-    return any(
-        pathlib.Path(d).is_dir()
-        for d in ("/opt/homebrew/share/libpostal", "/usr/local/share/libpostal", "/usr/share/libpostal")
-    )
+    for d in (
+        str(pathlib.Path(__file__).resolve().parent / "data" / "libpostal"),
+        "/opt/homebrew/share/libpostal",
+        "/usr/local/share/libpostal",
+        "/usr/share/libpostal",
+        "/var/lib/libpostal",
+        "/opt/libpostal",
+    ):
+        if pathlib.Path(d).is_dir():
+            os.environ.setdefault("LIBPOSTAL_DATA_DIR", d)
+            return True
+    return False
 
 
 def _ensure_libpostal_loaded() -> bool:
     global expand_address, parse_address, _LIBPOSTAL_INIT_DONE
     if _LIBPOSTAL_INIT_DONE:
         return parse_address is not None
+    if not _has_libpostal_available():
+        _LIBPOSTAL_INIT_DONE = True
+        return False
     with _LIBPOSTAL_LOCK:
         if _LIBPOSTAL_INIT_DONE:
             return parse_address is not None

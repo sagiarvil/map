@@ -281,6 +281,9 @@ def is_expired_or_concluded(
 
     if re.search(r"\b2[0-5]dt\d{5,9}\b", f_head):
         return True
+    for m_arch in re.finditer(r"(?:^|[/_\-])(20(?:1\d|2[0-5]))(?:[/_\-]\d{2,4})", url_low):
+        if int(m_arch.group(1)) < ref_today.year and not iso_cand:
+            return True
 
     # 4. Month-Year text without day (e.g. 'Haziran 2026', 'Mayıs 2026') older than current month
     if not iso_cand:
@@ -671,6 +674,7 @@ CURATED_LIVE_DT_BOARDS: Tuple[Tuple[str, str, str], ...] = (
     ("Malatya Battalgazi Devlet Hastanesi Doğrudan Temin", "Malatya", "https://battalgazidh.saglik.gov.tr/TR-860937/dogrudan-temin.html"),
     ("Konya Cihanbeyli Devlet Hastanesi Doğrudan Temin", "Konya", "https://cihanbeylidh.saglik.gov.tr/TR-811348/ihale-dogrudan-temin-ilanlari.html"),
     ("Batman İluh Devlet Hastanesi Doğrudan Temin", "Batman", "https://batmaniluhdh.saglik.gov.tr/TR,8412/dogrudan-temin.html"),
+    ("Adana Karşıyaka Devlet Hastanesi Doğrudan Temin", "Adana", "https://adanakarsiyakadh.saglik.gov.tr/TR-1190556/dogrudan-temin-ilanlar.html"),
     ("Erciyes Üniversitesi Döner Sermaye & Hastane Doğrudan Temin Sistemi", "Kayseri", "https://erudsim.erciyes.edu.tr/PurchaseList"),
     ("Ağrı Valiliği İhale & Doğrudan Temin Yönetim Sistemi", "Ağrı", "https://agriihale.gov.tr/"),
     ("Şanlıurfa Büyükşehir Belediyesi Doğrudan Temin", "Şanlıurfa", "https://www.sanliurfa.bel.tr/kategori/455/0/dogrudan-temin"),
@@ -678,7 +682,9 @@ CURATED_LIVE_DT_BOARDS: Tuple[Tuple[str, str, str], ...] = (
     ("Ankara Büyükşehir Belediyesi İhale Duyuruları", "Ankara", "https://www.ankara.bel.tr/ihale-duyurulari"),
     ("Antalya Büyükşehir Belediyesi İhale İlanları", "Antalya", "https://www.antalya.bel.tr/ihale-ilanlari"),
     ("Adana Büyükşehir Belediyesi Doğrudan Temin", "Adana", "https://www.adana.bel.tr/tr/dogrudan-temin"),
-    ("Konya Karatay Belediyesi Doğrudan Temin Alımları", "Konya", "https://www.karatay.bel.tr/dogrudan-temin-alimlari"),
+    ("Konya Karatay Belediyesi Doğrudan Temin e-Portal", "Konya", "https://dogrudan-temin.karatay.bel.tr/"),
+    ("Kayseri Melikgazi Belediyesi Doğrudan Temin & Teklifler", "Kayseri", "https://www.melikgazi.bel.tr/bids"),
+    ("İzmir Seferihisar Belediyesi Satın Alma İhaleleri", "İzmir", "https://seferihisar.bel.tr/satin-alma-ihaleleri/"),
     ("Kayseri Büyükşehir Belediyesi İhale & Alımlar", "Kayseri", "https://www.kayseri.bel.tr/ihalelerimiz"),
     ("Erzurum Büyükşehir Belediyesi İhale & Doğrudan Temin", "Erzurum", "https://www.erzurum.bel.tr/ihaleler"),
     ("Adana ASKİ Genel Müdürlüğü Doğrudan Temin", "Adana", "https://bys.adana-aski.gov.tr/public/ihaleWeb.xhtml"),
@@ -1475,6 +1481,30 @@ def _enrich_candidate_hit(hit: Dict[str, Any], timeout_s: float = 5.5) -> Option
             body_sample = f"{snippet} {extracted_txt[:6500]}"
             page_phs, page_ems = _extract_contacts_tr(extracted_txt)
 
+            # Follow embedded .pdf / .xlsx / .docx attachment on institutional wrapper pages (e.g. MEB / Univ / Bel)
+            m_att = re.search(
+                r'href=["\']([^"\']+\.(?:pdf|xlsx|docx)(?:\?[^"\']*)?)["\']',
+                html_s,
+                flags=re.IGNORECASE,
+            )
+            if m_att:
+                att_url = urljoin(url, html_mod.unescape(m_att.group(1).strip()))
+                if not is_expired_or_concluded(url=att_url, today=ref_today):
+                    a_st, a_bytes, _ = _http_fetch_bytes(att_url, timeout_s=min(3.5, timeout_s), max_bytes=2_600_000)
+                    if a_st == 200 and a_bytes:
+                        if a_bytes.startswith(b"%PDF"):
+                            pdf_meta = parse_pdf_dogrudan_temin_bytes(a_bytes, att_url)
+                        elif a_bytes.startswith(b"PK\x03\x04"):
+                            pdf_meta = parse_xlsx_boq_bytes(a_bytes, att_url) or parse_docx_dogrudan_temin_bytes(a_bytes, att_url)
+                        if pdf_meta.get("is_concluded"):
+                            return None
+                        if pdf_meta.get("isin_adi"):
+                            raw_title = f"{raw_title} — {pdf_meta['isin_adi']}"[:200]
+                        if pdf_meta.get("text_excerpt"):
+                            body_sample = f"{body_sample} {pdf_meta['text_excerpt']}"
+                        page_phs = sorted(set(page_phs) | set(pdf_meta.get("phones") or []))
+                        page_ems = sorted(set(page_ems) | set(pdf_meta.get("emails") or []))
+
     dt_no = pdf_meta.get("dt_no") or ""
     deadline_raw = pdf_meta.get("deadline_raw") or ""
     deadline_iso = pdf_meta.get("deadline_iso") or ""
@@ -1578,6 +1608,8 @@ _HEADLINE_WINNER_RE = re.compile(
 _BAD_CONTRACTOR_TOKENS: Tuple[str, ...] = (
     "bakanligi", "belediyesi", "mudurlugu", "universitesi", "baskanligi", "valiligi",
     "muhendislik hizmetleri", "insaat hukuku", "kentsel donusum", "toplu konut",
+    "sozlesme", "imzaladi", "imzalandi", "devlet hastanesi", "sehir hastanesi",
+    "ihale ", "ihalesi", "ihaleyi", "yeni ",
 )
 
 

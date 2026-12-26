@@ -534,10 +534,13 @@ def get_engine_status(force_selftest: bool = False) -> Dict[str, Any]:
         if _apex_v8 is not None:
             libpostal_ok = False
             try:
+                if hasattr(_apex_v8, "_ensure_libpostal_loaded"):
+                    _apex_v8._ensure_libpostal_loaded()
                 if getattr(_apex_v8, "parse_address", None) is not None:
                     lp = _apex_v8.normalize_b2b_address("OSB 5. Cad. No:12 Nilüfer / Bursa")
                     libpostal_ok = lp.get("parser_engine") == "libpostal-c" and bool(lp.get("city"))
-            except Exception:
+            except Exception as lp_exc:
+                logging.getLogger(__name__).debug("libpostal selftest warning: %s", lp_exc)
                 libpostal_ok = False
 
             sidecar_url = _v8_os.environ.get("APEX_AFTERSHIP_URL", "http://127.0.0.1:8089")

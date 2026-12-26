@@ -1278,9 +1278,18 @@ def _enrich_contacts_from_1_73m(
         kw in f_org_full
         for kw in ("mudurlugu", "bakanligi", "baskanligi", "belediyesi", "universitesi", "rektorlugu", "valiligi", "kaymakamligi", "idaresi", "devlet hastanesi", "sehir hastanesi")
     )
+    is_construction_corp = any(
+        ck in f_org_full for ck in ("insaat", "yapi", "taahhut", "muhendislik", "mimarlik", "gayrimenkul", "gyo")
+    )
 
     for r_name, r_web, r_prov, raw_em, raw_ph in rows:
         r_web_low = str(r_web or "").lower()
+        r_fold = _fold_tr(r_name)
+        if any(
+            bad_shop in r_fold or bad_shop in r_web_low
+            for bad_shop in ("iskembe", "lokanta", "kebap", "doner", "pastane", "firin", "kasap", "kuafor", "berber", "eczane", "taksi", "bufe")
+        ):
+            continue
         if dom_clean:
             # Strict domain ownership: never pull contacts from unrelated namesakes (e.g. artronesans / hotmail / adanacevremerkezi)
             if dom_clean not in r_web_low and not any(
@@ -1290,11 +1299,14 @@ def _enrich_contacts_from_1_73m(
         else:
             if f_prov and r_prov and _fold_tr(r_prov) != f_prov:
                 continue
-            r_fold = _fold_tr(r_name)
             r_tokens = {w for w in r_fold.split() if len(w) >= 3 and w not in _GENERIC_ORG_WORDS and w not in _PROVINCE_BY_FOLD}
             if not f_org_tokens or not (f_org_tokens & r_tokens):
                 continue
             if len(f_org_tokens) >= 2 and len(f_org_tokens & r_tokens) < 2:
+                continue
+            if is_construction_corp and not any(
+                ck in r_fold for ck in ("insaat", "yapi", "taahhut", "muhendislik", "mimarlik", "proje", "holding", "grup", "gayrimenkul", "gyo", "anonim")
+            ):
                 continue
             if is_public_or_univ and not any(
                 ik in r_fold for ik in ("mudurluk", "mudurlugu", "bakanlik", "baskanlik", "belediye", "universite", "hastane", "idare", "valilik", "rekt", "devlet")

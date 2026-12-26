@@ -352,7 +352,7 @@ VERIFIED_TR_GITHUB_REPOS: List[Dict[str, Any]] = [
         "badge": "GH:ROR-ArGe & Teknopark",
         "repo": "ror-community/ror-data",
         "repo_url": "https://github.com/ror-community/ror-data",
-        "raw_url": "https://github.com/ror-community/ror-data",
+        "raw_url": "https://api.ror.org/v2/organizations?query.advanced=locations.geonames_details.country_code:TR&page=1",
         "title": "ROR v2.17 Türkiye Kurumsal Ar-Ge Merkezleri, Teknopark Şirketleri & Üniversite Hastaneleri",
         "tr_records": 612,
         "license": "CC0",
@@ -804,6 +804,176 @@ def parse_turkiye_brand_db_json(rows: Sequence[Dict[str, Any]]) -> List[Dict[str
     return out
 
 
+def parse_bist_symbols_json(rows: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Parse ahmeterenodaci BIST `without_logo.json` (537 BIST symbol-verified corporations)."""
+    out: List[Dict[str, Any]] = []
+    seen: Set[str] = set()
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        name = " ".join(str(r.get("name") or "").split()).strip()
+        sym = str(r.get("symbol") or "").strip().upper()
+        if not name or not sym:
+            continue
+        key = f"{sym}:{_fold(name)}"
+        if key in seen:
+            continue
+        seen.add(key)
+        seg = _BIST_TICKER_SEGMENTS.get(sym) or classify_bist_or_corporate_segment(name, "BIST Endeks Şirketi")
+        city = _normalize_tr_province(name) if any(p.lower() in name.lower() for p in PLATE_TO_PROVINCE.values()) else "İstanbul"
+        if city not in PLATE_TO_PROVINCE.values():
+            city = "İstanbul"
+        out.append({
+            "id": f"gh:bistsym:{sym.lower()}",
+            "name": f"{name} (BIST: {sym})" if f"({sym})" not in name else name,
+            "clean_name": name,
+            "ticker": sym,
+            "segment": seg or "bist_holding_plaza",
+            "category": f"Borsa İstanbul Endeks Şirketi ({sym})",
+            "city": city,
+            "district": "",
+            "address": f"{city} · BIST Sembol: {sym}",
+            "website": "",
+            "phones": [],
+            "emails": [],
+            "source": "github:bist_symbols",
+            "repo_id": "bist_symbols",
+            "confidence": 0.94,
+        })
+    return out
+
+
+def parse_commondata_tr_banks_csv(csv_text: str) -> List[Dict[str, Any]]:
+    """Parse volkangunaydin/CommonDataForDevelopment `countries/TR/banking/banks/banks.csv`."""
+    out: List[Dict[str, Any]] = []
+    reader = csv.DictReader(io.StringIO(csv_text.lstrip("\ufeff")))
+    for r in reader:
+        name = " ".join(str(r.get("name") or "").split()).strip()
+        code = str(r.get("code") or "").strip()
+        if not name:
+            continue
+        web = _normalize_http_url(r.get("website"))
+        btype = str(r.get("type") or "bank").replace("_", " ").title()
+        slug = re.sub(r"[^a-z0-9\-]", "-", _fold(f"{code}-{name}"))[:40].strip("-")
+        out.append({
+            "id": f"gh:cdbank:{slug}",
+            "name": name,
+            "clean_name": name,
+            "segment": "bank_finance_law_hq",
+            "category": f"Türkiye Bankacılık & Finans Genel Müdürlüğü ({btype})",
+            "city": "Ankara" if any(k in _fold(name) for k in ("merkez bankasi", "iller bankasi", "ziraat", "halk bankasi", "vakiflar")) else "İstanbul",
+            "district": "",
+            "address": f"EFT Kodu: {code}" if code else "",
+            "website": web,
+            "phones": [],
+            "emails": [],
+            "source": "github:commondata_tr_nace_banks",
+            "repo_id": "commondata_tr_nace_banks",
+            "confidence": 0.95,
+        })
+    return out
+
+
+def parse_ror_tr_organizations_json(items: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Parse ROR v2 (`ror-community/ror-data`) Turkish research, R&D, hospital & technopark entities."""
+    out: List[Dict[str, Any]] = []
+    seen_ids: Set[str] = set()
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        ror_url = str(it.get("id") or "").strip()
+        ror_code = ror_url.rstrip("/").split("/")[-1] if ror_url else ""
+        if not ror_code or ror_code in seen_ids:
+            continue
+        seen_ids.add(ror_code)
+
+        # Prefer Turkish display/label name, fallback to ror_display
+        chosen_name = ""
+        for nm_obj in (it.get("names") or []):
+            if not isinstance(nm_obj, dict):
+                continue
+            val = " ".join(str(nm_obj.get("value") or "").split()).strip()
+            langs = nm_obj.get("lang") or ""
+            types = nm_obj.get("types") or []
+            if val and langs == "tr" and ("label" in types or "ror_display" in types):
+                chosen_name = val
+                break
+            if val and "ror_display" in types and not chosen_name:
+                chosen_name = val
+            elif val and not chosen_name:
+                chosen_name = val
+        if not chosen_name:
+            continue
+
+        web = ""
+        for lnk in (it.get("links") or []):
+            if isinstance(lnk, dict) and lnk.get("type") == "website":
+                web = _normalize_http_url(lnk.get("value"))
+                if web:
+                    break
+
+        city = "İstanbul"
+        lat, lon = 39.0, 35.0
+        locs = it.get("locations") or []
+        if locs and isinstance(locs[0], dict):
+            gd = locs[0].get("geonames_details") or {}
+            if isinstance(gd, dict):
+                raw_c = str(gd.get("country_subdivision_name") or gd.get("name") or "")
+                city = _normalize_tr_province(raw_c) or "İstanbul"
+                try:
+                    lat = float(gd.get("lat") or 39.0)
+                    lon = float(gd.get("lng") or 35.0)
+                except (TypeError, ValueError):
+                    lat, lon = 39.0, 35.0
+
+        r_types = [str(t).lower() for t in (it.get("types") or [])]
+        f_nm = _fold(chosen_name)
+        if "healthcare" in r_types or any(k in f_nm for k in ("hastane", "hospital", "tip", "medical", "klinik")):
+            seg = "private_hospital_health_tourism"
+            cat_lbl = "ROR Doğrulanmış Üniversite / Araştırma Hastanesi"
+        elif any(k in f_nm for k in ("ilac", "pharma", "biotech", "biyoteknoloji", "genetik", "asi")):
+            seg = "pharma_congress"
+            cat_lbl = "ROR Doğrulanmış İlaç & Biyoteknoloji Ar-Ge Merkezi"
+        else:
+            seg = "technopark_software_rd"
+            cat_lbl = "ROR Doğrulanmış Kurumsal Ar-Ge & Teknopark Merkezi"
+
+        out.append({
+            "id": f"gh:ror:{ror_code}",
+            "name": chosen_name,
+            "clean_name": chosen_name,
+            "segment": seg,
+            "category": cat_lbl,
+            "city": city,
+            "district": "",
+            "address": f"ROR ID: {ror_code}",
+            "lat": lat,
+            "lon": lon,
+            "website": web,
+            "phones": [],
+            "emails": [],
+            "source": "github:ror_tr_research_corps",
+            "repo_id": "ror_tr_research_corps",
+            "confidence": 0.94,
+        })
+    return out
+
+
+def _fetch_ror_tr_pages(max_pages: int = 8, timeout: float = 15.0) -> List[Dict[str, Any]]:
+    all_items: List[Dict[str, Any]] = []
+    for pg in range(1, max_pages + 1):
+        u = f"https://api.ror.org/v2/organizations?query.advanced=locations.geonames_details.country_code:TR&page={pg}"
+        txt = _fetch_url_text(u, timeout=timeout)
+        data = json.loads(txt)
+        batch = data.get("items") or []
+        if not isinstance(batch, list) or not batch:
+            break
+        all_items.extend(batch)
+        if len(batch) < 20:
+            break
+    return parse_ror_tr_organizations_json(all_items)
+
+
 def parse_eventthing_tr_hotels_csv(csv_text: str) -> List[Dict[str, Any]]:
     """Parse eventthing-ai/venue-library `hotels.public.csv` for Turkish 4 & 5-star congress/resort hotels."""
     out: List[Dict[str, Any]] = []
@@ -862,9 +1032,11 @@ def sync_github_commercial_repositories(
 
     fetch_targets = {
         "pykap_bist": _REPO_BY_ID["pykap_bist"]["raw_url"],
+        "bist_symbols": _REPO_BY_ID["bist_symbols"]["raw_url"],
         "turkclinics_health_tourism": _REPO_BY_ID["turkclinics_health_tourism"]["raw_url"],
         "tr_hospitals_json": _REPO_BY_ID["tr_hospitals_json"]["raw_url"],
         "bddk_turkish_banks": _REPO_BY_ID["bddk_turkish_banks"]["raw_url"],
+        "commondata_tr_nace_banks": _REPO_BY_ID["commondata_tr_nace_banks"]["raw_url"],
         "turkiye_avm_listesi": _REPO_BY_ID["turkiye_avm_listesi"]["raw_url"],
         "tr_universities_json": _REPO_BY_ID["tr_universities_json"]["raw_url"],
         "turkiye_brand_db": _REPO_BY_ID["turkiye_brand_db"]["raw_url"],
@@ -873,14 +1045,20 @@ def sync_github_commercial_repositories(
 
     raw_blobs: Dict[str, str] = {}
     errors: Dict[str, str] = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+    ror_records: List[Dict[str, Any]] = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=10) as pool:
         futs = {pool.submit(_fetch_url_text, u, timeout): k for k, u in fetch_targets.items()}
+        fut_ror = pool.submit(_fetch_ror_tr_pages, 10, min(14.0, timeout))
         for fut in concurrent.futures.as_completed(futs):
             k = futs[fut]
             try:
                 raw_blobs[k] = fut.result()
             except Exception as exc:
                 errors[k] = str(exc)
+        try:
+            ror_records = fut_ror.result()
+        except Exception as exc:
+            errors["ror_tr_research_corps"] = str(exc)
 
     parsed_records: List[Dict[str, Any]] = []
     counts_by_repo: Dict[str, int] = {}
@@ -891,12 +1069,16 @@ def sync_github_commercial_repositories(
 
     if "pykap_bist" in raw_blobs:
         _collect("pykap_bist", parse_pykap_bist_json(json.loads(raw_blobs["pykap_bist"])))
+    if "bist_symbols" in raw_blobs:
+        _collect("bist_symbols", parse_bist_symbols_json(json.loads(raw_blobs["bist_symbols"])))
     if "turkclinics_health_tourism" in raw_blobs:
         _collect("turkclinics_health_tourism", parse_turkclinics_csv(raw_blobs["turkclinics_health_tourism"]))
     if "tr_hospitals_json" in raw_blobs:
         _collect("tr_hospitals_json", parse_tr_hospitals_json(json.loads(raw_blobs["tr_hospitals_json"]), private_only=True))
     if "bddk_turkish_banks" in raw_blobs:
         _collect("bddk_turkish_banks", parse_turkish_banks_json(json.loads(raw_blobs["bddk_turkish_banks"])))
+    if "commondata_tr_nace_banks" in raw_blobs:
+        _collect("commondata_tr_nace_banks", parse_commondata_tr_banks_csv(raw_blobs["commondata_tr_nace_banks"]))
     if "turkiye_avm_listesi" in raw_blobs:
         _collect("turkiye_avm_listesi", parse_turkiye_avm_json(json.loads(raw_blobs["turkiye_avm_listesi"])))
     if "tr_universities_json" in raw_blobs:
@@ -905,6 +1087,8 @@ def sync_github_commercial_repositories(
         _collect("turkiye_brand_db", parse_turkiye_brand_db_json(json.loads(raw_blobs["turkiye_brand_db"])))
     if "eventthing_hotels_venues" in raw_blobs:
         _collect("eventthing_hotels_venues", parse_eventthing_tr_hotels_csv(raw_blobs["eventthing_hotels_venues"]))
+    if ror_records:
+        _collect("ror_tr_research_corps", ror_records)
 
     # Also pull TİTCK / İEİS / AİFD Turkish pharma registry if pharma_health_engine is present
     if _pharma is not None:
@@ -916,20 +1100,25 @@ def sync_github_commercial_repositories(
                 if not nm:
                     continue
                 city = _normalize_tr_province(pr.get("city") or "İstanbul") or "İstanbul"
+                raw_cat = str(pr.get("category") or "İlaç ve Biyoteknoloji Sanayi")
+                f_ph_check = _fold(f"{nm} {raw_cat}")
+                is_hosp_entry = any(
+                    hk in f_ph_check for hk in ("hastane", "hospital", "saglik grubu", "tip merkezi", "poliklinik", "klinik")
+                ) and not any(pk in f_ph_check for pk in ("ilac", "pharma", "farma", "biotech", "biyoteknoloji", "ecza"))
                 ph_items.append({
-                    "id": f"gh:titck:{re.sub(r'[^a-z0-9]+', '-', _fold(nm))[:40].strip('-') or idx}",
+                    "id": f"gh:{'trhosp_grp' if is_hosp_entry else 'titck'}:{re.sub(r'[^a-z0-9]+', '-', _fold(nm))[:40].strip('-') or idx}",
                     "name": nm,
                     "clean_name": nm,
-                    "segment": "pharma_congress",
-                    "category": str(pr.get("category") or "İlaç ve Biyoteknoloji Sanayi"),
+                    "segment": "private_hospital_health_tourism" if is_hosp_entry else "pharma_congress",
+                    "category": "Özel Hastane & Sağlık Grubu" if is_hosp_entry else raw_cat,
                     "city": city,
                     "district": "",
                     "address": str(pr.get("address") or ""),
                     "website": _normalize_http_url(pr.get("website")),
                     "phones": [x for x in (_normalize_tr_phone(ph) for ph in (pr.get("phones") or [])) if x],
                     "emails": [str(e).strip().lower() for e in (pr.get("emails") or []) if catalog.is_usable_commercial_email(str(e))],
-                    "source": "github:titck_ilaclardb",
-                    "repo_id": "titck_ilaclardb",
+                    "source": "github:tr_hospitals_json" if is_hosp_entry else "github:titck_ilaclardb",
+                    "repo_id": "tr_hospitals_json" if is_hosp_entry else "titck_ilaclardb",
                     "confidence": 0.97,
                 })
             _collect("titck_ilaclardb", ph_items)
@@ -1152,7 +1341,14 @@ def score_commercial_buyer(
     forced_segment: str = "",
 ) -> Dict[str, Any]:
     """Compute 0-100 payment-intent & commercial fit-out score, recommended products, and buyer unit."""
+    f_nm_only = _fold(name)
+    is_clear_hospital = any(
+        hk in f_nm_only for hk in ("hastane", "hospital", "saglik grubu", "tip merkezi", "klinik", "medical park", "medicana", "memorial", "acibadem")
+    ) and not any(pk in f_nm_only for pk in ("ilac", "pharma", "farma", "biotech", "biyoteknoloji", "ecza"))
+
     seg_id = forced_segment if forced_segment in BUYER_SEGMENTS else classify_bist_or_corporate_segment(name, category)
+    if is_clear_hospital and seg_id == "pharma_congress":
+        seg_id = "private_hospital_health_tourism"
     if not seg_id or seg_id not in BUYER_SEGMENTS:
         seg_id = "bist_holding_plaza"
     seg = BUYER_SEGMENTS[seg_id]
@@ -1163,6 +1359,8 @@ def score_commercial_buyer(
 
     is_gh = src_str.startswith("github:") or src_str in ("ieis", "aifd", "titck")
     repo_id = src_str.partition(":")[2] if src_str.startswith("github:") else ("titck_ilaclardb" if src_str in ("ieis", "aifd", "titck") else "")
+    if is_clear_hospital and repo_id == "titck_ilaclardb":
+        repo_id = "tr_hospitals_json"
     repo_meta = _REPO_BY_ID.get(repo_id)
 
     if is_gh:

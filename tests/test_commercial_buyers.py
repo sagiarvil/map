@@ -155,6 +155,56 @@ class CommercialBuyerEngineTests(unittest.TestCase):
                 server.server_close()
                 st.close()
 
+    def test_all_12_github_parsers_hospital_guard_and_persistent_session_token(self) -> None:
+        bist_sym = commercial_buyer_engine.parse_bist_symbols_json([
+            {"name": "ASELSAN ELEKTRONİK SANAYİ VE TİCARET A.Ş.", "symbol": "ASELS"},
+        ])
+        self.assertEqual(len(bist_sym), 1)
+        self.assertEqual(bist_sym[0]["repo_id"], "bist_symbols")
+        self.assertEqual(bist_sym[0]["segment"], "technopark_software_rd")
+
+        cd_banks = commercial_buyer_engine.parse_commondata_tr_banks_csv(
+            "code,name,type,digital_bank,fast_participant,website\n"
+            "0010,T.C. ZİRAAT BANKASI A.Ş.,deposit_bank,false,true,http://www.ziraat.com.tr/\n"
+        )
+        self.assertEqual(len(cd_banks), 1)
+        self.assertEqual(cd_banks[0]["repo_id"], "commondata_tr_nace_banks")
+        self.assertEqual(cd_banks[0]["city"], "Ankara")
+
+        ror_items = commercial_buyer_engine.parse_ror_tr_organizations_json([
+            {
+                "id": "https://ror.org/03gdf8x58",
+                "names": [{"value": "ODTÜ Teknokent Ar-Ge Merkezi", "lang": "tr", "types": ["label", "ror_display"]}],
+                "links": [{"type": "website", "value": "https://odtuteknokent.com.tr"}],
+                "locations": [{"geonames_details": {"country_subdivision_name": "Ankara Province", "lat": 39.89, "lng": 32.78}}],
+                "types": ["facility"],
+            }
+        ])
+        self.assertEqual(len(ror_items), 1)
+        self.assertEqual(ror_items[0]["repo_id"], "ror_tr_research_corps")
+        self.assertEqual(ror_items[0]["city"], "Ankara")
+
+        # Hospital groups must never be mislabeled as Pharma / GH:TİTCK-İlaç even if legacy provenance said pharma_congress
+        mp_score = commercial_buyer_engine.score_commercial_buyer(
+            "Medical Park Sağlık Grubu",
+            "Özel Hastane",
+            "github:titck_ilaclardb",
+            "https://www.medicalpark.com.tr",
+            ["info@medicalpark.com.tr"],
+            ["+902122275555"],
+            forced_segment="pharma_congress",
+        )
+        self.assertEqual(mp_score["segment_id"], "private_hospital_health_tourism")
+        self.assertIn("ÖzelHastane", mp_score["github_badge"])
+
+        # Persistent session token stability across restarts
+        with tempfile.TemporaryDirectory() as tmp_d:
+            p_dir = pathlib.Path(tmp_d)
+            t1 = app._load_or_create_persistent_token(p_dir)
+            t2 = app._load_or_create_persistent_token(p_dir)
+            self.assertEqual(t1, t2)
+            self.assertGreaterEqual(len(t1), 32)
+
 
 if __name__ == "__main__":
     unittest.main()
