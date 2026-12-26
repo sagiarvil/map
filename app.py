@@ -758,6 +758,7 @@ class Handler(BaseHTTPRequestHandler):
                         q.get('box', [''])[0],
                         int(q.get('offset', ['0'])[0]),
                         int(q.get('limit', ['100'])[0]),
+                        q.get('nace', [''])[0],
                     )
                 )
                 return
@@ -819,12 +820,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.out({'query': query_str, 'count': len(logs), 'domains': logs, 'records': logs, 'source_engine': 'custom'})
                 return
             if p.path == '/api/export.xlsx':
+                exp_sec = q.get('sector', [''])[0] or catalog.nace_to_sector_hint(q.get('nace', [''])[0])
                 with tempfile.TemporaryDirectory(prefix='lead_export_') as tmp:
                     dest = Path(tmp) / 'leads.xlsx'
                     generate_xlsx(
                         s,
                         dest,
-                        q.get('sector', [''])[0],
+                        exp_sec,
                         q.get('region', [''])[0],
                         float(q.get('minimum', ['0'])[0]),
                         q.get('box', [''])[0],
@@ -847,12 +849,13 @@ class Handler(BaseHTTPRequestHandler):
                         shutil.copyfileobj(f, self.wfile)
                 return
             if p.path == '/api/portfolio.csv':
+                csv_sec = q.get('sector', [''])[0] or catalog.nace_to_sector_hint(q.get('nace', [''])[0])
                 with tempfile.TemporaryDirectory(prefix='lead_csv_export_') as tmp:
                     dest = Path(tmp) / 'firmalar.csv'
                     generate_csv(
                         s,
                         dest,
-                        q.get('sector', [''])[0],
+                        csv_sec,
                         q.get('region', [''])[0],
                         float(q.get('minimum', ['0'])[0]),
                         q.get('box', [''])[0],
@@ -1391,6 +1394,9 @@ class Handler(BaseHTTPRequestHandler):
                 city_str = str(d.get('city', '')).strip()[:100] or '__all__'
                 country_str = str(d.get('country', 'Türkiye')).strip()[:100] or 'Türkiye'
                 sector_str = str(d.get('sector', '')).strip()[:200]
+                nace_str = str(d.get('nace', '')).strip()[:40]
+                if not sector_str and nace_str:
+                    sector_str = catalog.nace_to_sector_hint(nace_str)
                 offset_i = int(d.get('offset', 0))
                 limit_i = int(d.get('limit', 100))
                 if offset_i < 0 or not (1 <= limit_i <= 1000):
@@ -1566,11 +1572,11 @@ def _start_v8_prewarm_thread(db_path: Path) -> None:
         except Exception as exc:
             steps['libpostal_c'] = f'err:{type(exc).__name__}'
         try:
-            if industrial_engine is not None and db_path.is_file() and db_path.stat().st_size > 0:
+            if industrial_engine is not None and db_path.is_file() and 0 < db_path.stat().st_size < 150_000_000:
                 industrial_engine.get_database_analytics(db_path)
                 steps['duckdb_analytics'] = 'warm'
             else:
-                steps['duckdb_analytics'] = 'skipped_empty'
+                steps['duckdb_analytics'] = 'lazy_large_db'
         except Exception as exc:
             steps['duckdb_analytics'] = f'err:{type(exc).__name__}'
         try:

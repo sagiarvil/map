@@ -118,6 +118,11 @@ try:
 except ImportError:  # pragma: no cover
     _pharma = None  # type: ignore[assignment]
 
+try:
+    import catalog as _cat
+except ImportError:  # pragma: no cover
+    _cat = None  # type: ignore[assignment]
+
 HAS_GLINER = importlib.util.find_spec("gliner") is not None
 
 ROOT = pathlib.Path(__file__).resolve().parent
@@ -1056,12 +1061,13 @@ def expand_keyword_profile(keyword: str) -> Dict[str, Any]:
     raw_tokens = [t for t in folded.split() if len(t) >= 2]
     core_sector_tokens = [t for t in raw_tokens if t not in _B2B_NOISE_QUALIFIERS]
     tokens = core_sector_tokens if core_sector_tokens else raw_tokens
+    core_lookup = " ".join(core_sector_tokens) if core_sector_tokens else folded
     if core_sector_tokens and len(core_sector_tokens) < len(raw_tokens):
         core_phrase = " ".join(core_sector_tokens)
         if core_phrase not in synonyms:
             synonyms.insert(0, core_phrase)
 
-    # Sector-level vertical expansion (Pharma, Biotech, Medical Device, Hospital & Healthcare)
+    # Sector-level vertical expansion (Pharma, Biotech, Medical Device, Hospital & High-Purchasing-Power B2B Sectors)
     if not is_compound_entity_dept:
         tok_set = set(tokens)
         is_pest_q = bool(tok_set & {"ilaclama", "bocek", "hasere", "kemirgen", "zirai", "tarim", "veteriner"})
@@ -1092,6 +1098,31 @@ def expand_keyword_profile(keyword: str) -> Dict[str, Any]:
             ])
             dork_tr = "özel hastane sağlık grubu medikal iletişim"
             dork_en = "hospital healthcare medical group"
+        elif tok_set & {
+            "holding", "osb", "organize", "savunma", "havacilik", "tersane", "petrokimya", "rafineri",
+            "demir", "celik", "cimento", "beton", "madencilik", "enerji", "taahhut", "gyo", "avm",
+            "fmcg", "antrepo", "veri", "datacenter", "telekom", "finans", "leasing", "faktoring",
+            "beyaz", "trafo", "kablo", "jenerator", "kagit", "mukavva", "kompozit", "gubre",
+        }:
+            email_prefixes.extend(["satinalma", "tedarik", "purchasing", "procurement", "ihale", "teklif", "kurumsal", "info", "ihracat"])
+            decision_maker_titles.extend([
+                "Satın Alma Müdürü", "Tedarik Zinciri Direktörü", "Fabrika Müdürü",
+                "İhale ve Teklif Müdürü", "Teknik Müdür", "Genel Müdür",
+            ])
+
+        # Universal 115+ Sector Ontology Bridge from catalog.py (TR + 6 Export Languages)
+        if _cat is not None and core_lookup:
+            cat_syns = [
+                ct for ct in _cat.terms(core_lookup)
+                if len(ct) >= 3 and ct not in _B2B_NOISE_QUALIFIERS
+            ]
+            if is_pest_q:
+                cat_syns = [
+                    ct for ct in cat_syns
+                    if ct not in ("ilac", "pharma", "pharmaceutical", "farma", "biofarma", "biyoteknoloji", "biotech")
+                ]
+            if len(cat_syns) > 2:
+                synonyms.extend(cat_syns[:16])
     joined_nospace = "".join(tokens)
     joined_dash = "-".join(tokens)
     if joined_nospace and len(joined_nospace) >= 3:
@@ -1182,18 +1213,38 @@ def _matches_stage1_entity(lead: Dict[str, Any], profile: Dict[str, Any]) -> boo
         f"{lead.get('company_name', '')} {cat_val} {lead.get('domain', '')} {lead.get('website', '')}"
     )
     snip_core = fold_text(f"{lead.get('snippet', '')}")
-    # Require primary entity term (e.g. 'holding') in company name / category / domain,
+    # Require primary entity term (e.g. 'holding', 'demir celik', 'petrokimya', 'savunma sanayi') in company name / category / domain,
     # or explicitly "<Brand> <Entity>" in snippet when domain is a corporate/procurement portal
+    _STAGE1_GENERIC_WORDS = frozenset({
+        "sanayi", "ticaret", "sirketi", "firma", "merkezi", "grubu", "sistemleri",
+        "urunleri", "hizmetleri", "industry", "company", "services", "systems",
+    })
+    ent_phrase = str(profile.get("entity_phrase") or " ".join(ent_terms)).strip()
     if len(ent_terms) == 1:
         et = ent_terms[0]
-        equivs = [et]
+        equivs: List[str] = [et]
         if et in ("ilac", "farma", "pharma"):
             equivs = ["ilac", "farma", "pharma", "pharmaceutical", "biofarma", "biyoteknoloji", "biotech", "ecza"]
         elif et in ("saglik", "hastane"):
             equivs = ["saglik", "hastane", "hospital", "klinik", "clinic", "tip merkezi", "medikal", "healthcare"]
+        elif et != "holding" and _cat is not None:
+            cat_eq = [ct for ct in _cat.terms(et)[:14] if len(ct) >= 4 and ct not in _STAGE1_GENERIC_WORDS]
+            if len(cat_eq) > 1:
+                equivs = list(dict.fromkeys([et, *cat_eq]))
         if any(eq in company_core for eq in equivs):
             return True
         return any(bool(re.search(rf"\b[a-z0-9]{{3,}}\s+{re.escape(eq)}\b", snip_core)) for eq in equivs)
+
+    if _cat is not None and ent_phrase:
+        cat_phrase_eq = [ct for ct in _cat.terms(ent_phrase)[:16] if len(ct) >= 4 and ct not in _STAGE1_GENERIC_WORDS]
+        if len(cat_phrase_eq) > 2 and any(eq in company_core for eq in cat_phrase_eq):
+            return True
+    spec_ent = [t for t in ent_terms if t not in _STAGE1_GENERIC_WORDS]
+    if len(spec_ent) == 1:
+        se = spec_ent[0]
+        if se in company_core:
+            return True
+        return bool(re.search(rf"\b[a-z0-9]{{3,}}\s+{re.escape(se)}\b", snip_core))
     return sum(1 for et in ent_terms if et in f"{company_core} {snip_core}") >= max(1, len(ent_terms) - 1)
 
 
@@ -2034,12 +2085,17 @@ def search_local_sqlite_by_keyword(
 
         # 1. Exact FTS5 Match across Name + Category + Email Tokens + Domain (<15ms on 1.73M rows!)
         if has_fts:
+            _GENERIC_FTS_PREFIXES = frozenset({
+                "info", "iletisim", "contact", "mail", "email", "office", "admin",
+                "hello", "kurumsal", "destek", "support", "sales", "satis", "merkez",
+            })
             fts_tokens: List[str] = []
-            for px in prefixes[:8]:
-                clean_px = re.sub(r"[^a-z0-9]", "", px)
-                if len(clean_px) >= 2:
-                    fts_tokens.append(f'"{clean_px}"')
-            for s in syns[:10]:
+            if profile.get("matched_profiles"):
+                for px in prefixes[:8]:
+                    clean_px = re.sub(r"[^a-z0-9]", "", px)
+                    if len(clean_px) >= 3 and clean_px not in _GENERIC_FTS_PREFIXES:
+                        fts_tokens.append(f'"{clean_px}"')
+            for s in syns[:14]:
                 words = [w for w in re.findall(r"[a-z0-9]+", s) if len(w) >= 3]
                 if len(words) == 1:
                     fts_tokens.append(f'"{words[0]}"*')
@@ -2067,7 +2123,12 @@ def search_local_sqlite_by_keyword(
                         results.append(_sqlite_row_to_lead(row, "1.73M Katalog (Doğrudan)", profile, scope_info))
 
             # 1b. Multi-word custom brand/sector fallback (e.g. "YEŞİLAY MUTFAK" -> AND/OR token expansion across İzmir Mutfak)
-            raw_toks = [t for t in (profile.get("raw_tokens_folded") or []) if len(t) >= 3]
+            _STEP1B_NOISE = frozenset({
+                "firma", "firmasi", "firmalar", "firmalari", "sirket", "sirketi", "sirketler", "sirketleri",
+                "sektor", "sektoru", "sektorleri", "kurum", "kurumlari", "kurulus", "kuruluslari",
+                "sanayi", "ticaret", "merkezi", "merkezleri", "deposu", "depolari", "demir", "dis", "beyaz", "ozel", "soguk",
+            })
+            raw_toks = [t for t in (profile.get("raw_tokens_folded") or []) if len(t) >= 3 and t not in _STEP1B_NOISE]
             if not profile.get("matched_profiles") and len(raw_toks) >= 2 and len(results) < limit:
                 tok_or_expr = " OR ".join(f'"{t}"*' for t in dict.fromkeys(raw_toks[:5]))
                 if tok_or_expr:
@@ -2089,10 +2150,15 @@ def search_local_sqlite_by_keyword(
                             seen_ids.add(row["id"])
                             results.append(_sqlite_row_to_lead(row, "1.73M Katalog (Sektör/Bölge)", profile, scope_info))
 
-        # 2. Fallback LIKE on place_meta.emails if FTS wasn't indexed with emails (e.g. older Mac DB)
-        if len(results) < min(limit, 80) and prefixes:
-            like_parts = ["m.emails LIKE ?" for _ in prefixes[:5]]
-            like_params = [f'%"{px}@%' for px in prefixes[:5]]
+        # 2. Fallback LIKE on place_meta.emails ONLY for explicit department queries (never generic info@/iletisim@)
+        _GENERIC_EM_PREFIXES = frozenset({
+            "info", "iletisim", "contact", "mail", "email", "office", "admin",
+            "hello", "kurumsal", "destek", "support", "sales", "satis", "merkez",
+        })
+        dept_only_prefixes = [px for px in prefixes if len(px) >= 3 and px not in _GENERIC_EM_PREFIXES]
+        if profile.get("matched_profiles") and len(results) < min(limit, 80) and dept_only_prefixes:
+            like_parts = ["m.emails LIKE ?" for _ in dept_only_prefixes[:5]]
+            like_params = [f'%"{px}@%' for px in dept_only_prefixes[:5]]
             sql_em = f"""
                 SELECT p.id, p.name, p.category, p.region, p.address, p.website, p.confidence,
                        m.province, m.district, m.emails, m.phones
@@ -3027,6 +3093,22 @@ def _score_and_enrich_lead(
         score += 5
     if lead.get("storefront_url"):
         score += 8
+
+    # Corporate Purchasing & Payment Power Tier-1 Signal Bonus
+    _corp_power_blob = f"{lead.get('company_name', '')} {lead.get('category', '')}"
+    _has_corp_mail = any((em.partition("@")[2].lower() not in _FREE_MAIL_DOMAINS) for em in emails if "@" in em)
+    if (
+        _has_corp_mail or corp_ids.get("vkn") or corp_ids.get("mersis") or corp_ids.get("lei") or corp_ids.get("eu_vat")
+    ) and re.search(
+        r"\b(holding|a\.?\s*ş\.?|a\.?\s*s\.?|anonim|san\.?\s*ve\s*tic|sanayi|fabrika|entegre|osb|"
+        r"organize\s+sanayi|petrokimya|rafineri|tersane|savunma|havac[ıi]l[ıi]k|enerji|demir\s*çelik|"
+        r"çimento|madencilik|pharma|pharmaceutical|ilaç|biotech|ecza\s+deposu|hastane|hospital|"
+        r"banka|leasing|faktoring|gyo|veri\s+merkezi|data\s*center|gmbh|ag|inc|corp|plc|nv|bv)\b",
+        _corp_power_blob,
+        re.IGNORECASE,
+    ):
+        score += 12
+        reasons.append("Kurumsal Alım Gücü")
 
     lead.pop("text_blob", None)
     lead.pop("_include_bare_store", None)
@@ -5005,6 +5087,17 @@ def search_live_marketplaces_direct(
 
     merged = _merge_leads([*mkt_leads, *micro_leads])
     scored = [_score_and_enrich_lead(ld, profile, verify_mx=False) for ld in merged]
+    pharma_intent = _pharma.classify_pharma_health_intent(q_clean) if _pharma is not None else {"is_active": False, "allow_pest_control": False}
+    if pharma_intent.get("is_active") and not pharma_intent.get("allow_pest_control") and _pharma is not None:
+        scored = [
+            r for r in scored
+            if not _pharma.is_pest_or_agro_noise(
+                str(r.get("company_name") or ""),
+                str(r.get("category") or ""),
+                str(r.get("snippet") or ""),
+                str(r.get("domain") or ""),
+            )
+        ]
     _rel_terms = [t for t in (profile.get("synonyms_folded") or []) if len(t) >= 3]
     scored = [
         r for r in scored
@@ -5017,6 +5110,16 @@ def search_live_marketplaces_direct(
     if len(scored) < limit:
         try:
             local_fallback = search_local_sqlite_by_keyword(effective_db, profile, scope_info, limit=max(100, limit))
+            if local_fallback and pharma_intent.get("is_active") and not pharma_intent.get("allow_pest_control") and _pharma is not None:
+                local_fallback = [
+                    ld for ld in local_fallback
+                    if not _pharma.is_pest_or_agro_noise(
+                        str(ld.get("company_name") or ""),
+                        str(ld.get("category") or ""),
+                        str(ld.get("snippet") or ""),
+                        str(ld.get("domain") or ""),
+                    )
+                ]
             if local_fallback:
                 if eff_scope == "world":
                     non_tr = [ld for ld in local_fallback if str(ld.get("country") or "").strip().lower() not in ("türkiye", "turkey", "tr")]

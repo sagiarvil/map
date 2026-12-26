@@ -169,9 +169,20 @@ ALIASES: dict[str, str] = {
     'otomotiv': 'car dealer|auto parts store|automotive|truck dealer|motorcycle dealer|automobile|concessionnaire|autohaus|autoteile|autoricambi|automocion|oto galeri|yedek parca|otomotiv yan sanayi',
     'lojistik': 'logistics|transportation service|freight forwarding|shipping company|trucking company|warehouse|cargo|logistique|transport|fret|entrepot|spedition|logistik|trasporti|logistica|transporte|logistiek|nakliyat|nakliye|kargo|antrepo|depolama|gumruk',
     'diş hekimi': 'dentist|dental clinic|dental care|orthodontist|oral surgeon|dentiste|cabinet dentaire|zahnarzt|dentista|tandarts|agiz ve dis|poliklinik',
-    'ilaç': 'pharmaceutical|pharmaceutical manufacturer|pharma|farma|biofarma|biopharma|biyoteknoloji|biotech|ilac sanayi|ecza deposu|drug manufacturer|pharmazeutisch|laboratoire pharmaceutique|farmaceutica',
+    'ilaç': (
+        'pharmaceutical|pharmaceutical manufacturer|pharmaceutical company|pharmaceuticals|'
+        'pharma|farma|biofarma|biopharma|biyoteknoloji|biotech|biotechnology|'
+        'ilac sanayi|beseri ilac|ecza deposu|pharmaceutical wholesaler|drug manufacturer|'
+        'api manufacturer|klinik arastirma|clinical research|cro|onkoloji|asi uretimi|'
+        'pharmazeutisch|arzneimittel|pharmaindustrie|laboratoire pharmaceutique|farmaceutica|farmaceutico'
+    ),
+    'ecza deposu': 'pharmaceutical wholesaler|drug distributor|ecza deposu|ecza ticaret|pharma distribution|pharmagrosshandel|grossiste pharmaceutique|distribuzione farmaceutica',
+    'biyoteknoloji': 'biotechnology|biotech|biopharma|biofarma|genetik|molekuler|biyobenzer|biosimilar|life sciences|biotechnologie|cell therapy|klinik arastirma|laboratoire biotechnologie',
+    'tıbbi cihaz': 'medical equipment manufacturer|medical device|medical supply store|biyomedikal|biomedical|medizintechnik|materiel medical|radyoloji|goruntuleme|implant|ortopedi|protez|cerrahi alet|sterilizasyon|diagnostik|ivd|ameliyathane',
+    'özel hastane': 'private hospital|hospital|university hospital|medical center|ozel hastane|saglik grubu|sehir hastanesi|tip merkezi|onkoloji merkezi|tup bebek|diyaliz merkezi|krankenhaus|privatpraxis|clinique privee|ospedale',
+    'laboratuvar': 'medical laboratory|testing laboratory|diagnostic laboratory|analytical laboratory|laboratuvar|kalibrasyon|analiz laboratuvari|laboratoire|labor|laboratorio',
     'sağlık': 'hospital|medical center|clinic|doctor|health care|physiotherapy|laboratory|clinique|hopital|medizin|klinik|ospedale|clinica|hospital|tip merkezi|hastane|ozel hastane|saglik grubu|medikal',
-    'medikal': 'medical supply store|medical equipment|orthotics|hearing aid|materiel medical|medizintechnik|sanitaetshaus|forniture mediche|ortopedia|suministros medicos|medikal|tibbi cihaz',
+    'medikal': 'medical supply store|medical equipment|medical device|orthotics|hearing aid|materiel medical|medizintechnik|sanitaetshaus|forniture mediche|ortopedia|suministros medicos|medikal|tibbi cihaz|biyomedikal',
     'eczane': 'pharmacy|drugstore|optician|pharmacie|apotheke|farmacia|apotheek|optik',
     'market': 'grocery store|supermarket|convenience store|hypermarket|wholesaler|supermarche|epicerie|supermarkt|supermercato|supermercado|toptan gida|bakkal|sarkuteri',
     'gıda': 'food manufacturer|food wholesaler|food distributor|bakery|butcher|olive oil|dairy|agroalimentaire|grossiste alimentaire|lebensmittel|alimentari|alimentacion|voeding|gida uretim|baharat|kuruyemis|sut urunleri|et entegre|unlu mamuller',
@@ -229,6 +240,44 @@ ALIASES: dict[str, str] = {
     'hidrolik': 'hydraulics|hydraulic equipment|industrial equipment|pneumatics|hydraulique|pneumatique|hydraulik|pneumatik|oleodinamica|hidraulica|hidrolik|pnomatik|hortum|silindir|pompa',
     'rulman': 'bearing|bearing supplier|industrial equipment supplier|power transmission|roulement|transmission mecanique|kugellager|waelzlager|antriebstechnik|cuscinetti|rodamientos|lagers|rulman|kayis kasnak|reduktor',
     'yalıtım': 'insulation contractor|waterproofing|roofing|building materials|isolation|etancheite|daemmung|isolierung|abdichtung|isolamento|impermeabilizzazione|aislamiento|isolatie|yalitim|izolasyon|mantolama|epoksi',
+    # --- High Purchasing & Payment Power Enterprise / Industrial B2B Verticals ---
+    'holding': 'holding|holding company|corporate office|group of companies|sirketler grubu|yatirim holding|endustri holding|sanayi grubu|konzern|beteiligungsgesellschaft|groupe industriel|gruppo industriale|grupo empresarial',
+    'organize sanayi': 'industrial park|industrial estate|industrial zone|organize sanayi|organize sanayi bolgesi|osb|serbest bolge|free zone|teknopark|teknokent|technology park|gewerbegebiet|industriegebiet|zone industrielle|zona industriale',
+    'savunma sanayi': 'defense contractor|defence contractor|defense industry|defense systems|aerospace and defense|military technology|savunma sanayi|savunma teknolojileri|havacilik ve savunma|zirhli arac|muhimmat|radar sistemleri|aviyonik|silah sanayi|wehrtechnik|ruestung|industrie de defense|difesa',
+    'havacılık': 'aerospace|aviation|aircraft manufacturer|aircraft maintenance|airline|airport|havacilik|ucak sanayi|uzay sanayi|iha|drone|havayolu|mro|luftfahrt|aeronautique|aerospaziale|aeronautica',
+    'tersane': 'shipyard|shipbuilding|marine engineering|shipping company|port operator|tersane|gemi insa|armator|deniz tasimaciligi|liman isletmesi|offshore|yat imalati|werft|reederei|chantier naval|armateur|cantiere navale|astillero',
+    'petrokimya': 'petrochemical|refinery|oil and gas|petroleum|chemical plant|petrokimya|rafineri|petrol ofisi|dogalgaz|lng|lpg|madeni yag|lubricants|polimer|hammadde|akaryakit dagitim|petrochemie|raffinerie|petrochimie|petrolchimico',
+    'rafineri': 'refinery|oil refinery|petrochemical|petroleum|rafineri|petrokimya|akaryakit|lng|raffinerie|raffineria|refineria',
+    'demir çelik': 'steel manufacturer|steel mill|iron works|iron and steel|metallurgy|steel fabricator|demir celik|celik sanayi|haddehane|celik servis merkezi|paslanmaz celik|boru profil|celik konstruksiyon|metalurji|stahlwerk|eisen|siderurgie|metallurgie|acciaieria|siderurgia',
+    'çimento': 'cement manufacturer|ready mix concrete|concrete contractor|cimento|cimento fabrikasi|hazir beton|beton santrali|prefabrik|kirec|alci|yapi kimyasallari|zementwerk|betonwerk|cimenterie|beton pret|cementificio|calcestruzzo|cementera',
+    'beton': 'ready mix concrete|concrete product supplier|precast concrete|hazir beton|betonarme|prefabrik yapi|beton santrali|cimento|betonwerk|calcestruzzo|hormigon',
+    'iş makinaları': 'construction machinery|heavy equipment|excavator|crane service|material handling|is makinalari|agir vasita|ekskavator|vinc|kule vinc|forklift|istif makinalari|tarim makinalari|traktor|dorse|treyler|baumaschinen|engins de chantier|macchine movimento terra',
+    'raylı sistemler': 'railway|railroad contractor|rolling stock|locomotive|rayli sistemler|vagon|lokomotif|tramvay|metro|demiryolu|sinyalizasyon|bahntechnik|ferroviaire|ferroviario',
+    'taahhüt': 'epc contractor|civil engineering|general contractor|infrastructure|taahhut|insaat taahhut|altyapi|ustyapi|baraj|kopru|tunel|otoyol|endustriyel tesis|mekanik tesisat|elektromekanik|hochbau|tiefbau|genie civil',
+    'gyo': 'real estate developer|real estate investment|commercial real estate|gayrimenkul yatirim ortakligi|gyo|proje gelistirme|ticari gayrimenkul|plaza|rezidans|bautraeger|promoteur immobilier',
+    'avm': 'shopping center|shopping mall|department store|alisveris merkezi|avm|avm yonetimi|perakende merkezi|einkaufszentrum|centre commercial|centro commerciale|centro comercial',
+    'zincir market': 'supermarket|hypermarket|wholesale grocer|cash and carry|zincir market|hipermarket|gross market|fmcg|hizli tuketim|toptan dagitim|distributor|supermarkt|hypermarché|ipermercato',
+    'fmcg': 'fmcg|consumer goods|food distributor|wholesaler|hizli tuketim|dagitim pazarlama|distributor|ithalat ihracat|toptan gida|temizlik urunleri|konsumgueter|grande distribution',
+    'dış ticaret': 'import export company|international trade|trading company|freight forwarding|dis ticaret|ithalat ihracat|global trading|gumruk musavirligi|aussenhandel|commerce international|commercio estero',
+    'gıda sanayi': 'food manufacturer|food processing|dairy|meat processor|beverage manufacturer|flour mill|gida sanayi|entegre et|sut urunleri|un fabrikasi|yag sanayi|icecek fabrikasi|cikolata|biskuvi|konserve|dondurulmus gida|lebensmittelindustrie|agroalimentaire|industria alimentare',
+    'catering': 'catering|industrial catering|food service|catering firmasi|toplu yemek|endustriyel yemek|tabldot|organizasyon yemek|gemeinschaftsverpflegung|traiteur|ristorazione collettiva',
+    'antrepo': 'warehouse|cold storage|bonded warehouse|logistics park|antrepo|gumruklu antrepo|soguk hava deposu|lojistik merkezi|depolama|konteyner terminali|lagerhaus|kuehlhaus|entrepot frigorifique|magazzino doganale',
+    'soğuk hava deposu': 'cold storage|refrigerated warehouse|cold chain logistics|soguk hava deposu|soguk zincir|frigo|endustriyel sogutma|kuehlhaus|entrepot frigorifique|cella frigorifera',
+    'veri merkezi': 'data center|cloud computing|hosting provider|server farm|system integrator|veri merkezi|bulut bilisim|sistem entegratoru|sunucu|siber guvenlik|kurumsal yazilim|erp|rechenzentrum|centre de donnees|data centre',
+    'telekom': 'telecommunications|internet service provider|telecom|fiber optic|telekom|telekomunikasyon|operator|fiber optik|iletisim altyapi|haberlesme|telekommunikation|telecomunicaciones',
+    'siber güvenlik': 'cybersecurity|information security|it security|network security|siber guvenlik|bilgi guvenligi|yazilim guvenligi|soc|pentest|cybersicherheit|cybersecurite',
+    'finans': 'financial institution|investment bank|asset management|leasing|factoring|finans|yatirim bankasi|portfoy yonetimi|varlik yonetimi|girisim sermayesi|venture capital|private equity|finanzdienstleistungen|services financiers',
+    'leasing': 'leasing|equipment leasing|financial leasing|finansal kiralama|filo kiralama|operasyonel kiralama|faktoring|factoring',
+    'faktoring': 'factoring|financial service|commercial finance|faktoring|finansman|ticari finansman|leasing',
+    'beyaz eşya': 'appliance manufacturer|appliance store|home appliances|electronics manufacturer|beyaz esya|ev aletleri|ankastre|kucuk ev aletleri|endustriyel mutfak|kompresor|hausgeraete|electromenager|elettrodomestici',
+    'trafo': 'transformer manufacturer|power equipment|switchgear|high voltage|trafo|transformator|yuksek gerilim|salt merkezi|elektrik panosu|orta gerilim|jenerator|transformatoren|transformateur',
+    'kablo': 'cable manufacturer|wire and cable|fiber optic cable|electrical supply|kablo|kablo sanayi|enerji kablosu|bakir kablo|iletken|kabelwerk|cablerie|cavi elettrici',
+    'jeneratör': 'generator|power generator|energy equipment|diesel engine|jenerator|guc kaynaklari|ups|kesintisiz guc kaynagi|kojenerasyon|stromerzeuger|groupe electrogene|generatore',
+    'kağıt': 'paper mill|pulp and paper|corrugated box|cardboard|kagit|kagit sanayi|seluloz|oluklu mukavva|karton fabrikasi|hijyenik kagit|etiket|papierfabrik|papeterie|cartiera|papelera',
+    'oluklu mukavva': 'corrugated packaging|corrugated box|packaging manufacturer|cardboard|oluklu mukavva|koli fabrikasi|karton ambalaj|esnek ambalaj|wellpappe|carton ondule|cartone ondulato',
+    'kompozit': 'composite materials|fiberglass|carbon fiber|advanced materials|kompozit|karbon fiber|cam elyaf|polimer|epoksi|teknik tekstil|verbundwerkstoffe|materiaux composites',
+    'otomotiv sanayi': 'automotive manufacturer|auto parts manufacturer|automotive supplier|truck manufacturer|otomotiv sanayi|otomotiv yan sanayi|oem|yedek parca imalati|otobus fabrikasi|ticari arac|automobilindustrie|automobilzulieferer|equipementier automobile',
+    'gübre': 'fertilizer manufacturer|agrochemical|agricultural supplier|gubre|tarim kimyasallari|zirai ilac|tohum|organomineral|duengemittel|engrais|fertilizzanti',
 }
 
 # OSM tag filter builder for common sectors so Overpass fetches ultra-relevant POIs globally in <3s.
@@ -451,6 +500,115 @@ OSM_SECTOR_FILTERS: dict[str, list[str]] = {
     'temizlik': [
         '["office"~"cleaning|pest_control"]',
         '["shop"~"laundry|dry_cleaning|chemist"]',
+    ],
+    'biyoteknoloji': [
+        '["industrial"~"biotechnology|pharmaceutical"]',
+        '["office"~"research|pharmaceutical|company"]',
+        '["name"~"Biotech|Biyoteknoloji|Biofarma|Biopharma|Genetik|Bioscience",i]',
+    ],
+    'ecza deposu': [
+        '["industrial"~"pharmaceutical|warehouse|logistics"]',
+        '["office"~"pharmaceutical|company|wholesaler"]',
+        '["name"~"Ecza Deposu|Ecza|Pharma|Alliance Healthcare|Selçuk Ecza",i]',
+    ],
+    'tibbi cihaz': [
+        '["shop"~"medical_supply|hearing_aids|optician"]',
+        '["industrial"~"medical|engineering"]',
+        '["name"~"Medikal|Medical|Tıbbi|Biyomedikal|Medizintechnik|Implant|Ortopedi",i]',
+    ],
+    'ozel hastane': [
+        '["amenity"~"hospital|clinic"]',
+        '["healthcare"~"hospital|clinic|centre"]',
+    ],
+    'saglik': [
+        '["amenity"~"hospital|clinic|doctors"]',
+        '["healthcare"~"hospital|clinic|laboratory|centre"]',
+    ],
+    'laboratuvar': [
+        '["healthcare"="laboratory"]',
+        '["office"~"research|laboratory"]',
+        '["name"~"Laboratuvar|Laboratory|Laboratoire|Labor|Diagnostik",i]',
+    ],
+    'holding': [
+        '["office"~"company|corporation|financial"]',
+        '["name"~"Holding|Group|Grup|Konzern|Yatırım",i]',
+    ],
+    'organize sanayi': [
+        '["landuse"="industrial"]',
+        '["office"~"company|association|administrative"]',
+        '["name"~"Organize Sanayi|OSB|Industrial Park|Serbest Bölge|Teknopark|Teknokent",i]',
+    ],
+    'savunma sanayi': [
+        '["industrial"~"defense|aerospace|engineering|electronics"]',
+        '["office"~"company|research|engineer"]',
+        '["name"~"Savunma|Defense|Defence|Aerospace|Havacılık|Roket|Aselsan|Tusaş|Havelsan|STM",i]',
+    ],
+    'havacilik': [
+        '["aeroway"~"hangar|aerodrome|terminal"]',
+        '["industrial"~"aerospace|aviation|engineering"]',
+        '["office"~"airline|company|aviation"]',
+    ],
+    'tersane': [
+        '["industrial"~"shipyard|port|marine"]',
+        '["office"~"shipping|maritime|harbour_master"]',
+        '["name"~"Tersane|Shipyard|Werft|Denizcilik|Marine|Gemi|Yacht|Liman",i]',
+    ],
+    'petrokimya': [
+        '["industrial"~"refinery|oil|gas|chemical|petrochemical"]',
+        '["office"~"energy_supplier|company"]',
+        '["name"~"Petrokimya|Rafineri|Refinery|Petrol|Petroleum|Kimya|LNG|LPG",i]',
+    ],
+    'demir celik': [
+        '["industrial"~"steel|metal|foundry|mill"]',
+        '["craft"="metal_construction"]',
+        '["name"~"Demir|Çelik|Celik|Steel|Stahl|Metalürji|Hadde|Paslanmaz|Boru",i]',
+    ],
+    'cimento': [
+        '["industrial"~"cement|concrete|quarry"]',
+        '["name"~"Çimento|Cimento|Cement|Beton|Concrete|Zement|Prefabrik",i]',
+    ],
+    'madencilik': [
+        '["industrial"~"mine|quarry|mineral"]',
+        '["landuse"="quarry"]',
+        '["name"~"Maden|Madencilik|Mining|Mermer|Cevher|Quarry|Bergbau",i]',
+    ],
+    'enerji': [
+        '["power"~"plant|generator|substation"]',
+        '["office"~"energy_supplier|solar|company"]',
+        '["name"~"Enerji|Energy|Elektrik|Solar|Güneş|Rüzgar|GES|RES|Santral",i]',
+    ],
+    'veri merkezi': [
+        '["telecom"="data_center"]',
+        '["office"~"it|telecommunication|software"]',
+        '["name"~"Data Center|Veri Merkezi|Cloud|Bilişim|Telekom|Hosting|Siber",i]',
+    ],
+    'telekom': [
+        '["office"="telecommunication"]',
+        '["telecom"~"exchange|data_center"]',
+        '["name"~"Telekom|Telecom|Fiber|İletişim|Net|Mobile",i]',
+    ],
+    'finans': [
+        '["amenity"="bank"]',
+        '["office"~"financial|insurance|investment|leasing"]',
+        '["name"~"Bank|Finans|Leasing|Faktoring|Factoring|Yatırım|Portföy|Capital",i]',
+    ],
+    'avm': [
+        '["shop"~"mall|department_store"]',
+        '["name"~"AVM|Alışveriş Merkezi|Mall|Center|Plaza",i]',
+    ],
+    'antrepo': [
+        '["building"="warehouse"]',
+        '["industrial"~"logistics|warehouse|cold_storage"]',
+        '["name"~"Antrepo|Depo|Warehouse|Soğuk Hava|Lojistik|Logistics|Terminal",i]',
+    ],
+    'beyaz esya': [
+        '["industrial"~"appliance|electronics|factory"]',
+        '["shop"~"appliance|electronics"]',
+        '["name"~"Beyaz Eşya|Appliance|Arçelik|Beko|Vestel|Bosch|Siemens|Profilo",i]',
+    ],
+    'kagit': [
+        '["industrial"~"paper|pulp|packaging|printing"]',
+        '["name"~"Kağıt|Kagit|Paper|Mukavva|Karton|Selüloz|Ambalaj",i]',
     ],
 }
 
@@ -828,7 +986,7 @@ def terms(query: str) -> list[str]:
         # matches single-word company/category names without requiring exact 3-word adjacency.
         m_toks = _meaningful_tokens(fp)
         non_generic = [t for t in m_toks if t not in _GENERIC_MODIFIER_WORDS and _stem_intl(_stem_tr(t)) not in _GENERIC_MODIFIER_WORDS]
-        if non_generic and len(non_generic) < len(m_toks):
+        if not any(' ' in ck for ck in canon_keys) and non_generic and len(non_generic) < len(m_toks):
             core_fp = ' '.join(non_generic)
             out.append(core_fp)
             for ck2 in _resolve_canonical_sectors(core_fp):
@@ -837,7 +995,8 @@ def terms(query: str) -> list[str]:
                     out.append(ck2)
                     if ck2 in FOLDED_ALIASES:
                         out.extend(fold(x) for x in FOLDED_ALIASES[ck2].split('|') if fold(x))
-        token_pool = non_generic if non_generic else (m_toks if not canon_keys else [])
+        has_multiword_canon = any(' ' in ck for ck in canon_keys)
+        token_pool = [] if has_multiword_canon else (non_generic if non_generic else (m_toks if not canon_keys else []))
         for tok in token_pool:
             if len(tok) >= 3:
                 out.append(tok)
@@ -1706,10 +1865,163 @@ NACE_MAP: dict[str, tuple[str, str]] = {
 
     # Gıda, Elektrik, Medikal
     'wholesale': ('46.39.01', 'Gıda toptan ticareti'),
+    'food manufacturer': ('10.89.01', 'Gıda sanayi ve entegre gıda üretimi'),
+    'dairy': ('10.51.01', 'Süt ve süt ürünleri imalatı'),
+    'catering': ('56.29.01', 'Endüstriyel toplu yemek ve catering hizmetleri'),
+    'supermarket': ('47.11.01', 'Zincir market ve hipermarket perakende ticareti'),
+    'hypermarket': ('47.11.02', 'Hipermarket ve gross market ticareti'),
     'electrician': ('43.21.01', 'Elektrik tesisatı ve kablolama işleri'),
-    'medical supply': ('46.46.01', 'Tıbbi ürün ve gereç toptan ticareti'),
-    'clinic': ('86.21.01', 'Genel hekimlik ve klinik faaliyetleri'),
+
+    # İlaç, Biyoteknoloji, Tıbbi Cihaz & Kurumsal Sağlık (High-Value Life Sciences)
+    'pharmaceutical': ('21.20.01', 'İlaç ve farmasötik müstahzarların imalatı'),
+    'pharmaceutical manufacturer': ('21.20.01', 'Beşeri ilaç ve farmasötik ürün imalatı'),
+    'pharma': ('21.20.01', 'İlaç ve farmasötik sanayi'),
+    'biotechnology': ('72.11.01', 'Biyoteknoloji araştırma, geliştirme ve üretim'),
+    'biotech': ('72.11.01', 'Biyoteknoloji ve biyofarmasötik üretim'),
+    'pharmaceutical wholesaler': ('46.46.02', 'İlaç ve eczacılık ürünleri toptan ticareti (Ecza deposu)'),
+    'ecza deposu': ('46.46.02', 'Ecza deposu ve ilaç dağıtım'),
+    'medical supply': ('46.46.01', 'Tıbbi ürün, medikal ve ortopedik gereç toptan ticareti'),
+    'medical equipment': ('32.50.01', 'Tıbbi ve cerrahi teçhizat ile medikal cihaz imalatı'),
+    'medical device': ('32.50.01', 'Tıbbi cihaz ve biyomedikal ekipman imalatı'),
+    'hospital': ('86.10.01', 'Özel ve kurumsal hastane hizmetleri'),
+    'private hospital': ('86.10.01', 'Özel hastane ve sağlık grubu hizmetleri'),
+    'medical laboratory': ('86.90.02', 'Tıbbi görüntüleme ve tanı laboratuvarı faaliyetleri'),
+    'clinic': ('86.21.01', 'Genel hekimlik, poliklinik ve tıp merkezi faaliyetleri'),
+    'pharmacy': ('47.73.01', 'Eczane ve tıbbi ürün perakende ticareti'),
+
+    # Holding, Savunma, Havacılık, Tersane, Enerji, Petrokimya & Ağır Sanayi
+    'holding': ('64.20.01', 'Holding şirketlerinin ve yatırım gruplarının faaliyetleri'),
+    'industrial park': ('68.20.04', 'Organize sanayi bölgesi, serbest bölge ve teknopark işletmeciliği'),
+    'defense': ('30.40.01', 'Savunma sanayi, askeri araç ve sistem imalatı'),
+    'aerospace': ('30.30.01', 'Hava ve uzay araçları ile savunma havacılık imalatı'),
+    'shipyard': ('30.11.01', 'Gemi ve yüzer yapı inşası (Tersanecilik)'),
+    'railway': ('30.20.01', 'Demiryolu lokomotifi, vagon ve raylı sistem imalatı'),
+    'petrochemical': ('20.14.01', 'Petrokimya ve endüstriyel organik kimyasal imalatı'),
+    'refinery': ('19.20.01', 'Rafineri ve petrol ürünleri imalatı'),
+    'chemical': ('20.11.01', 'Endüstriyel kimya, boya ve polimer sanayi'),
+    'fertilizer': ('20.15.01', 'Gübre ve zirai kimyasal imalatı'),
+    'steel': ('24.10.01', 'Demir-çelik ana sanayi ve haddehane üretimi'),
+    'foundry': ('24.51.01', 'Demir, çelik ve metal döküm sanayi'),
+    'mining': ('07.29.01', 'Madencilik, cevher ve endüstriyel hammadde çıkarımı'),
+    'marble': ('08.11.01', 'Mermer, granit ve doğal taş ocakçılığı / işleme'),
+    'cement': ('23.51.01', 'Çimento, kireç ve yapı bağlayıcıları imalatı'),
+    'ready mix concrete': ('23.63.01', 'Hazır beton ve prefabrik beton elemanları imalatı'),
+    'energy': ('35.11.01', 'Elektrik enerjisi üretimi, GES/RES ve enerji santralleri'),
+    'solar': ('35.11.02', 'Güneş enerjisi santrali (GES) ve yenilenebilir enerji'),
+    'automotive manufacturer': ('29.10.01', 'Motorlu kara taşıtları ve otomotiv ana/yan sanayi imalatı'),
+    'construction machinery': ('28.92.01', 'Madencilik ve inşaat iş makinaları imalatı'),
+    'appliance manufacturer': ('27.51.01', 'Elektrikli ev aletleri ve beyaz eşya imalatı'),
+    'transformer': ('27.11.01', 'Elektrik motoru, jeneratör ve trafo imalatı'),
+    'cable': ('27.32.01', 'Fiber optik ve enerji kablosu imalatı'),
+    'paper mill': ('17.12.01', 'Kağıt, selüloz ve karton sanayi imalatı'),
+    'corrugated': ('17.21.01', 'Oluklu mukavva ve endüstriyel ambalaj imalatı'),
+    'packaging': ('22.22.01', 'Plastik ve esnek ambalaj malzemeleri imalatı'),
+    'warehouse': ('52.10.01', 'Gümrüklü antrepo, soğuk hava deposu ve depolama'),
+    'hotel': ('55.10.01', 'Otel, tatil köyü ve turizm konaklama tesisleri'),
+    'shopping mall': ('68.20.02', 'AVM ve ticari gayrimenkul yönetimi (GYO)'),
+    'data center': ('63.11.01', 'Veri merkezi, bulut bilişim ve sunucu barındırma'),
+    'telecommunications': ('61.10.01', 'Telekomünikasyon ve fiber altyapı operatörlüğü'),
+    'software': ('62.01.01', 'Kurumsal yazılım, siber güvenlik ve bilişim teknolojileri'),
+    'bank': ('64.19.01', 'Bankacılık ve kurumsal finansman faaliyetleri'),
+    'leasing': ('64.91.01', 'Finansal kiralama (Leasing) ve faktoring faaliyetleri'),
+    'insurance': ('65.12.01', 'Sigorta ve reasürans genel müdürlük / acentelik'),
 }
+
+NACE_PREFIX_TO_SECTOR: dict[str, str] = {
+    '21.10': 'ilaç',
+    '21.20': 'ilaç',
+    '21': 'ilaç',
+    '46.46': 'ecza deposu|medikal|ilaç',
+    '72.11': 'biyoteknoloji|ilaç',
+    '32.50': 'tıbbi cihaz|medikal',
+    '26.60': 'tıbbi cihaz',
+    '86.10': 'özel hastane|sağlık',
+    '86.90': 'laboratuvar|sağlık',
+    '86': 'sağlık',
+    '64.20': 'holding',
+    '70.10': 'holding',
+    '30.40': 'savunma sanayi',
+    '25.40': 'savunma sanayi',
+    '30.30': 'havacılık',
+    '30.11': 'tersane',
+    '30.20': 'raylı sistemler',
+    '19.20': 'rafineri|petrokimya',
+    '20.14': 'petrokimya',
+    '20.11': 'kimya',
+    '20.15': 'gübre',
+    '20': 'kimya|petrokimya',
+    '24.10': 'demir çelik',
+    '24.20': 'demir çelik',
+    '24.51': 'döküm',
+    '24': 'demir çelik|metal',
+    '07': 'madencilik',
+    '08.11': 'mermer',
+    '08': 'madencilik|mermer',
+    '23.51': 'çimento',
+    '23.63': 'beton',
+    '23': 'çimento|seramik|cam',
+    '29.10': 'otomotiv sanayi',
+    '29.32': 'otomotiv sanayi',
+    '29': 'otomotiv sanayi|otomotiv',
+    '28.92': 'iş makinaları',
+    '28.22': 'forklift|asansör',
+    '28': 'makina',
+    '25.11': 'demir çelik|metal',
+    '25': 'metal',
+    '27.51': 'beyaz eşya',
+    '27.11': 'trafo|jeneratör',
+    '27.32': 'kablo',
+    '27': 'elektrik|beyaz eşya',
+    '26': 'elektronik',
+    '35.11': 'enerji|güneş enerjisi',
+    '35': 'enerji',
+    '17.21': 'oluklu mukavva|ambalaj',
+    '17.12': 'kağıt',
+    '17': 'kağıt|ambalaj',
+    '22.22': 'ambalaj|plastik',
+    '22': 'plastik',
+    '13': 'tekstil',
+    '10': 'gıda sanayi|gıda',
+    '56.29': 'catering',
+    '47.11': 'zincir market',
+    '46.90': 'dış ticaret',
+    '41.20': 'inşaat|müteahhit',
+    '41': 'inşaat',
+    '42': 'taahhüt|inşaat',
+    '43.21': 'elektrik',
+    '45': 'otomotiv',
+    '49.41': 'lojistik',
+    '52.10': 'antrepo|soğuk hava deposu',
+    '52.29': 'lojistik',
+    '52': 'lojistik|antrepo',
+    '55.10': 'otel',
+    '55': 'otel|turizm',
+    '61': 'telekom',
+    '62': 'yazılım|siber güvenlik',
+    '63.11': 'veri merkezi',
+    '64.19': 'banka',
+    '64.91': 'leasing|faktoring',
+    '64': 'finans|banka|holding',
+    '65': 'sigorta',
+    '68': 'gyo|avm|emlak',
+    '71.11': 'mimar',
+    '71.12': 'mühendislik',
+    '31.01': 'mobilya',
+    '31.02': 'mutfak',
+    '31': 'mobilya',
+    '16.23': 'ahşap',
+}
+
+
+def nace_to_sector_hint(nace_query: str) -> str:
+    """Resolve an official NACE Rev. 2 code/prefix into expanded B2B catalog sector expression."""
+    q = re.sub(r'[^0-9.]', '', str(nace_query or '').strip()).strip('.')
+    if not q:
+        return ''
+    for prefix in sorted(NACE_PREFIX_TO_SECTOR.keys(), key=len, reverse=True):
+        if q.startswith(prefix) or prefix.startswith(q):
+            return NACE_PREFIX_TO_SECTOR[prefix]
+    return ''
 
 EFATURA_CORP_RE = re.compile(
     r'\b(?:a\.?\s*ş\.?|anonim\s+şirketi|ltd\.?\s*şti\.?|limited\s+şirketi|san\.\s*ve\s*tic\.|sanayi\s+ve\s+ticaret|holding|a\.?\s*s\.?|ltd\.)\b',
@@ -1727,8 +2039,95 @@ def resolve_nace(category: str, name: str = '') -> tuple[str, str]:
             return code, desc
     # Keyword inference from Turkish name
     f_name = fold(name)
+    f_all = f'{fold(category)} {f_name}'
+    if any(k in f_all for k in ('ilac san', 'ilac', 'farma', 'pharma', 'pharmaceutical', 'biofarma', 'biopharma')) and not any(
+        bad in f_all for bad in ('ilaclama', 'bocek', 'hasere', 'zirai', 'ecza deposu')
+    ):
+        return '21.20.01', 'İlaç ve farmasötik müstahzarların imalatı'
+    if any(k in f_all for k in ('biyoteknoloji', 'biotech', 'biosimilar')):
+        return '72.11.01', 'Biyoteknoloji araştırma ve üretim'
+    if 'ecza deposu' in f_all or 'pharmaceutical wholesaler' in f_all:
+        return '46.46.02', 'Ecza deposu ve ilaç toptan dağıtım'
+    if any(k in f_all for k in ('tibbi cihaz', 'medikal', 'biyomedikal', 'ortopedi', 'implant', 'medical device')):
+        return '32.50.01', 'Tıbbi cihaz ve medikal ekipman imalatı/ticareti'
+    if any(k in f_all for k in ('laboratuvar', 'laboratory', 'diagnostik')):
+        return '86.90.01', 'Tıbbi laboratuvar ve tanı merkezi faaliyetleri'
+    if any(k in f_all for k in ('hastane', 'hospital', 'saglik grubu', 'tip merkezi', 'klinik', 'clinic')):
+        return '86.10.01', 'Hastane ve kurumsal sağlık hizmetleri'
+    if 'holding' in f_all:
+        return '64.20.01', 'Holding şirketlerinin faaliyetleri'
+    if any(k in f_all for k in ('savunma', 'defense', 'aselsan', 'roketsan', 'havelsan', 'tusas')) and not any(
+        law in f_all for law in ('lawyer', 'attorney', 'avukat', 'law firm', 'hukuk')
+    ):
+        return '30.40.01', 'Savunma sanayi sistemleri imalatı'
+    if any(k in f_all for k in ('havacilik', 'aerospace', 'aviation', 'ucak')):
+        return '30.30.01', 'Havacılık ve uzay araçları imalatı'
+    if any(k in f_all for k in ('rayli sistem', 'lokomotif', 'vagon', 'tramvay')):
+        return '30.20.01', 'Raylı sistemler ve lokomotif imalatı'
+    if any(k in f_all for k in ('tersane', 'shipyard', 'gemi insa')):
+        return '30.11.01', 'Gemi inşası ve tersanecilik'
+    if any(k in f_all for k in ('rafineri', 'refinery', 'tupras', 'akaryakit')):
+        return '19.20.01', 'Rafineri ve petrol ürünleri imalatı'
+    if any(k in f_all for k in ('petrokimya', 'petrochemical', 'polimer', 'petrol')):
+        return '20.14.01', 'Petrokimya ve temel organik kimya sanayi'
+    if any(k in f_all for k in ('gubre', 'fertilizer', 'agrochemical')):
+        return '20.15.01', 'Gübre ve azot bileşikleri imalatı'
+    if any(k in f_all for k in ('demir celik', 'hadde', 'paslanmaz', 'steel', 'metalurji', 'iron and steel')):
+        return '24.10.01', 'Demir-çelik ana sanayi üretimi'
+    if any(k in f_all for k in ('mermer', 'granit', 'dogaltas', 'marble')):
+        return '08.11.01', 'Mermer ve doğal taş ocakçılığı/işleme'
+    if any(k in f_all for k in ('maden', 'mining', 'cevher', 'quarry')):
+        return '07.29.01', 'Madencilik ve cevher üretimi'
+    if any(k in f_all for k in ('hazir beton', 'beton santral', 'ready mix concrete')):
+        return '23.63.01', 'Hazır beton imalatı'
+    if any(k in f_all for k in ('cimento', 'cement', 'prefabrik')):
+        return '23.51.01', 'Çimento imalatı'
+    if any(k in f_all for k in ('is makina', 'ekskavator', 'vinc', 'construction machinery')):
+        return '28.92.01', 'İş makinaları imalatı'
+    if any(k in f_all for k in ('otomotiv sanayi', 'automotive', 'yan sanayi', 'otomotiv')):
+        return '29.10.01', 'Otomotiv ana ve yan sanayi imalatı'
+    if any(k in f_all for k in ('beyaz esya', 'home appliances', 'ev aletleri', 'ankastre')):
+        return '27.51.01', 'Beyaz eşya ve elektrikli ev aletleri imalatı'
+    if any(k in f_all for k in ('trafo', 'transformer', 'jenerator', 'generator')):
+        return '27.11.01', 'Trafo, jeneratör ve elektrik motorları imalatı'
+    if any(k in f_all for k in ('kablo', 'cable', 'fiber optik')):
+        return '27.32.01', 'Enerji ve haberleşme kablosu imalatı'
+    if any(k in f_all for k in ('enerji', 'gunes enerjisi', 'elektrik uretim', 'santral', 'power plant')):
+        return '35.11.01', 'Enerji üretimi ve güç santralleri'
+    if any(k in f_all for k in ('veri merkezi', 'data center', 'datacenter', 'colocation')):
+        return '63.11.01', 'Veri merkezi (Data Center) ve bulut altyapı'
+    if any(k in f_all for k in ('telekom', 'telecommunications', 'telecom')):
+        return '61.10.01', 'Telekomünikasyon faaliyetleri'
+    if any(k in f_all for k in ('siber guvenlik', 'cybersecurity', 'yazilim', 'software', 'bilisim')):
+        return '62.01.01', 'Kurumsal yazılım ve siber güvenlik'
+    if any(k in f_all for k in ('antrepo', 'soguk hava', 'bonded warehouse', 'cold storage')):
+        return '52.10.01', 'Gümrüklü antrepo ve soğuk hava deposu'
+    if any(k in f_all for k in ('lojistik', 'logistics', 'nakliyat', 'freight')):
+        return '52.29.01', 'Lojistik ve tedarik zinciri'
+    if any(k in f_all for k in ('oluklu mukavva', 'corrugated', 'karton ambalaj')):
+        return '17.21.01', 'Oluklu mukavva ve karton ambalaj sanayi'
+    if any(k in f_all for k in ('kagit', 'paper mill', 'seluloz')):
+        return '17.12.01', 'Kağıt ve selüloz sanayi'
+    if any(k in f_all for k in ('catering', 'toplu yemek', 'endustriyel yemek')):
+        return '56.29.01', 'Endüstriyel catering ve toplu yemek'
+    if any(k in f_all for k in ('zincir market', 'supermarket', 'fmcg', 'hizli tuketim')):
+        return '47.11.01', 'Zincir market ve FMCG perakende/dağıtım'
+    if any(k in f_all for k in ('dis ticaret', 'foreign trade', 'import export')):
+        return '46.90.02', 'Dış ticaret, ihracat ve ithalat şirketleri'
+    if any(k in f_all for k in ('otel', 'hotel', 'resort', 'tatil koyu')):
+        return '55.10.01', 'Otel ve turizm konaklama tesisleri'
+    if any(k in f_all for k in ('leasing', 'finansal kiralama')):
+        return '64.91.01', 'Finansal kiralama (Leasing)'
+    if any(k in f_all for k in ('faktoring', 'factoring')):
+        return '64.99.01', 'Faktoring ve kurumsal finansman'
+    if any(k in f_all for k in ('sigorta', 'insurance')):
+        return '65.12.01', 'Sigorta ve reasürans faaliyetleri'
+    if any(k in f_all for k in ('gyo', 'gayrimenkul yatirim', 'avm', 'alisveris merkezi')):
+        return '68.10.01', 'GYO ve AVM yönetimi'
+    if any(k in f_all for k in ('banka', 'finans', 'bank')):
+        return '64.19.01', 'Bankacılık ve kurumsal finans'
     if any(k in f_name for k in ('imalat', 'uretim', 'fabrika', 'sanayi', 'atolye')):
-        return '31.09.01', 'Diğer mobilya ve ahşap imalatı'
+        return '31.09.01', 'Sanayi ve üretim faaliyeti'
     if any(k in f_name for k in ('insaat', 'yapi', 'muteahhit')):
         return '41.20.01', 'Bina inşaatı (müteahhitlik)'
     if any(k in f_name for k in ('mimarlik', 'tasarim', 'ic mimar')):
@@ -1805,7 +2204,7 @@ def _tr_variants(s: str) -> list[str]:
 
 
 def is_wildcard_region(region: str) -> tuple[bool, str]:
-    """Detect '__all__, <Country>' or 'Tüm Şehirler, <Country>' nationwide/country-wide region specifiers."""
+    """Detect '__all__, <Country>', 'Tüm Şehirler, <Country>' or bare country name ('Türkiye') specifiers."""
     reg = text(region, 200)
     if not reg:
         return False, ''
@@ -1813,6 +2212,8 @@ def is_wildcard_region(region: str) -> tuple[bool, str]:
     fc = fold(city_part)
     if fc in ('all', 'all country', 'tum sehirler', 'tum iller', 'tum ulke') or city_part.strip() in ('__all__', '__all_country__') or fc.startswith('tum '):
         return True, (country_part.strip() if sep else 'Türkiye') or 'Türkiye'
+    if not sep and fc in COUNTRY_ISO_MAP:
+        return True, city_part.strip()
     return False, ''
 
 
@@ -1898,6 +2299,7 @@ def portfolio_listing(
     box: Any = None,
     offset: int = 0,
     limit: int = 100,
+    nace: str = '',
 ) -> dict[str, Any]:
     """Unified industrial portfolio query merging catalog places + crawled website contacts & phones."""
     if contact_mode and contact_mode not in CONTACT_MODES:
@@ -1908,7 +2310,14 @@ def portfolio_listing(
         raise ValueError('Sayfa başlangıcı (offset) negatif olamaz')
     if not (1 <= limit_i <= 1000):
         raise ValueError('Sayfa sınırı (limit) 1..1000 arasında olmalı')
-    where, args = condition(sector, region, minimum, box, district)
+    nace_clean = re.sub(r'[^0-9.]', '', str(nace or '').strip()).strip('.')
+    eff_sector = sector.strip() or (nace_to_sector_hint(nace_clean) if nace_clean else '')
+    where, args = condition(eff_sector, region, minimum, box, district)
+    sec_fold = fold(eff_sector)
+    is_pharma_q = any(k in sec_fold for k in ('ilac', 'farma', 'pharma', 'biyoteknoloji', 'ecza deposu')) and not any(
+        p in sec_fold for p in ('ilaclama', 'bocek', 'hasere', 'zirai', 'gubre', 'veteriner')
+    )
+    is_health_q = is_pharma_q or any(k in sec_fold for k in ('saglik', 'hastane', 'medikal', 'tibbi cihaz', 'klinik'))
     limit = limit_i
     offset = offset_i
 
@@ -1916,7 +2325,8 @@ def portfolio_listing(
     is_wild, wild_country = is_wildcard_region(region)
     is_unfiltered_region = (
         bool(region.strip())
-        and not sector.strip()
+        and not eff_sector
+        and not nace_clean
         and (not contact_mode or contact_mode == 'all')
         and not district.strip()
         and not box
@@ -2044,7 +2454,8 @@ def portfolio_listing(
             sig_row[1],
             sig_row[2],
             sig_row[3],
-            sector.strip(),
+            eff_sector,
+            nace_clean,
             region.strip(),
             district.strip(),
             contact_mode or 'all',
@@ -2096,6 +2507,15 @@ def portfolio_listing(
             )
             for idx, r in enumerate(cur):
                 pid, name, cat, reg, addr, lat, lon, web, conf, src, prov, dist, raw_em, raw_ph = r
+
+                if is_pharma_q:
+                    f_nc = f'{fold(name)} {fold(cat)}'
+                    if any(bad in f_nc for bad in ('ilaclama', 'bocek', 'hasere', 'pest control', 'zirai ilac', 'agrovet')):
+                        continue
+                if nace_clean:
+                    row_nace, _ = resolve_nace(cat, name)
+                    if not (row_nace.startswith(nace_clean) or nace_clean.startswith(row_nace)):
+                        continue
 
                 extra_em = place_emails.get(pid)
                 if raw_em and raw_em != '[]':
@@ -2156,7 +2576,38 @@ def portfolio_listing(
                 if bucket_lbl:
                     dist_counts[bucket_lbl] = dist_counts.get(bucket_lbl, 0) + 1
 
-                q_score = (int(he and hp), int(he), int(hw and hp), int(hw), int(hp), float(conf or 0.0))
+                f_nm_low = fold(name)
+                f_cat_low = fold(cat)
+                is_retail_eczane = (
+                    is_pharma_q
+                    and 'eczane' not in sec_fold
+                    and any(ek in f'{f_nm_low} {f_cat_low}' for ek in ('eczane', 'eczanesi', 'pharmacy', 'drugstore', 'apotheke'))
+                    and not any(pk in f_nm_low for pk in ('ecza deposu', 'ilac', 'pharma', 'farma', 'biotech', 'biyoteknoloji', 'sanayi', 'holding'))
+                )
+                asm_demote = 0 if (
+                    is_retail_eczane
+                    or (
+                        is_health_q
+                        and any(a in f_nm_low for a in ('aile sagligi merkezi', 'aile saglik mer', 'saglik ocagi', 'toplum sagligi'))
+                        and not has_ent_mail
+                    )
+                ) else 1
+                is_tier1_buyer = int(
+                    is_efat
+                    or has_ent_mail
+                    or any(w in f_nm_low for w in ('holding', 'sanayi', 'fabrika', 'anonim', 'entegre', 'endustri', 'pharma', 'ilac', 'hastane', 'hospital'))
+                )
+                q_score = (
+                    asm_demote,
+                    int(he and hp and is_tier1_buyer),
+                    int(he and hp),
+                    is_tier1_buyer,
+                    int(he),
+                    int(hw and hp),
+                    int(hw),
+                    int(hp),
+                    float(conf or 0.0),
+                )
                 entry = (q_score, -idx, r, ems, phs, wa_num, is_efat, tech)
                 if len(top_heap) < target_k:
                     heapq.heappush(top_heap, entry)

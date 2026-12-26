@@ -385,7 +385,38 @@
     rulman: ['bearing', 'roulement', 'kugellager', 'cuscinetti', 'rodamientos', 'lagers'],
     yalitim: ['insulation', 'waterproofing', 'isolation', 'etancheite', 'daemmung', 'isolamento', 'aislamiento', 'izolasyon', 'epoksi'],
     ambalaj: ['packaging', 'emballage', 'carton', 'verpackung', 'imballaggi', 'embalaje', 'verpakking', 'etiket', 'koli'],
-    matbaa: ['print shop', 'imprimerie', 'druckerei', 'tipografia', 'imprenta', 'drukkerij', 'reklam', 'tabela']
+    matbaa: ['print shop', 'imprimerie', 'druckerei', 'tipografia', 'imprenta', 'drukkerij', 'reklam', 'tabela'],
+    ilac: ['ilac sanayi', 'pharma', 'pharmaceutical', 'pharmaceuticals', 'farma', 'biofarma', 'biopharma', 'biyoteknoloji', 'biotech', 'ecza deposu', 'arzneimittel', 'pharmaindustrie'],
+    ecza: ['ecza deposu', 'pharmaceutical wholesaler', 'ilac dagitim', 'alliance healthcare', 'selcuk ecza'],
+    biyoteknoloji: ['biotechnology', 'biotech', 'biofarma', 'biopharma', 'biyomedikal', 'genetik', 'klinik arastirma'],
+    tibbi: ['tibbi cihaz', 'medical device', 'medizintechnik', 'biyomedikal', 'cerrahi alet', 'implant', 'ortopedi', 'medikal'],
+    hastane: ['ozel hastane', 'hospital', 'saglik grubu', 'tip merkezi', 'healthcare group', 'krankenhaus', 'klinikum'],
+    saglik: ['healthcare', 'saglik grubu', 'ozel hastane', 'hospital', 'tip merkezi', 'medical center', 'medikal', 'klinik'],
+    laboratuvar: ['laboratory', 'diagnostik', 'klinik laboratuvar', 'analiz laboratuvari', 'biyolab'],
+    holding: ['holding', 'group of companies', 'yatirim holding', 'endustri holding', 'sirketler grubu', 'conglomerate', 'konzern'],
+    osb: ['organize sanayi', 'organize sanayi bolgesi', 'industrial zone', 'industrial park', 'serbest bolge', 'teknopark', 'teknokent'],
+    savunma: ['savunma sanayi', 'defense industry', 'defense systems', 'savunma teknolojileri', 'aerospace defense', 'aselsan', 'roketsan', 'havelsan', 'tusas'],
+    havacilik: ['aerospace', 'aviation', 'aircraft', 'havayolu', 'airline', 'ucak sanayi', 'luftfahrt'],
+    tersane: ['shipyard', 'shipbuilding', 'gemi insa', 'denizcilik', 'maritime', 'marine engineering', 'liman isletmeleri', 'werft'],
+    petrokimya: ['petrochemical', 'rafineri', 'refinery', 'oil and gas', 'dogalgaz', 'polimer sanayi', 'lng', 'lpg', 'akaryakit'],
+    demir: ['demir celik', 'iron and steel', 'celik fabrikasi', 'haddehane', 'steel mill', 'steelworks', 'paslanmaz celik', 'boru profil', 'metalurji', 'stahlwerk'],
+    cimento: ['cimento', 'cement', 'hazir beton', 'ready mix concrete', 'beton santrali', 'prefabrik yapi', 'zement'],
+    madencilik: ['maden', 'mining', 'quarry', 'cevher', 'komur', 'bakir', 'krom', 'bor madeni', 'bergbau'],
+    enerji: ['energy', 'power plant', 'elektrik uretim', 'yenilenebilir enerji', 'renewable energy', 'termik', 'hidroelektrik', 'ruzgar enerjisi', 'jeotermal'],
+    verimerkezi: ['veri merkezi', 'data center', 'datacenter', 'cloud infrastructure', 'bulut bilisim', 'colocation'],
+    telekom: ['telekomunikasyon', 'telecommunications', 'telecom', 'fiber altyapi', 'operator', 'gsm'],
+    finans: ['banka', 'finans', 'leasing', 'faktoring', 'factoring', 'yatirim menkul', 'portfoy yonetimi', 'fintech'],
+    gyo: ['gayrimenkul yatirim ortakligi', 'reit', 'avm', 'alisveris merkezi', 'shopping mall', 'ticari gayrimenkul'],
+    fmcg: ['zincir market', 'supermarket', 'retail chain', 'hizli tuketim', 'consumer goods', 'toptan dagitim'],
+    disticaret: ['dis ticaret', 'foreign trade', 'import export', 'ihracat', 'ithalat', 'trading company'],
+    antrepo: ['antrepo', 'gumruklu depo', 'bonded warehouse', 'soguk hava deposu', 'cold storage', 'fulfillment', 'konteyner terminal'],
+    catering: ['endustriyel yemek', 'toplu yemek', 'catering', 'food service', 'kurumsal yemek'],
+    beyazesya: ['beyaz esya', 'home appliances', 'household appliances', 'ev aletleri', 'ankastre', ' sogutma sanayi'],
+    trafo: ['trafo', 'transformer', 'jenerator', 'generator', 'orta gerilim', 'yuksek gerilim', 'switchgear', 'elektrik panosu'],
+    kablo: ['kablo', 'cable', 'wire and cable', 'fiber optik kablo', 'enerji kablosu'],
+    kagit: ['kagit sanayi', 'paper mill', 'seluloz', 'oluklu mukavva', 'corrugated', 'karton ambalaj'],
+    kompozit: ['kompozit', 'composite', 'karbon fiber', 'fiberglass', 'cam elyaf', 'teknik tekstil'],
+    gubre: ['gubre', 'fertilizer', 'agrochemical', 'tarim kimyasallari', 'tohumculuk']
   };
 
   const CLIENT_STOPWORDS = new Set([
@@ -402,7 +433,9 @@
     'fabrika', 'fabrikasi', 'fabrikalari', 'sanayi', 'ticaret', 'toptan', 'perakende', 'satis', 'bayi', 'bayii',
     'magaza', 'magazasi', 'magazalari', 'dukkan', 'atolye', 'atolyesi', 'merkezi', 'hizmet', 'hizmetleri',
     'sistem', 'sistemleri', 'urun', 'urunleri', 'malzeme', 'malzemeleri', 'ekipman', 'ekipmanlari',
-    'sirket', 'sirketi', 'firma', 'firmasi', 'firmalari', 'grup', 'kurumsal',
+    'sirket', 'sirketi', 'sirketler', 'sirketleri', 'firma', 'firmasi', 'firmalar', 'firmalari',
+    'sektor', 'sektoru', 'sektorleri', 'kurum', 'kurumlari', 'kurulus', 'kuruluslari',
+    'merkezleri', 'deposu', 'depolari', 'grubu', 'gruplari', 'grup', 'kurumsal', 'sector', 'industry',
     'manufacturer', 'manufacturers', 'manufacturing', 'maker', 'makers', 'factory', 'factories',
     'wholesaler', 'wholesalers', 'wholesale', 'supplier', 'suppliers', 'supply', 'supplies',
     'store', 'stores', 'shop', 'shops', 'company', 'companies', 'service', 'services', 'equipment',
@@ -520,7 +553,20 @@
 
       const mToks = p.split(' ').filter(t => t.length >= 3 && !CLIENT_STOPWORDS.has(t));
       const nonGen = mToks.filter(t => !CLIENT_GENERIC_MODIFIERS.has(t) && !CLIENT_GENERIC_MODIFIERS.has(stemIntlClient(stemTr(t))));
-      const tokPool = nonGen.length ? nonGen : (!canons.length ? mToks : []);
+      const hasDirectMultiword = canons.some(ck => (CLIENT_SECTOR_ALIASES[ck] || []).some(a => fold(a) === p) && p.includes(' '));
+      if (!hasDirectMultiword && nonGen.length && nonGen.length < mToks.length) {
+        const strippedPhrase = nonGen.join(' ');
+        out.push(strippedPhrase);
+        for (const ck2 of resolveClientCanonicalSectors(strippedPhrase)) {
+          out.push(ck2);
+          if (CLIENT_SECTOR_ALIASES[ck2]) {
+            for (const a2 of CLIENT_SECTOR_ALIASES[ck2]) out.push(fold(a2));
+          }
+        }
+      }
+      const allCanons = [...canons, ...(nonGen.length && nonGen.length < mToks.length ? resolveClientCanonicalSectors(nonGen.join(' ')) : [])];
+      const hasMultiwordCanon = hasDirectMultiword || allCanons.some(ck => (CLIENT_SECTOR_ALIASES[ck] || []).some(a => fold(a) === p || fold(a) === nonGen.join(' ')) && p.includes(' '));
+      const tokPool = hasMultiwordCanon ? [] : (nonGen.length ? nonGen : (!canons.length ? mToks : []));
       for (const tok of tokPool) {
         out.push(tok);
         const ts = stemIntlClient(stemTr(tok));
@@ -611,6 +657,43 @@
   }
 
   const NACE_RULES = [
+    { re: /ecza\s+deposu|ilaç\s+dağıtım|ilac\s+dagitim|alliance\s+healthcare|selçuk\s+ecza/i, code: '46.46.01', title: 'İlaç ve eczacılık ürünlerinin toptan ticareti (Ecza Deposu)' },
+    { re: /biyoteknoloji|biotech|biofarma|biopharma|etken\s+madde/i, code: '21.10.01', title: 'Temel eczacılık ürünleri ve biyoteknolojik etken madde imalatı' },
+    { re: /\b(ilaç|ilac|pharma|pharmaceutical|farma|arzneimittel)\b/i, code: '21.20.01', title: 'İlaç ve farmasötik müstahzarların imalatı' },
+    { re: /hastane|hospital|sağlık\s+grubu|saglik\s+grubu|tıp\s+merkezi|tip\s+merkezi|klinikum|krankenhaus/i, code: '86.10.01', title: 'Özel hastane ve yataklı sağlık kurumu faaliyetleri' },
+    { re: /laboratuvar|laboratory|diagnostik/i, code: '86.90.01', title: 'Tıbbi laboratuvar ve tanı merkezi faaliyetleri' },
+    { re: /medikal|tıbbi|tibbi|biyomedikal|medizintechnik|ortopedi|implant/i, code: '32.50.01', title: 'Tıbbi ve dişçilik ile ilgili araç, gereç ve cihaz imalatı' },
+    { re: /\b(holding|şirketler\s+grubu|sirketler\s+grubu|conglomerate|konzern)\b/i, code: '64.20.01', title: 'Holding şirketlerinin faaliyetleri' },
+    { re: /savunma\s+sanayi|defense|aselsan|roketsan|havelsan|tusaş|tusas/i, code: '30.40.01', title: 'Savunma sanayi ve askeri sistemlerin imalatı' },
+    { re: /havacılık|havacilik|aerospace|aviation|uçak|ucak|havayolu/i, code: '30.30.01', title: 'Hava ve uzay araçları ile ilgili makinelerin imalatı' },
+    { re: /tersane|shipyard|gemi\s+inşa|gemi\s+insa|denizcilik|maritime/i, code: '30.11.01', title: 'Tersanecilik, gemi ve yüzer yapıların inşası' },
+    { re: /rafineri|refinery|petrol\s+ofisi|tüpraş|tupras|akaryakıt\s+dağıtım/i, code: '19.20.01', title: 'Rafine edilmiş petrol ürünleri imalatı' },
+    { re: /petrokimya|petrochemical|polimer\s+sanayi|lng|lpg/i, code: '20.14.01', title: 'Petrokimya ve temel organik kimyasalların imalatı' },
+    { re: /gübre|gubre|fertilizer|agrochemical/i, code: '20.15.01', title: 'Gübre ve azot bileşiklerinin imalatı' },
+    { re: /demir\s*çelik|demir\s*celik|haddehane|steel\s*mill|steelworks|metalürji|metalurji|stahlwerk/i, code: '24.10.01', title: 'Ana demir ve çelik ürünleri ile ferro alaşımların imalatı' },
+    { re: /madencilik|maden\s+işletme|mining|quarry|cevher/i, code: '07.29.01', title: 'Metal cevheri ve endüstriyel madencilik faaliyetleri' },
+    { re: /çimento|cimento|cement|zement/i, code: '23.51.01', title: 'Çimento imalatı' },
+    { re: /hazır\s+beton|hazir\s+beton|beton\s+santral|ready\s+mix\s+concrete/i, code: '23.63.01', title: 'Hazır beton imalatı' },
+    { re: /otomotiv\s+sanayi|automotive\s+oem|araç\s+üretim|yan\s+sanayi/i, code: '29.10.01', title: 'Motorlu kara taşıtlarının ve ana yan sanayinin imalatı' },
+    { re: /iş\s+makina|is\s+makina|ekskavatör|vinc|vinç|crane/i, code: '28.92.01', title: 'Madencilik, taş ocağı ve inşaat makineleri imalatı' },
+    { re: /raylı\s+sistem|rayli\s+sistem|lokomotif|tramvay|vagon/i, code: '30.20.01', title: 'Demiryolu lokomotifleri ve vagonlarının imalatı' },
+    { re: /enerji\s+üretim|elektrik\s+üretim|power\s+plant|hidroelektrik|rüzgar\s+enerji|jeotermal/i, code: '35.11.01', title: 'Elektrik enerjisi üretimi ve enerji santralleri' },
+    { re: /beyaz\s+eşya|beyaz\s+esya|home\s+appliances|ev\s+aletleri|ankastre/i, code: '27.51.01', title: 'Elektrikli ev aletleri ve beyaz eşya imalatı' },
+    { re: /trafo|transformer|jeneratör|jenerator|generator|orta\s+gerilim|yüksek\s+gerilim/i, code: '27.11.01', title: 'Elektrik motorları, jeneratörler ve transformatörlerin imalatı' },
+    { re: /\bkablo\b|fiber\s+optik\s+kablo|enerji\s+kablosu/i, code: '27.32.01', title: 'Diğer elektronik ve elektrik telleri ile kablolarının imalatı' },
+    { re: /oluklu\s+mukavva|corrugated|karton\s+ambalaj/i, code: '17.21.01', title: 'Oluklu kağıt, oluklu mukavva ve karton ambalaj imalatı' },
+    { re: /kağıt\s+sanayi|kagit\s+sanayi|paper\s+mill|selüloz|seluloz/i, code: '17.12.01', title: 'Kağıt ve karton imalatı' },
+    { re: /kompozit|composite|karbon\s+fiber|fiberglass|cam\s+elyaf/i, code: '22.21.01', title: 'Kompozit, plastik levha ve teknik polimer profil imalatı' },
+    { re: /antrepo|soğuk\s+hava\s+deposu|soguk\s+hava|bonded\s+warehouse|cold\s+storage/i, code: '52.10.01', title: 'Gümrüklü antrepo, soğuk hava deposu ve depolama faaliyetleri' },
+    { re: /catering|endüstriyel\s+yemek|toplu\s+yemek/i, code: '56.29.01', title: 'Endüstriyel yemek ve kurumsal catering hizmetleri' },
+    { re: /veri\s+merkezi|data\s*center|colocation|bulut\s+altyapı/i, code: '63.11.01', title: 'Veri işleme, barındırma (Data Center) ve bulut faaliyetleri' },
+    { re: /telekom|telecommunications|telecom|fiber\s+altyapı/i, code: '61.10.01', title: 'Kablolu ve kablosuz telekomünikasyon faaliyetleri' },
+    { re: /leasing|finansal\s+kiralama/i, code: '64.91.01', title: 'Finansal kiralama (Leasing) faaliyetleri' },
+    { re: /faktoring|factoring/i, code: '64.99.01', title: 'Faktoring ve diğer kurumsal finansal hizmetler' },
+    { re: /\bbanka\b|katılım\s+banka|yatırım\s+banka/i, code: '64.19.01', title: 'Bankacılık ve kurumsal parasal aracı kuruluş faaliyetleri' },
+    { re: /\bgyo\b|gayrimenkul\s+yatırım\s+ortaklığı|\bavm\b|alışveriş\s+merkezi|shopping\s+mall/i, code: '68.10.01', title: 'Gayrimenkul yatırım ortaklığı (GYO) ve AVM yönetimi' },
+    { re: /zincir\s+market|süpermarket|supermarket|fmcg|hızlı\s+tüketim/i, code: '47.11.01', title: 'Zincir market ve hızlı tüketim (FMCG) perakende/dağıtım' },
+    { re: /dış\s+ticaret|dis\s+ticaret|foreign\s+trade|import\s+export/i, code: '46.90.02', title: 'Dış ticaret, uluslararası ihracat ve ithalat şirketleri' },
     { re: /yatak|baza|ev tekstil/i, code: '47.59.01', title: 'Yatak, baza ve ev tekstili perakende satışı' },
     { re: /ofis|büro|buro/i, code: '31.01.01', title: 'Büro ve mağaza mobilyaları imalatı' },
     { re: /mutfak|banyo|dolap/i, code: '31.02.01', title: 'Mutfak ve banyo mobilyaları imalatı' },
@@ -624,11 +707,13 @@
     { re: /çelik|celik|demir|metal|ferforje/i, code: '25.11.01', title: 'Metal yapı ve yapı parçaları imalatı' },
     { re: /plastik|ambalaj|polimer|enjeksiyon/i, code: '22.29.01', title: 'Diğer plastik ürünlerin imalatı' },
     { re: /tekstil|konfeksiyon|kumaş|kumas|giyim/i, code: '13.92.01', title: 'Ev tekstili ve mefruşat ürünleri imalatı' },
-    { re: /lojistik|nakliyat|taşıma|tasima|kargo|antrepo/i, code: '49.41.01', title: 'Karayolu ile şehirler arası yük taşımacılığı (Lojistik)' },
+    { re: /lojistik|nakliyat|taşıma|tasima|kargo/i, code: '49.41.01', title: 'Karayolu ile şehirler arası yük taşımacılığı (Lojistik)' },
     { re: /otomotiv|oto servis|yedek parça|oto tamir/i, code: '45.20.01', title: 'Motorlu kara taşıtlarının bakım ve onarımı' },
     { re: /gıda|gida|unlu mamul|fırın|firin|toptan gıda/i, code: '10.89.01', title: 'Diğer gıda maddelerinin imalatı ve toptan ticareti' },
-    { re: /elektrik|enerji|pano|trafo|tesisat/i, code: '43.21.01', title: 'Bina ve diğer inşaat elektrik tesisatı' },
-    { re: /medikal|tıbbi|tibbi|sağlık|saglik|ortopedi/i, code: '32.50.01', title: 'Tıbbi araç, gereç ve medikal malzeme imalatı' },
+    { re: /elektrik|enerji|pano|tesisat/i, code: '43.21.01', title: 'Bina ve diğer inşaat elektrik tesisatı' },
+    { re: /yazılım|yazilim|software|bilişim|bilisim|siber\s+güvenlik/i, code: '62.01.01', title: 'Bilgisayar programlama, yazılım ve siber güvenlik faaliyetleri' },
+    { re: /otel|hotel|resort|konaklama/i, code: '55.10.01', title: 'Otel ve benzeri konaklama yerleri' },
+    { re: /sigorta|insurance/i, code: '65.12.01', title: 'Sigorta ve reasürans faaliyetleri' },
     { re: /hırdavat|hirdavat|yapı market|yapi market/i, code: '47.52.01', title: 'Hırdavat, boya ve cam perakende ticareti' }
   ];
 
@@ -641,6 +726,70 @@
   }
 
   const NACE_SECTOR_HINTS = {
+    '21.20': 'İlaç',
+    '21.10': 'Biyoteknoloji',
+    '21': 'İlaç',
+    '46.46': 'Ecza Deposu',
+    '86.10': 'Özel Hastane',
+    '86.90': 'Laboratuvar',
+    '86': 'Sağlık',
+    '32.50': 'Tıbbi Cihaz',
+    '64.20': 'Holding',
+    '64.19': 'Banka',
+    '64.91': 'Leasing',
+    '64.99': 'Faktoring',
+    '64': 'Finans',
+    '30.40': 'Savunma Sanayi',
+    '30.30': 'Havacılık',
+    '30.20': 'Raylı Sistemler',
+    '30.11': 'Tersane',
+    '19.20': 'Rafineri',
+    '19': 'Petrokimya',
+    '20.14': 'Petrokimya',
+    '20.15': 'Gübre',
+    '20': 'Kimya',
+    '24.10': 'Demir Çelik',
+    '24': 'Demir Çelik',
+    '07.29': 'Madencilik',
+    '07': 'Madencilik',
+    '08': 'Mermer',
+    '23.51': 'Çimento',
+    '23.63': 'Hazır Beton',
+    '23': 'Çimento',
+    '29.10': 'Otomotiv Sanayi',
+    '29': 'Otomotiv Sanayi',
+    '28.92': 'İş Makinaları',
+    '28.99': 'Makina',
+    '28': 'Makina',
+    '35.11': 'Enerji',
+    '35': 'Enerji',
+    '27.51': 'Beyaz Eşya',
+    '27.11': 'Trafo',
+    '27.32': 'Kablo',
+    '27': 'Elektrik',
+    '17.21': 'Oluklu Mukavva',
+    '17.12': 'Kağıt',
+    '17': 'Kağıt',
+    '22.21': 'Kompozit',
+    '22.29': 'Plastik',
+    '22': 'Plastik',
+    '52.10': 'Antrepo',
+    '52': 'Lojistik',
+    '55.10': 'Otel',
+    '55': 'Otel',
+    '56.29': 'Catering',
+    '61.10': 'Telekom',
+    '61': 'Telekom',
+    '62.01': 'Yazılım',
+    '62': 'Yazılım',
+    '63.11': 'Veri Merkezi',
+    '63': 'Veri Merkezi',
+    '65.12': 'Sigorta',
+    '65': 'Sigorta',
+    '68.10': 'GYO',
+    '68': 'Emlak',
+    '47.11': 'Zincir Market',
+    '46.90.02': 'Dış Ticaret',
     '47.59': 'Yatak',
     '31.01': 'Ofis Mobilyası',
     '31.02': 'Mutfak',
@@ -651,12 +800,8 @@
     '41.20': 'İnşaat',
     '41': 'İnşaat',
     '71.11': 'Mimarlık',
-    '28.99': 'Makina',
-    '28': 'Makina',
     '25.11': 'Çelik',
     '25': 'Metal',
-    '22.29': 'Plastik',
-    '22': 'Plastik',
     '13.92': 'Tekstil',
     '13': 'Tekstil',
     '49.41': 'Lojistik',
@@ -667,7 +812,6 @@
     '10': 'Gıda',
     '43.21': 'Elektrik',
     '43': 'Elektrik',
-    '32.50': 'Medikal',
     '47.52': 'Hırdavat'
   };
 
@@ -2657,6 +2801,7 @@
               city: f.city,
               country: f.country,
               sector: effectiveSector,
+              nace: f.naceCode || '',
               district: f.district,
               contact_mode: f.contactMode,
               offset: currentOffset,
@@ -2674,7 +2819,7 @@
                 $('districtStrip').replaceChildren();
               }
               setStatus(
-                `${cityLabel} (${f.country}) kataloğunda "${f.sector || 'Tüm Sektörler'}" için ${fmt(gRes.total || 0)} uluslararası firma listelendi.`,
+                `${cityLabel} (${f.country}) kataloğunda "${searchLabel}" için ${fmt(gRes.total || 0)} uluslararası firma listelendi.`,
                 'Küresel Pro Aktif',
                 false,
                 null
@@ -2692,6 +2837,7 @@
         } else {
           const params = new URLSearchParams({
             sector: effectiveSector,
+            nace: f.naceCode || '',
             region: f.region,
             district: f.district,
             contact_mode: f.contactMode,
@@ -2715,7 +2861,7 @@
               turboPageData = pData;
               renderTableRows(pData.rows, pData.total, pData);
               setStatus(
-                `${cityLabel} kataloğunda "${f.sector || 'Tüm Sektörler'}" için ${fmt(pData.total)} doğrulanmış firma listelendi.`,
+                `${cityLabel} kataloğunda "${searchLabel}" için ${fmt(pData.total)} doğrulanmış firma listelendi.`,
                 'Turbo Aktif',
                 false,
                 null
@@ -5141,11 +5287,23 @@
       netsisSearch.addEventListener('keydown', e => {
         if (e.key === 'Enter') {
           const q = netsisSearch.value.trim();
-          if (q && $('sectorInput')) {
-            $('sectorInput').value = q;
+          const naceM = q.match(/^(?:nace\s*)?(\d{2}(?:\.\d{1,2})*)$/i);
+          const isDeptOrExec = /\b(sat[ıi]n\s*alma|sat[ıi]nalma|procurement|purchasing|ihracat|export|ithalat|insan\s*kaynaklar[ıi]|muhasebe|efatura|e-fatura|finans\s*m[üu]d|lojistik\s*m[üu]d|[üu]retim\s*m[üu]d|fabrika\s*m[üu]d|genel\s*m[üu]d|ceo|cfo|cto|ihale|teklif|ruhsatland[ıi]rma|klinik\s*ara[şs]t[ıi]rma)\b/i.test(q);
+          if (naceM) {
+            if ($('sectorInput')) $('sectorInput').value = '';
+            if ($('naceInput')) $('naceInput').value = naceM[1];
+            openWorkspace('search');
+            handleSearch();
+          } else if (q && isDeptOrExec && $('kwInput') && $('kwHarvestBtn')) {
+            $('kwInput').value = q;
+            openWorkspace('keyword_harvester');
+            $('kwHarvestBtn').click();
+          } else {
+            if ($('naceInput')) $('naceInput').value = '';
+            if (q && $('sectorInput')) $('sectorInput').value = q;
+            openWorkspace('search');
+            handleSearch();
           }
-          openWorkspace('search');
-          handleSearch();
         }
       });
     }

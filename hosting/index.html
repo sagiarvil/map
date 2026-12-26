@@ -7,9 +7,9 @@
   <meta name="description" content="B2B Haritalar mimarisiyle 81 ilde kurumsal firma arama, NACE Rev. 2, WhatsApp, e-Fatura istihbaratı ve ERP cari kartı oluşturma merkezi.">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%230F172A'/%3E%3Crect y='28' width='32' height='4' fill='%23009999'/%3E%3Cpath d='M9 21V10h3.5v4.5h7V10H23v11h-3.5v-4.5h-7V21z' fill='%23fff'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://unpkg.com" crossorigin>
-  <link rel="stylesheet" href="/style.css?v=12.2.0">
+  <link rel="stylesheet" href="/style.css?v=12.3.0">
   <script src="/xlsx-engine.js?v=7.5.5" defer></script>
-  <script src="/app.js?v=12.2.0" defer></script>
+  <script src="/app.js?v=12.3.0" defer></script>
   <script src="/satis.js?v=1.0.0" defer></script>
 </head>
 <body class="flow-home">
@@ -164,6 +164,45 @@
             <label for="sectorInput">Sektör / Faaliyet Alanı</label>
             <input id="sectorInput" type="text" list="sectorSuggestions" value="Mobilya" placeholder="Sektör…" autocomplete="off">
             <datalist id="sectorSuggestions">
+              <option value="Holding"></option>
+              <option value="Organize Sanayi"></option>
+              <option value="Savunma Sanayi"></option>
+              <option value="Havacılık"></option>
+              <option value="Tersane"></option>
+              <option value="Petrokimya"></option>
+              <option value="Rafineri"></option>
+              <option value="Demir Çelik"></option>
+              <option value="İlaç"></option>
+              <option value="Ecza Deposu"></option>
+              <option value="Biyoteknoloji"></option>
+              <option value="Tıbbi Cihaz"></option>
+              <option value="Özel Hastane"></option>
+              <option value="Sağlık"></option>
+              <option value="Enerji"></option>
+              <option value="Çimento"></option>
+              <option value="Madencilik"></option>
+              <option value="Otomotiv Sanayi"></option>
+              <option value="İş Makinaları"></option>
+              <option value="Beyaz Eşya"></option>
+              <option value="Trafo"></option>
+              <option value="Kablo"></option>
+              <option value="Jeneratör"></option>
+              <option value="Veri Merkezi"></option>
+              <option value="Telekom"></option>
+              <option value="Finans"></option>
+              <option value="Leasing"></option>
+              <option value="Faktoring"></option>
+              <option value="GYO"></option>
+              <option value="Zincir Market"></option>
+              <option value="FMCG"></option>
+              <option value="Dış Ticaret"></option>
+              <option value="Antrepo"></option>
+              <option value="Soğuk Hava Deposu"></option>
+              <option value="Kağıt"></option>
+              <option value="Oluklu Mukavva"></option>
+              <option value="Kompozit"></option>
+              <option value="Gübre"></option>
+              <option value="Catering"></option>
               <option value="Mobilya"></option>
               <option value="Mutfak"></option>
               <option value="Ahşap"></option>
@@ -202,8 +241,39 @@
 
           <div class="field">
             <label for="naceInput">NACE Rev. 2 Kodu</label>
-            <input id="naceInput" type="text" list="naceSuggestions" placeholder="Örn: 31.09, 41.20, 25.11…" autocomplete="off">
+            <input id="naceInput" type="text" list="naceSuggestions" placeholder="Örn: 21.20, 24.10, 30.40, 64.20…" autocomplete="off">
             <datalist id="naceSuggestions">
+              <option value="64.20.01" label="Holding şirketlerinin faaliyetleri"></option>
+              <option value="30.40.01" label="Savunma sanayi ve askeri sistemlerin imalatı"></option>
+              <option value="30.30.01" label="Hava ve uzay araçları imalatı (Havacılık)"></option>
+              <option value="30.11.01" label="Tersanecilik ve gemi inşası"></option>
+              <option value="20.14.01" label="Petrokimya ve temel organik kimyasalların imalatı"></option>
+              <option value="19.20.01" label="Rafineri ve petrol ürünleri imalatı"></option>
+              <option value="24.10.01" label="Ana demir ve çelik ürünleri imalatı (Haddehane)"></option>
+              <option value="21.20.01" label="İlaç ve farmasötik müstahzarların imalatı"></option>
+              <option value="46.46.01" label="Ecza depoları ve ilaç toptan ticareti"></option>
+              <option value="21.10.01" label="Biyoteknoloji ve ilaç etken madde imalatı"></option>
+              <option value="32.50.01" label="Tıbbi araç, gereç ve medikal cihaz imalatı"></option>
+              <option value="86.10.01" label="Özel hastane ve yataklı sağlık kurumu faaliyetleri"></option>
+              <option value="35.11.01" label="Elektrik enerjisi üretimi ve enerji santralleri"></option>
+              <option value="23.51.01" label="Çimento imalatı"></option>
+              <option value="23.63.01" label="Hazır beton imalatı"></option>
+              <option value="07.29.01" label="Metal cevheri ve endüstriyel madencilik"></option>
+              <option value="29.10.01" label="Otomotiv ana ve yan sanayi imalatı"></option>
+              <option value="28.92.01" label="İş makinaları ve inşaat makineleri imalatı"></option>
+              <option value="27.51.01" label="Beyaz eşya ve elektrikli ev aletleri imalatı"></option>
+              <option value="27.11.01" label="Trafo, jeneratör ve elektrik motorları imalatı"></option>
+              <option value="27.32.01" label="Enerji ve fiber optik kablo imalatı"></option>
+              <option value="17.21.01" label="Oluklu mukavva ve karton ambalaj imalatı"></option>
+              <option value="17.12.01" label="Kağıt ve selüloz imalatı"></option>
+              <option value="52.10.01" label="Gümrüklü antrepo ve soğuk hava deposu faaliyetleri"></option>
+              <option value="63.11.01" label="Veri merkezi (Data Center) ve bulut altyapı"></option>
+              <option value="61.10.01" label="Telekomünikasyon faaliyetleri"></option>
+              <option value="64.19.01" label="Bankacılık ve kurumsal finans kuruluşları"></option>
+              <option value="64.91.01" label="Finansal kiralama (Leasing) faaliyetleri"></option>
+              <option value="68.10.01" label="Gayrimenkul yatırım ortaklığı (GYO) ve AVM yönetimi"></option>
+              <option value="47.11.01" label="Zincir market ve hızlı tüketim (FMCG)"></option>
+              <option value="46.90.02" label="Dış ticaret, ihracat ve ithalat şirketleri"></option>
               <option value="31.09.01" label="Diğer mobilyaların imalatı"></option>
               <option value="31.01.01" label="Büro ve mağaza mobilyaları imalatı"></option>
               <option value="31.02.01" label="Mutfak ve banyo mobilyaları imalatı"></option>
@@ -221,7 +291,6 @@
               <option value="45.20.01" label="Motorlu kara taşıtlarının bakım ve onarımı"></option>
               <option value="10.89.01" label="Diğer gıda maddelerinin imalatı ve toptan ticareti"></option>
               <option value="43.21.01" label="Bina ve diğer inşaat elektrik tesisatı"></option>
-              <option value="32.50.01" label="Tıbbi araç, gereç ve medikal malzeme imalatı"></option>
               <option value="47.52.01" label="Hırdavat, boya ve cam perakende ticareti"></option>
               <option value="46.90.01" label="Belirli bir mala tahsis edilmemiş toptan ticaret"></option>
             </datalist>
