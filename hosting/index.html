@@ -70,7 +70,7 @@
       <div class="netsis-search-container">
         <div class="netsis-search-pill-wrap">
           <span class="search-icon">🔍</span>
-          <input type="search" id="netsisGlobalSearchInput" class="netsis-search-pill" placeholder="Aramak için Enter tuşuna basınız." autocomplete="off">
+          <input type="search" id="netsisGlobalSearchInput" class="netsis-search-pill" placeholder="Ara…" autocomplete="off">
         </div>
       </div>
 
@@ -161,7 +161,7 @@
         <div class="form-grid">
           <div class="field">
             <label for="sectorInput">Sektör / Faaliyet Alanı</label>
-            <input id="sectorInput" type="text" list="sectorSuggestions" value="Mobilya" placeholder="Örn: Mobilya, Mutfak, İnşaat, Makina…" autocomplete="off">
+            <input id="sectorInput" type="text" list="sectorSuggestions" value="Mobilya" placeholder="Sektör…" autocomplete="off">
             <datalist id="sectorSuggestions">
               <option value="Mobilya"></option>
               <option value="Mutfak"></option>
@@ -408,9 +408,9 @@
         <div class="action-bar">
           <div class="action-group">
             <button id="searchBtn" type="button" class="primary">Firmaları Listele</button>
-            <button id="searchLiveMapsBtn" type="button" class="btn btn-secondary" title="Yandex Harita, Bing Maps ve OSM üzerinden canlı harita verisi çek">📍 Canlı Haritadan Çek</button>
+            <button id="searchLiveMapsBtn" type="button" class="btn btn-secondary" title="Yandex Harita, Bing Maps ve OSM üzerinden canlı harita verisi çek" hidden aria-hidden="true">📍 Canlı Haritadan Çek</button>
             <button id="toggleSearchMapBtn" type="button" class="btn btn-secondary" title="Bulunan firmaları interaktif açık tema vektör haritada incele">🗺️ Haritada Göster</button>
-            <button id="enrichBtn" type="button">Web Sitelerinden E-posta Tara</button>
+            <button id="enrichBtn" type="button" hidden aria-hidden="true">Web Sitelerinden E-posta Tara</button>
             <button id="verifySmtpBatchBtn" type="button" class="btn btn-secondary" title="Listedeki kurumsal e-postaları canlı AfterShip Go SMTP/MX motoruyla doğrula">🛡️ SMTP Doğrula</button>
             <button id="splinkDedupBtn" type="button" class="btn btn-secondary" title="DuckDB üzerinde Splink 5.0 Fellegi-Sunter ile şube ve yazım varyasyonlarını birleştir">🔗 AI Tekilleştir (Splink 5.0)</button>
             <button id="rapidFuzzBtn" type="button" class="btn btn-secondary" title="RapidFuzz C++ SIMD WRatio ile arama terimine en yakın firmaları en üste sırala">⚡ RapidFuzz Sırala</button>
@@ -451,7 +451,7 @@
 
         <div class="table-toolbar">
           <div class="toolbar-controls">
-            <input id="quickSearchInput" class="search-inline" type="search" placeholder="Listede ara (firma adı, ilçe, e-posta, telefon)…">
+            <input id="quickSearchInput" class="search-inline" type="search" placeholder="Listede ara…">
             <select id="feedbackFilterSelect" class="feedback-filter-select" aria-label="Kalite ve güven feedback filtresi">
               <option value="all" selected>Tüm Kalite Durumları</option>
               <option value="good">İyi · Güvenilir (75+ Puan)</option>
@@ -786,7 +786,7 @@
           <button id="testOvertureBtn" type="button" class="btn btn-secondary">Overture Sına</button>
           <span id="overtureStatusText" style="font-size:12.5px; color:var(--muted)"></span>
         </div>
-        <div class="export-spec-grid" style="margin-top:16px">
+        <div class="export-spec-grid" style="margin-top:16px" hidden aria-hidden="true">
           <div class="spec-card">
             <strong>macOS</strong>
             <code>bash install-mac-service.command</code>
@@ -821,7 +821,7 @@
         <div class="form-grid kw-form-grid" style="margin-top:14px">
           <div class="field">
             <label for="kwInput">Anahtar Kelime / Firma</label>
-            <input id="kwInput" type="text" placeholder="Örn: holding satın alma, mutfak" value="satın alma" autocomplete="off">
+            <input id="kwInput" type="text" placeholder="Anahtar kelime…" value="satın alma" autocomplete="off">
           </div>
 
           <div class="field">
@@ -862,7 +862,7 @@
 
           <div class="field">
             <label for="kwCityInput">Şehir</label>
-            <input id="kwCityInput" type="text" placeholder="İstanbul, İzmir, Berlin">
+            <input id="kwCityInput" type="text" placeholder="Şehir…">
           </div>
 
           <div class="field">
@@ -926,9 +926,9 @@
           </div>
         </div>
 
-        <div class="kw-stream-strip" id="kwStreamStrip">
+        <div class="kw-stream-strip" id="kwStreamStrip" hidden>
           <div class="kw-stream-top">
-            <span id="kwStreamStatus">Anahtar kelime girip taramayı başlatın.</span>
+            <span id="kwStreamStatus"></span>
             <span class="kw-stream-badges">
               <span id="kwElapsedTag" class="badge dist">Hazır</span>
               <span id="kwSourcesTag" class="badge"></span>
@@ -952,7 +952,7 @@
         </div>
 
         <div class="kw-table-toolbar">
-          <input id="kwQuickFilter" type="search" placeholder="Tablo içinde filtrele (firma, e-posta, telefon, şehir, ünvan…)" style="width:100%; max-width:380px">
+          <input id="kwQuickFilter" type="search" placeholder="Tabloda filtrele…" style="width:100%; max-width:380px">
           <div class="kw-pager">
             <button id="kwPrevPageBtn" type="button" class="btn btn-secondary sm" disabled>← Önceki</button>
             <span id="kwPageInfo" style="font-size:12px; color:var(--muted)">Sayfa 1 / 1</span>
@@ -974,13 +974,7 @@
                 <th>Web / VKN-KEP</th>
               </tr>
             </thead>
-            <tbody id="kwResultsBody">
-              <tr>
-                <td colspan="8" style="text-align:center; padding:22px; color:var(--muted)">
-                  Hazır
-                </td>
-              </tr>
-            </tbody>
+            <tbody id="kwResultsBody"></tbody>
           </table>
         </div>
       </div>

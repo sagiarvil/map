@@ -5778,6 +5778,8 @@
       if (stopBtn) stopBtn.hidden = !running;
       if (progressFill) progressFill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
       if (msg && streamStatus) streamStatus.textContent = msg;
+      const strip = $('kwStreamStrip');
+      if (strip) strip.hidden = !(running || msg);
     }
 
     async function clientFallbackShardSearch(kw) {

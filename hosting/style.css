@@ -2208,6 +2208,8 @@ button.sm.is-active {
   font-weight: 600;
 }
 
+.netsis-tile-sub { display: none !important; }
+
 .kw-enterprise-bar {
   display: flex;
   flex-wrap: wrap;
