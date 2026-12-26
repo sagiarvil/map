@@ -2337,6 +2337,7 @@
 
   // Cloud Nationwide 81-Province Multi-Shard Loader (parallel HTTP/2 gzipped tuple shards)
   async function loadNationwideTrCloudShards(sector) {
+    await ensureManifestLoaded();
     const shardMap = (manifest && manifest.shards) || {};
     const prioritySlugs = [
       'istanbul', 'ankara', 'izmir', 'bursa', 'antalya',
@@ -2386,6 +2387,7 @@
 
   // International Pre-Indexed CDN Shard Loader (instant <50ms lookup for sharded foreign hubs + countries)
   async function loadCountryIntlCloudShards(country, city, sector) {
+    await ensureManifestLoaded();
     const shardMap = (manifest && manifest.shards) || {};
     const iso = ((GLOBAL_COUNTRIES[country] && GLOBAL_COUNTRIES[country].iso) || '').toLowerCase();
     const isWild = city === '__all__' || city === '__all_country__';
