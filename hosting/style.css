@@ -1559,16 +1559,27 @@ body.flow-home .netsis-menu-ribbon {
 
 .netsis-shortcuts-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 20px 16px;
   justify-items: center;
   align-items: start;
 }
 
-@media (max-width: 1240px) {
+.netsis-shortcuts-grid > #sales-launch {
+  display: none !important;
+}
+
+.unified-2tab-bar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+@media (max-width: 960px) {
   .netsis-shortcuts-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 20px 16px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 12px;
   }
 }
 
@@ -1576,6 +1587,9 @@ body.flow-home .netsis-menu-ribbon {
   .netsis-shortcuts-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 16px 10px;
+  }
+  .unified-2tab-bar {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

@@ -4617,12 +4617,12 @@
   // =========================================================================
   const WORKSPACES = {
     launchpad: { id: 'viewLaunchpad', breadcrumb: 'B2B Haritalar', title: 'Kısayollarım', taskbarTitle: 'Masaüstü' },
-    search: { id: 'viewSearch', breadcrumb: 'B2B Haritalar / İstihbarat', title: '01. Firma & İstihbarat Arama', taskbarTitle: 'B2B Haritalar \\ Firma Arama' },
-    commercial_buyers: { id: 'viewCommercialBuyers', breadcrumb: 'B2B Haritalar / Ticari Ürün Alıcıları', title: '10. Kahve Hücresi & Karşılama Bankosu Alıcıları', taskbarTitle: 'B2B Haritalar \\ Ticari Alıcılar' },
-    tender_signals: { id: 'viewTenderSignals', breadcrumb: 'B2B Haritalar / İhale, TOKİ & Doğrudan Temin', title: '11. Güncel İhale, TOKİ, Direkt Alım & Doğrudan Temin Motoru', taskbarTitle: 'B2B Haritalar \\ İhale & Doğrudan Temin' },
-    maps_harvester: { id: 'viewKeywordHarvester', breadcrumb: 'B2B Haritalar / Canlı Harita Avcısı', title: '08. Canlı Harita Avcısı (Yandex · Bing · OSM)', taskbarTitle: 'B2B Haritalar \\ Canlı Harita Avcısı' },
-    marketplace_harvester: { id: 'viewKeywordHarvester', breadcrumb: 'B2B Haritalar / Pazaryerleri Avcısı', title: '09. Pazaryerleri Avcısı (TR & Global Satıcılar)', taskbarTitle: 'B2B Haritalar \\ Pazaryerleri Avcısı' },
-    keyword_harvester: { id: 'viewKeywordHarvester', breadcrumb: 'B2B Haritalar / Anahtar Kelime Avcısı', title: '07. Tier-0 Anahtar Kelime Telefon & Mail Avcısı', taskbarTitle: 'B2B Haritalar \\ Anahtar Kelime Avcısı' },
+    search: { id: 'viewSearch', breadcrumb: 'B2B Haritalar / Firma & NACE', title: '01. Firma & NACE Rehberi', taskbarTitle: 'B2B Haritalar \\ Firma & NACE Rehberi' },
+    commercial_buyers: { id: 'viewCommercialBuyers', breadcrumb: 'B2B Haritalar / Kahve & Banko Alıcıları', title: '03. Kahve & Banko Hedef Alıcılar + Satış Masası', taskbarTitle: 'B2B Haritalar \\ Kahve & Banko Alıcıları' },
+    tender_signals: { id: 'viewTenderSignals', breadcrumb: 'B2B Haritalar / İhale, TOKİ & Doğrudan Temin', title: '04. Güncel İhale, TOKİ & Doğrudan Temin Motoru', taskbarTitle: 'B2B Haritalar \\ İhale & Doğrudan Temin' },
+    maps_harvester: { id: 'viewKeywordHarvester', breadcrumb: 'B2B Haritalar / Canlı Harita Avcısı', title: '02. Canlı Harita Avcısı (Yandex · Bing · OSM)', taskbarTitle: 'B2B Haritalar \\ Canlı Harita Avcısı' },
+    marketplace_harvester: { id: 'viewKeywordHarvester', breadcrumb: 'B2B Haritalar / Anahtar Kelime & Pazaryeri', title: '02. Pazaryerleri & Sahibinden Satıcı Avcısı', taskbarTitle: 'B2B Haritalar \\ Anahtar Kelime & Pazaryeri' },
+    keyword_harvester: { id: 'viewKeywordHarvester', breadcrumb: 'B2B Haritalar / Anahtar Kelime & Pazaryeri', title: '02. Anahtar Kelime & Pazaryeri Avcısı', taskbarTitle: 'B2B Haritalar \\ Anahtar Kelime & Pazaryeri' },
     export: { id: 'viewExport', breadcrumb: 'B2B Haritalar / Veri İhracatı', title: '02. Toplu Excel & Veri İhracatı', taskbarTitle: 'B2B Haritalar \\ Toplu Excel' },
     enrich: { id: 'viewEnrich', breadcrumb: 'B2B Haritalar / İletişim', title: '03. E-Posta & İletişim Tarama', taskbarTitle: 'B2B Haritalar \\ E-Posta Tarama' },
     ct_logs: { id: 'viewCtLogs', breadcrumb: 'B2B Haritalar / CT Günlükleri', title: '04. Sertifika Günlükleri (CT Logs)', taskbarTitle: 'B2B Haritalar \\ CT Günlükleri' },
@@ -4692,13 +4692,16 @@
     const kwWinTitle = $('kwViewTitle');
     if (kwWinTitle) {
       if (key === 'maps_harvester') {
-        kwWinTitle.textContent = 'B2B Haritalar \\ 08. Canlı Harita Avcısı (Yandex Harita + Bing Maps + OSM)';
+        kwWinTitle.textContent = '02. Canlı Harita Avcısı (Yandex Harita + Bing Maps + OSM)';
       } else if (key === 'marketplace_harvester') {
-        kwWinTitle.textContent = 'B2B Haritalar \\ 09. Türkiye & Global Pazaryerleri Satıcı Avcısı';
+        kwWinTitle.textContent = '02. Anahtar Kelime & Pazaryeri Avcısı — Pazaryerleri & Sahibinden Modu';
       } else {
-        kwWinTitle.textContent = 'B2B Haritalar \\ 07. Tier-0 Anahtar Kelime Telefon & Mail İstihbaratı';
+        kwWinTitle.textContent = '02. Anahtar Kelime & Pazaryeri Avcısı (Karar Verici Tel/Mail + 26 Pazaryeri)';
       }
     }
+    document.querySelectorAll('#kwModeSwitchBar [data-kw-mode]').forEach(btn => {
+      btn.classList.toggle('is-active', btn.getAttribute('data-kw-mode') === key);
+    });
     if (key === 'maps_harvester') {
       if ($('kwVecMaps')) $('kwVecMaps').checked = true;
       if ($('kwMarketplaceBar')) $('kwMarketplaceBar').hidden = true;
@@ -5377,6 +5380,21 @@
           $('naceInput').focus();
           $('naceInput').select();
         }
+      });
+    }
+
+    document.querySelectorAll('#kwModeSwitchBar [data-kw-mode]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const modeKey = btn.getAttribute('data-kw-mode');
+        if (modeKey) openWorkspace(modeKey, false);
+      });
+    });
+
+    const openSalesDeskBtn = $('cbOpenSalesDeskBtn');
+    if (openSalesDeskBtn) {
+      openSalesDeskBtn.addEventListener('click', () => {
+        const salesTile = $('sales-launch');
+        if (salesTile) salesTile.click();
       });
     }
 

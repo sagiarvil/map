@@ -7,9 +7,9 @@
   <meta name="description" content="B2B Haritalar mimarisiyle 81 ilde kurumsal firma arama, NACE Rev. 2, WhatsApp, e-Fatura istihbaratı ve ERP cari kartı oluşturma merkezi.">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%233F4448'/%3E%3Crect y='27' width='32' height='5' fill='%237C3532'/%3E%3Cpath d='M9 21V10h3.5v4.5h7V10H23v11h-3.5v-4.5h-7V21z' fill='%23fff'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://unpkg.com" crossorigin>
-  <link rel="stylesheet" href="/style.css?v=12.7.1">
+  <link rel="stylesheet" href="/style.css?v=12.8.0">
   <script src="/xlsx-engine.js?v=7.5.5" defer></script>
-  <script src="/app.js?v=12.7.1" defer></script>
+  <script src="/app.js?v=12.8.0" defer></script>
   <script src="/satis.js?v=1.0.0" defer></script>
 </head>
 <body class="flow-home">
@@ -23,12 +23,12 @@
       <button id="flowHomeBtn" class="btn btn-secondary sm" type="button" aria-label="Tüm uygulamalar" title="Kısayollarım Ana Ekranı">⌂ Masaüstü</button>
       <button id="flowBackBtn" class="btn btn-secondary sm" type="button" aria-label="Önceki ekrana dön" hidden>← Geri</button>
       <nav class="netsis-menu-ribbon subtle-hide" aria-label="Sistem Menüsü">
-        <span data-open-workspace="search" title="Firma &amp; İstihbarat Arama">Firma Arama</span>
-        <span data-open-workspace="commercial_buyers" title="Kahve Hücresi · Karşılama Bankosu · Kongre &amp; Plaza Yüksek Bütçeli Alıcılar (12 GitHub Veri Seti)">Ticari Alıcılar</span>
+        <span data-open-workspace="search" title="Sektör ve NACE Rev. 2 Kodu ile 81 İl &amp; 46 Ülke Firma Rehberi">Firma &amp; NACE Rehberi</span>
+        <span data-open-workspace="keyword_harvester" title="Serbest Anahtar Kelime ile Telefon &amp; Mail + 26 Pazaryeri (Sahibinden · Trendyol · Amazon) Avcısı">Anahtar Kelime &amp; Pazaryeri</span>
+        <span data-open-workspace="commercial_buyers" title="Kahve Hücresi · Karşılama Bankosu · Kongre Yüksek Bütçeli Alıcılar (12 GitHub Veri Seti + Satış Masası İhracat/CRM)">Kahve &amp; Banko Alıcıları</span>
         <span data-open-workspace="tender_signals" title="Güncel İhale · TOKİ · Direkt Alım &amp; Doğrudan Temin (Kamu · Yarı-Kamu · Özel/Holding) · Taşeron Motoru">İhale &amp; Doğrudan Temin</span>
         <span data-open-workspace="maps_harvester" title="Yandex Harita + Bing Maps + OSM Canlı Kazıma" hidden aria-hidden="true">Canlı Harita</span>
-        <span data-open-workspace="marketplace_harvester" title="Trendyol · Hepsiburada · N11 · Sahibinden · Amazon · Alibaba · eBay · Made-in-China Satıcı Kazıma">Pazaryerleri</span>
-        <span data-open-workspace="keyword_harvester" title="Anahtar Kelime ile Telefon &amp; Mail Çıkarma">Anahtar Kelime</span>
+        <span data-open-workspace="marketplace_harvester" title="Pazaryerleri" hidden aria-hidden="true">Pazaryerleri</span>
         <span data-open-workspace="export" title="Toplu Excel İhracatı" hidden aria-hidden="true">Toplu Excel</span>
         <span data-open-workspace="enrich" title="Derin Web &amp; E-Posta Tarama" hidden aria-hidden="true">E-Posta Tara</span>
         <span data-open-workspace="ct_logs" title="Sertifika Günlükleri (CT Logs)" hidden aria-hidden="true">CT Günlükleri</span>
@@ -80,17 +80,17 @@
       <div class="netsis-shortcuts-panel">
         <div class="netsis-panel-title">Kısayollarım</div>
         <div class="netsis-shortcuts-grid">
-          <!-- 01. Firma & İstihbarat Arama -->
-          <button type="button" class="netsis-tile" data-open-workspace="search" title="Firma &amp; İstihbarat Arama (81 İl &amp; 46 Ülke)">
+          <!-- 01. Firma & NACE Rehberi (Firma Arama + NACE Birleşik) -->
+          <button type="button" class="netsis-tile" data-open-workspace="search" title="Sektör Adı veya Resmi NACE Rev. 2 Faaliyet Kodu ile 81 İl &amp; 46 Ülkede 1.73M Firma Arama">
             <span class="netsis-icon-box">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><path d="M11 8v6M8 11h6"/></svg>
             </span>
-            <span class="netsis-tile-name">Firma &amp; İstihbarat</span>
-            <small class="netsis-tile-sub">81 İl &amp; 46 Ülke Keşfi</small>
+            <span class="netsis-tile-name">Firma &amp; NACE Rehberi</span>
+            <small class="netsis-tile-sub">81 İl &amp; 46 Ülke · NACE Rev. 2</small>
           </button>
 
-          <!-- 02. NACE Kodu ile Arama -->
-          <button type="button" class="netsis-tile" id="tileNaceLauncher" title="NACE Rev. 2 Resmi Faaliyet Koduna Göre Firma Arama">
+          <!-- 02. NACE Kodu ile Arama (Firma & NACE Rehberi ile birleştirildi) -->
+          <button type="button" class="netsis-tile" id="tileNaceLauncher" title="NACE Rev. 2 Resmi Faaliyet Koduna Göre Firma Arama" hidden aria-hidden="true">
             <span class="netsis-icon-box">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9h16"/><path d="M4 15h16"/><path d="M10 3L8 21"/><path d="M16 3l-2 18"/></svg>
             </span>
@@ -116,13 +116,13 @@
             <small class="netsis-tile-sub">128-Korutin Web</small>
           </button>
 
-          <!-- 05. Tier-0 Anahtar Kelime Telefon & Mail Avcısı -->
-          <button type="button" class="netsis-tile" data-open-workspace="keyword_harvester" title="Anahtar Kelime ile Türkiye ve Dünyadan Telefon &amp; E-posta Çıkar">
+          <!-- 05. Anahtar Kelime & Pazaryeri Avcısı (Birleşik) -->
+          <button type="button" class="netsis-tile" data-open-workspace="keyword_harvester" title="Serbest Anahtar Kelime ile Karar Verici Telefon/Mail + Sahibinden, Trendyol, Hepsiburada, Amazon (26 Pazaryeri) Avcısı">
             <span class="netsis-icon-box">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
             </span>
-            <span class="netsis-tile-name">Anahtar Kelime Avcısı</span>
-            <small class="netsis-tile-sub">1.73M FTS5 + Canlı Akış</small>
+            <span class="netsis-tile-name">Anahtar Kelime &amp; Pazaryeri</span>
+            <small class="netsis-tile-sub">Web · Karar Verici · 26 Pazaryeri</small>
           </button>
 
           <!-- 06. Canlı Harita Avcısı (gizli) -->
@@ -134,8 +134,8 @@
             <small class="netsis-tile-sub">Yandex · Bing · OSM Kazıma</small>
           </button>
 
-          <!-- 07. Türkiye & Global Pazaryerleri Avcısı -->
-          <button type="button" class="netsis-tile" data-open-workspace="marketplace_harvester" title="Trendyol, Hepsiburada, N11, Sahibinden, Amazon, Alibaba, Made-in-China, IndiaMART, eBay, Etsy Satıcı İstihbaratı">
+          <!-- 07. Türkiye & Global Pazaryerleri Avcısı (Anahtar Kelime & Pazaryeri ile birleştirildi) -->
+          <button type="button" class="netsis-tile" data-open-workspace="marketplace_harvester" title="Pazaryerleri Satıcı İstihbaratı" hidden aria-hidden="true">
             <span class="netsis-icon-box">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
             </span>
@@ -143,17 +143,17 @@
             <small class="netsis-tile-sub">Sahibinden · Trendyol · HB · N11 · Amazon · Alibaba</small>
           </button>
 
-          <!-- 08. Ticari Ürün & Yüksek Bütçeli Alıcılar (Kahve Hücresi · Banko · 12 GitHub Repo) -->
-          <button type="button" class="netsis-tile" data-open-workspace="commercial_buyers" title="Kahve Hücresi, Karşılama Bankosu ve Kongre Modülleri için 12 Türkiye GitHub Veri Seti + 1.73M Kurumsal Alıcı Motoru">
+          <!-- 08. Kahve & Banko Hedef Alıcılar (Ticari Ürün Alıcıları + Satış Masası İhracat/CRM Birleşik) -->
+          <button type="button" class="netsis-tile" data-open-workspace="commercial_buyers" title="Kahve Hücresi, Karşılama Bankosu ve Kongre Standı Yüksek Bütçeli Alıcılar (12 TR GitHub Veri Seti + Satış Masası Global 43K İhracat &amp; Görüşme Takip CRM)">
             <span class="netsis-icon-box">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/><path d="M9 9v.01"/><path d="M9 13v.01"/><path d="M9 17v.01"/></svg>
             </span>
-            <span class="netsis-tile-name">Ticari Ürün &amp; Alıcılar</span>
-            <small class="netsis-tile-sub">Kahve Hücresi · Banko · 12 GitHub Veri Seti</small>
+            <span class="netsis-tile-name">Kahve &amp; Banko Alıcıları</span>
+            <small class="netsis-tile-sub">12 GitHub Seti + Satış Masası CRM</small>
           </button>
 
-          <!-- 09. Güncel İhale, TOKİ, Okul/Hastane & Taşeron Talep + PPE Hesaplama Motoru -->
-          <button type="button" class="netsis-tile" data-open-workspace="tender_signals" title="Güncel Kamu İhaleleri (ilan.gov.tr), TOKİ Projeleri, Özel/Kamu Okul ve Hastane Tefrişat Alımları ile Taşeron Arayan Ana Müteahhitler">
+          <!-- 09. Güncel İhale, TOKİ & Doğrudan Temin -->
+          <button type="button" class="netsis-tile" data-open-workspace="tender_signals" title="81 İlde Günü Geçmemiş Kamu İhaleleri, TOKİ, Direkt Alım &amp; Doğrudan Temin (Kamu · Yarı-Kamu · Özel/Holding) ve Taşeron Talepleri">
             <span class="netsis-icon-box">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15l2 2 4-4"/></svg>
             </span>
@@ -170,8 +170,8 @@
     <section id="viewSearch" class="flow-workspace" hidden>
       <div class="netsis-win-titlebar">
         <div class="netsis-win-left">
-          <span class="netsis-logo-l">E</span>
-          <span class="netsis-win-title">01. Firma &amp; İstihbarat Arama</span>
+          <span class="netsis-logo-l">1</span>
+          <span class="netsis-win-title">01. Firma &amp; NACE Rehberi (Sektör + NACE Rev. 2 · 81 İl &amp; 46 Ülke)</span>
         </div>
         <div class="netsis-win-controls">
           <button type="button" class="netsis-win-ctrl-btn close" title="Kapat" data-trigger-click="flowHomeBtn">✕</button>
@@ -900,12 +900,17 @@
       <div class="netsis-window-shell">
         <div class="netsis-win-titlebar">
           <div class="netsis-win-left">
-            <span class="netsis-logo-l">Z</span>
-            <span id="kwViewTitle" class="netsis-win-title">07. Anahtar Kelime Telefon &amp; Mail İstihbaratı</span>
+            <span class="netsis-logo-l">2</span>
+            <span id="kwViewTitle" class="netsis-win-title">02. Anahtar Kelime &amp; Pazaryeri Avcısı (Karar Verici Tel/Mail + 26 Pazaryeri)</span>
           </div>
           <div class="netsis-win-controls">
             <button type="button" class="netsis-win-ctrl-btn close" data-trigger-click="flowHomeBtn" title="Kapat">✕</button>
           </div>
+        </div>
+
+        <div id="kwModeSwitchBar" class="unified-2tab-bar">
+          <button type="button" class="ts-mode-tab is-active" data-kw-mode="keyword_harvester">⚡ Tüm Motorlarla Anahtar Kelime Avcısı (1.73M + Web + Harita + Pazaryeri)</button>
+          <button type="button" class="ts-mode-tab" data-kw-mode="marketplace_harvester">🛒 Pazaryerleri &amp; Sahibinden Satıcıları (Sahibinden · Trendyol · HB · N11 · Amazon · 26 Platform)</button>
         </div>
 
         <div class="form-grid kw-form-grid" style="margin-top:14px">
@@ -1076,8 +1081,8 @@
     <section id="viewCommercialBuyers" class="flow-workspace" hidden>
       <div class="netsis-win-titlebar">
         <div class="netsis-win-left">
-          <span class="netsis-logo-l">T</span>
-          <span class="netsis-win-title">10. Kahve Hücresi · Karşılama Bankosu · Kongre &amp; Plaza Yüksek Bütçeli Alıcı Motoru (12 Türkiye GitHub Veri Seti)</span>
+          <span class="netsis-logo-l">3</span>
+          <span class="netsis-win-title">03. Kahve Hücresi &amp; Karşılama Bankosu Hedef Alıcılar (12 TR GitHub Veri Seti + Satış Masası İhracat/CRM)</span>
         </div>
         <div class="netsis-win-controls">
           <button type="button" class="netsis-win-ctrl-btn close" title="Kapat" data-trigger-click="flowHomeBtn">✕</button>
@@ -1085,6 +1090,11 @@
       </div>
 
       <div class="card search-card">
+        <div class="unified-2tab-bar">
+          <button type="button" class="ts-mode-tab is-active" id="cbTabTrBuyersBtn">🇹🇷 Türkiye Yüksek Bütçeli Kurumsal Alıcılar (12 GitHub Veri Seti · Doğrudan Telefon &amp; E-posta)</button>
+          <button type="button" class="ts-mode-tab is-highlight" id="cbOpenSalesDeskBtn">☕ Satış Masası: Global İhracat (43.782 Kurum) · Kongre Takvimi &amp; Görüşme Takip CRM ↗</button>
+        </div>
+
         <div class="form-grid cb-filter-grid">
           <div class="field">
             <label for="cbProductSelect">Ticari Ürün Grubu</label>
@@ -1216,8 +1226,8 @@
     <section id="viewTenderSignals" class="flow-workspace" hidden>
       <div class="netsis-win-titlebar">
         <div class="netsis-win-left">
-          <span class="netsis-logo-l">İ</span>
-          <span class="netsis-win-title">11. Güncel İhale · TOKİ · Direkt Alım &amp; Doğrudan Temin (81 İl Kamu · Yarı-Kamu · Özel/Holding Örümceği)</span>
+          <span class="netsis-logo-l">4</span>
+          <span class="netsis-win-title">04. Güncel İhale · TOKİ · Direkt Alım &amp; Doğrudan Temin (81 İl Kamu · Yarı-Kamu · Özel/Holding Örümceği)</span>
         </div>
         <div class="netsis-win-controls">
           <button type="button" class="netsis-win-ctrl-btn close" title="Kapat" data-trigger-click="flowHomeBtn">✕</button>
