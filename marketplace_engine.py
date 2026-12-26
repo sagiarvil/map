@@ -1291,6 +1291,44 @@ async def fetch_marketplace_merchants_intelligence(
         elif not tk.done():
             tk.cancel()
 
+    # Wave 2: Simplified high-yield queries when strict boolean dorks return few/zero hits
+    if len(raw_hits) < 6:
+        city_part = f" {city.strip()}" if city and city.strip() else ""
+        w2_queries: List[Tuple[str, str]] = []
+        if "tr" in want_regions:
+            if not key_filter or "sahibinden" in key_filter:
+                w2_queries.append((f"sahibinden {q}{city_part}", "tr-TR"))
+                w2_queries.append((f"site:sahibinden.com {q}{city_part}", "tr-TR"))
+            if not key_filter or "sahibinden_hizmetler" in key_filter:
+                w2_queries.append((f"site:sahibinden.com/hizmetler {q}{city_part}", "tr-TR"))
+            if not key_filter or "trendyol" in key_filter:
+                w2_queries.append((f"trendyol {q}{city_part}", "tr-TR"))
+            if not key_filter or "hepsiburada" in key_filter:
+                w2_queries.append((f"hepsiburada {q}{city_part}", "tr-TR"))
+            if not key_filter or "n11" in key_filter:
+                w2_queries.append((f"n11 {q}{city_part}", "tr-TR"))
+        if "global" in want_regions and not w2_queries:
+            w2_queries.extend([
+                (f"alibaba {q}", "all"),
+                (f"europages {q}", "all"),
+                (f"amazon {q}", "all"),
+            ])
+        w2_tasks = [
+            asyncio.create_task(_fetch_search_results_async(wq, searxng_url, lang=wlang, max_results=20, pageno=1))
+            for wq, wlang in w2_queries[:6]
+        ]
+        if w2_tasks:
+            await asyncio.wait(w2_tasks, timeout=4.2)
+            for tk in w2_tasks:
+                if tk.done() and not tk.cancelled() and not tk.exception():
+                    for row in (tk.result() or []):
+                        u = row.get("url") or ""
+                        if u and u not in seen_urls:
+                            seen_urls.add(u)
+                            raw_hits.append(row)
+                elif not tk.done():
+                    tk.cancel()
+
     merchants_by_key: Dict[str, Dict[str, Any]] = {}
     direct_crawl_targets: List[Tuple[Dict[str, Any], str, str]] = []
     platforms_count: Dict[str, int] = {}

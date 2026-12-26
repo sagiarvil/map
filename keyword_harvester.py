@@ -4861,6 +4861,23 @@ def search_live_marketplaces_direct(
         r for r in scored
         if r["emails"] or r["phone_numbers"] or r["decision_makers"] or r.get("storefront_url")
     ]
+    if len(scored) < 3:
+        try:
+            local_fallback = search_local_sqlite_by_keyword(effective_db, profile, scope_info, limit=min(25, limit))
+            if local_fallback:
+                local_scored = [
+                    r for r in (_score_and_enrich_lead(ld, profile, verify_mx=False) for ld in local_fallback)
+                    if r["emails"] or r["phone_numbers"] or r["decision_makers"]
+                ]
+                if local_scored:
+                    seen_n = {str(x.get("company_name") or "").lower() for x in scored}
+                    for lr in local_scored:
+                        if str(lr.get("company_name") or "").lower() not in seen_n:
+                            scored.append(lr)
+                            seen_n.add(str(lr.get("company_name") or "").lower())
+                    sources_used.append(f"L1:Yerel-Havuz ({len(local_scored)})")
+        except Exception:
+            logging.getLogger(__name__).debug("marketplace local fallback skip", exc_info=True)
     scored.sort(
         key=lambda r: (
             -(len(r["emails"]) + len(r["phone_numbers"])),
