@@ -4559,6 +4559,7 @@
     }
     if (key === 'maps_harvester') {
       if ($('kwVecMaps')) $('kwVecMaps').checked = true;
+      if ($('kwMarketplaceBar')) $('kwMarketplaceBar').hidden = true;
       if ($('kwHarvestBtn')) $('kwHarvestBtn').textContent = '⚡ Hızlı Tara + Canlı Akış';
       setTimeout(() => { if ($('kwInput')) $('kwInput').focus(); }, 60);
     } else if (key === 'marketplace_harvester') {
@@ -4567,7 +4568,9 @@
       if ($('kwHarvestBtn')) $('kwHarvestBtn').textContent = '🛒 Pazaryeri İşletmelerini Tara';
       setTimeout(() => { if ($('kwInput')) $('kwInput').focus(); }, 60);
     } else if (key === 'keyword_harvester') {
-      if ($('kwHarvestBtn')) $('kwHarvestBtn').textContent = '⚡ Hızlı Tara + Canlı Akış';
+      if ($('kwMarketplaceBar')) $('kwMarketplaceBar').hidden = true;
+      if ($('kwHarvestBtn')) $('kwHarvestBtn').textContent = '⚡ Tüm Motorlarla Tara';
+      setTimeout(() => { if ($('kwInput')) $('kwInput').focus(); }, 60);
     }
 
     if (key === 'launchpad') {
@@ -5775,7 +5778,7 @@
       harvestBtn.disabled = running;
       const idleLabel = activeWorkspace === 'marketplace_harvester'
         ? '🛒 Pazaryeri İşletmelerini Tara'
-        : '⚡ Hızlı Tara + Canlı Akış';
+        : '⚡ Tüm Motorlarla Tara';
       harvestBtn.textContent = running ? '⏳ Taranıyor…' : idleLabel;
       if (stopBtn) stopBtn.hidden = !running;
       if (progressFill) progressFill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
@@ -5987,6 +5990,7 @@
           marketplace_platforms: opts.marketplacePlatforms,
           use_web: opts.useWeb,
           use_github: opts.useGithub,
+          use_ct: true,
           use_permutation_smtp: opts.usePermSmtp,
           verify_mx: opts.verifyMx,
           fast_phase1: true,
