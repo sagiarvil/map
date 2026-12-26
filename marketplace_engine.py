@@ -1309,9 +1309,9 @@ async def fetch_marketplace_merchants_intelligence(
                 w2_queries.append((f"n11 {q}{city_part}", "tr-TR"))
         if "global" in want_regions and not w2_queries:
             w2_queries.extend([
-                (f"alibaba {q}", "all"),
-                (f"europages {q}", "all"),
-                (f"amazon {q}", "all"),
+                (f"alibaba.com {q} manufacturer", "all"),
+                (f"made-in-china.com {q}", "all"),
+                (f"europages.com {q}", "all"),
             ])
         w2_tasks = [
             asyncio.create_task(_fetch_search_results_async(wq, searxng_url, lang=wlang, max_results=20, pageno=1))

@@ -4863,10 +4863,14 @@ def search_live_marketplaces_direct(
     ]
     if len(scored) < 3:
         try:
-            local_fallback = search_local_sqlite_by_keyword(effective_db, profile, scope_info, limit=min(25, limit))
+            local_fallback = search_local_sqlite_by_keyword(effective_db, profile, scope_info, limit=min(40, limit))
             if local_fallback:
+                if eff_scope == "world":
+                    non_tr = [ld for ld in local_fallback if str(ld.get("country") or "").strip().lower() not in ("türkiye", "turkey", "tr")]
+                    if non_tr:
+                        local_fallback = non_tr
                 local_scored = [
-                    r for r in (_score_and_enrich_lead(ld, profile, verify_mx=False) for ld in local_fallback)
+                    r for r in (_score_and_enrich_lead(ld, profile, verify_mx=False) for ld in local_fallback[:min(25, limit)])
                     if r["emails"] or r["phone_numbers"] or r["decision_makers"]
                 ]
                 if local_scored:
