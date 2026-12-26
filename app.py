@@ -14,6 +14,7 @@ import json
 import math
 import os
 import queue
+import re
 import secrets
 import shutil
 import sqlite3
@@ -980,12 +981,15 @@ class Handler(BaseHTTPRequestHandler):
             files = {
                 '/': ('index.html', 'text/html; charset=utf-8'),
                 '/index.html': ('index.html', 'text/html; charset=utf-8'),
+                '/satis.js': ('satis.js', 'text/javascript; charset=utf-8'),
                 '/app.js': ('app.js', 'text/javascript; charset=utf-8'),
                 '/xlsx-engine.js': ('xlsx-engine.js', 'text/javascript; charset=utf-8'),
                 '/style.css': ('style.css', 'text/css; charset=utf-8'),
                 '/data/manifest.json': ('data/manifest.json', 'application/json; charset=utf-8'),
                 '/downloads/lead-intelligence-pro.zip': ('downloads/lead-intelligence-pro.zip', 'application/zip'),
             }
+            if re.fullmatch(r'/satis-[0-9a-f]{12}\.json\.gz', p.path):
+                files[p.path] = (p.path[1:], 'application/gzip')
             if p.path in files:
                 f_name, typ = files[p.path]
                 f_path = ROOT / 'hosting' / f_name

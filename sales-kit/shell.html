@@ -1,0 +1,31 @@
+<div id="app">
+<header><div class="cap"><b class="mark">P<span>/</span>K</b><strong>Satış Masası</strong><span>POURBLOCK &nbsp; / &nbsp; KAHVE KÖŞEM</span><button id="close" title="Haritalar’a dön">Haritalar’a dön &nbsp; ×</button></div>
+<nav id="tabs"><button data-tab="list">Adaylar</button><button data-tab="sectors">Sektör ve ürünler</button><button data-tab="scan">Haritalar’dan ekle</button><button data-tab="events">Etkinlikler</button><button data-tab="help">Veri ve yöntem</button></nav></header>
+<main>
+<div id="status" role="status" aria-live="polite">Veri paketleri kontrol ediliyor…</div>
+<section id="list">
+<div class="line head"><div><div class="capline">TÜRKİYE &nbsp; / &nbsp; İHRACAT</div><h1>Önce kiminle görüşelim?</h1></div>
+<div class="actions"><button id="tracked">Takip listem</button><button id="download" class="dark">CSV indir ↓</button></div></div>
+<div class="totals" id="stats"></div>
+<div class="actions shortcuts"><button data-preset="EU">Avrupa · kahve ekipmanı</button><button data-preset="TR">Türkiye · sağlık turizmi</button><button data-preset="PRIVATE">Özel sağlık · Türkiye</button><button data-preset="GCC">Körfez · otel</button><button data-preset="DEMO">İlaç ve kongre örnekleri</button><button id="mobileFilter">Filtreler</button></div>
+<div id="filterBox" class="filters"><label>Aday ara<input id="query" placeholder="Firma, marka veya şehir" type="search" maxlength="120"></label><label>Pazar<select id="region"><option value="">Tüm pazarlar</option><option value="TR">Türkiye</option><option value="INT">Yurt dışı</option><option value="EU">Avrupa</option><option value="GCC">Körfez</option><option value="DACH">Almanca konuşulan pazarlar</option></select></label><label>Ülke / bölge<select id="country"></select></label><label>İl / şehir<select id="city"></select></label><label>Sektör<select id="sector"></select></label>
+<label>Kaynak<select id="source"></select></label><label>Aşama<select id="stage"></select></label><label>Sıralama<select id="sort"><option value="score">Öncelik puanı</option><option value="repeat">Tekrar potansiyeli</option><option value="budget">Proje büyüklüğü</option><option value="next">Takip tarihi</option><option value="name">Firma adı</option></select></label>
+<label class="check"><input type="checkbox" id="web">Web adresi olanlar</label><button id="reset">Filtreyi temizle</button></div>
+<div class="line summary"><div id="count"></div><div class="actions"><button id="prev" aria-label="Önceki sayfa">←</button><span id="page"></span><button id="next" aria-label="Sonraki sayfa">→</button></div></div>
+<div class="split"><div id="rows"></div><aside id="detail"></aside></div>
+</section>
+<section id="sectors" hidden><div class="capline">ÜRÜN VE SATIN ALMA</div><h1>Sektörlere göre satış fırsatları</h1><p>Proje büyüklüğü, tekrar olasılığı ve erişim kolaylığı birer satış varsayımıdır. 3 yüksek, 2 orta, 1 düşük. Sektör kartından ilgili firmalara geçin.</p><input id="secQuery" type="search" placeholder="Örn. klinik, numune, distribütör, banko…" aria-label="Ürün veya sektör ara"><div id="cards" class="cards"></div></section>
+<section id="events" hidden><div class="capline">2027 &nbsp; / &nbsp; TİCARİ TAKVİM</div><h1>Görüşme için doğru zaman</h1><p>Etkinlikten önce yerleşim planını ve bütçe sahibini sorun. Tarihler değişebilir. Bağlantılar organizatörlere gider. Sektör adayları için katılım teyidi ayrıca gerekir.</p><div id="calendar"></div></section>
+<section id="scan" hidden><div class="capline">VERİ AKTARIMI</div><h1>Haritalar’dan aday bul</h1>
+<div class="cards"><article><h2>Şehir dosyalarını tara</h2><p id="fileInfo"></p><div id="scanInputs"><label>Tarama bölgesi<select id="scArea"></select></label><label>Ürün hedefi<select id="scSec"></select></label><label class="check"><input type="checkbox" id="scWeb" checked>Web adresi bulunanlar</label>
+<div class="actions"><button id="run" class="dark">Taramayı başlat</button><button id="cancel" disabled>Durdur</button></div><progress value="0" max="100" id="progress"></progress></div><div id="scanInfo" role="status"></div></article>
+<article><h2>Haritalar ile çalış</h2><p>Firma ya da anahtar kelime aramasındaki açık sayfayı veya dışa aktardığınız CSV dosyasını alın. Otomatik sınıflandırılamayan satırları eklemek için sektör seçin.</p>
+<label>Ülkesi eksik CSV kayıtları<select id="impCountry"></select></label>
+<label>Sektör eşleştirmesi<select id="impSector"></select></label><div class="actions"><button id="take">Açık sonuçları al</button><button id="takeKw">Anahtar kelime sonuçlarını al</button><button id="import">CSV seç</button><input type="file" accept=".csv,text/csv" id="csv" hidden></div>
+<p id="importInfo" role="status"></p><p>UTF-8 CSV • En fazla 25 MB ve 50.000 satır. Firma, konum ve web bilgisi aynı olan satırlar birleştirilir. Kurum adı gereklidir. Bilinmeyen ülke kodları raporlanır.</p></article>
+<article><h2>Takip kayıtları</h2><p>Durum, kanıt, tarih ve not yalnızca bu tarayıcıda saklanır. Tarayıcı temizliği ve cihaz değişimi öncesinde yerel yedeği alın. İçe aktarılan ve taranan listelerden sadece takibe aldığınız kayıtlar kalır.</p>
+<div class="actions"><button id="backup">JSON yedeği al</button><button id="restore">Yedeği birleştir</button><input id="json" type="file" accept=".json" hidden></div><p id="backInfo"></p></article>
+<article><h2>Yeni firma ekle</h2><form id="new"><label>Firma adı<input id="newName" required maxlength="220"></label><label>Ülke / bölge<select id="newCC"></select></label><label>Şehir<input id="newCity" required maxlength="80"></label><label>Sektör<select id="newSec"></select></label><label>Web adresi<input id="newUrl" type="url" placeholder="https://" maxlength="500"></label><button class="dark">Adayı kaydet</button></form></article></div></section>
+<section id="help" hidden><div class="capline">KAYNAKLAR VE SINIRLAR</div><h1>Bu puan neyi gösteriyor?</h1><div id="methods"></div></section>
+<footer>Satış Masası 1.0 &nbsp; / &nbsp; 26 Aralık 2026 &nbsp; • &nbsp; Bir firmanın dizinde yer alması satın alma talebi anlamına gelmez.</footer>
+</main></div>

@@ -1,0 +1,194 @@
+{
+ "TR": [
+  "Türkiye",
+  "Turkey"
+ ],
+ "DE": [
+  "Almanya",
+  "Germany"
+ ],
+ "GB": [
+  "İngiltere",
+  "United Kingdom"
+ ],
+ "NL": [
+  "Hollanda",
+  "Netherlands"
+ ],
+ "FR": [
+  "Fransa",
+  "France"
+ ],
+ "IT": [
+  "İtalya",
+  "Italy"
+ ],
+ "ES": [
+  "İspanya",
+  "Spain"
+ ],
+ "BE": [
+  "Belçika",
+  "Belgium"
+ ],
+ "AT": [
+  "Avusturya",
+  "Austria"
+ ],
+ "CH": [
+  "İsviçre",
+  "Switzerland"
+ ],
+ "PL": [
+  "Polonya",
+  "Poland"
+ ],
+ "RO": [
+  "Romanya",
+  "Romania"
+ ],
+ "BG": [
+  "Bulgaristan",
+  "Bulgaria"
+ ],
+ "GR": [
+  "Yunanistan",
+  "Greece"
+ ],
+ "CZ": [
+  "Çekya",
+  "Czechia"
+ ],
+ "HU": [
+  "Macaristan",
+  "Hungary"
+ ],
+ "SE": [
+  "İsveç",
+  "Sweden"
+ ],
+ "DK": [
+  "Danimarka",
+  "Denmark"
+ ],
+ "NO": [
+  "Norveç",
+  "Norway"
+ ],
+ "PT": [
+  "Portekiz",
+  "Portugal"
+ ],
+ "IE": [
+  "İrlanda",
+  "Ireland"
+ ],
+ "RS": [
+  "Sırbistan",
+  "Serbia"
+ ],
+ "BA": [
+  "Bosna Hersek",
+  "Bosnia and Herzegovina"
+ ],
+ "AL": [
+  "Arnavutluk",
+  "Albania"
+ ],
+ "HR": [
+  "Hırvatistan",
+  "Croatia"
+ ],
+ "AE": [
+  "BAE",
+  "United Arab Emirates"
+ ],
+ "SA": [
+  "Suudi Arabistan",
+  "Saudi Arabia"
+ ],
+ "QA": [
+  "Katar",
+  "Qatar"
+ ],
+ "KW": [
+  "Kuveyt",
+  "Kuwait"
+ ],
+ "OM": [
+  "Umman",
+  "Oman"
+ ],
+ "BH": [
+  "Bahreyn",
+  "Bahrain"
+ ],
+ "IQ": [
+  "Irak",
+  "Iraq"
+ ],
+ "JO": [
+  "Ürdün",
+  "Jordan"
+ ],
+ "AZ": [
+  "Azerbaycan",
+  "Azerbaijan"
+ ],
+ "CY": [
+  "KKTC",
+  "Northern Cyprus"
+ ],
+ "KZ": [
+  "Kazakistan",
+  "Kazakhstan"
+ ],
+ "UZ": [
+  "Özbekistan",
+  "Uzbekistan"
+ ],
+ "GE": [
+  "Gürcistan",
+  "Georgia"
+ ],
+ "RU": [
+  "Rusya",
+  "Russia"
+ ],
+ "US": [
+  "ABD",
+  "United States"
+ ],
+ "CA": [
+  "Kanada",
+  "Canada"
+ ],
+ "CN": [
+  "Çin",
+  "China"
+ ],
+ "JP": [
+  "Japonya",
+  "Japan"
+ ],
+ "KR": [
+  "Güney Kore",
+  "South Korea"
+ ],
+ "IN": [
+  "Hindistan",
+  "India"
+ ],
+ "EG": [
+  "Mısır",
+  "Egypt"
+ ],
+ "MA": [
+  "Fas",
+  "Morocco"
+ ],
+ "DZ": [
+  "Cezayir",
+  "Algeria"
+ ]
+}

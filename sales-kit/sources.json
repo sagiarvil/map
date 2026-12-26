@@ -1,0 +1,27 @@
+[
+  {
+    "url": "https://raw.githubusercontent.com/turkclinicsguide/licensed-health-tourism-facilities-turkey/48d72f8328015eb3020f1d8599aa431fa772e01b/data/licensed-health-tourism-facilities-turkey.csv",
+    "git_blob": "1002f2c67211d2b98661ffed90df474aaa96ce54",
+    "length": 118180
+  },
+  {
+    "url": "https://raw.githubusercontent.com/eventthing-ai/venue-library/43dd53b460dbbd4eebd7c0dde84c61734bf47ebe/data/hotels.public.csv",
+    "git_blob": "adfc748f607e7fe056394969b96a5bd3d23d2089",
+    "length": 978505
+  },
+  {
+    "url": "https://raw.githubusercontent.com/eventthing-ai/venue-library/43dd53b460dbbd4eebd7c0dde84c61734bf47ebe/data/venues.public.csv",
+    "git_blob": "82cdbb0afb1dc887384206f7ebea010db4132d2d",
+    "length": 598456
+  },
+  {
+    "url": "https://raw.githubusercontent.com/davidmegginson/ourairports-data/2dcbf5ce719c477e73aaa4b1c6013bbd73fa0bc4/airports.csv",
+    "git_blob": "a783fc3ac1f56df9ae39433b56d7405e9beb5cbe",
+    "length": 12793378
+  },
+  {
+    "url": "https://raw.githubusercontent.com/ror-community/ror-data/a63a96024ffd0f20fb3c8495ca88a36464b29979/v2.17-2026-12-14-ror-data.zip",
+    "git_blob": "99b2e03542483b8a10ad1747db09af67208e17c7",
+    "length": 41468217
+  }
+]
