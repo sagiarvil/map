@@ -1107,7 +1107,7 @@ class Handler(BaseHTTPRequestHandler):
                     platforms=d.get('platforms') or d.get('marketplace_platforms') or None,
                     include_live_storefront=bool(d.get('include_live_storefront', True)),
                     crawl_sites=bool(d.get('crawl_sites', True)),
-                    limit=max(5, min(80, int(d.get('limit', 36)))),
+                    limit=max(10, min(2500, int(d.get('limit', 500)))),
                     db_path=getattr(s, 'path', DATA / 'leads.sqlite3'),
                 )
                 self.out(res)
@@ -1122,7 +1122,7 @@ class Handler(BaseHTTPRequestHandler):
                     city=str(d.get('city', '')).strip()[:100],
                     include_browser_engines=bool(d.get('include_browser_engines', True)),
                     crawl_sites=bool(d.get('crawl_sites', True)),
-                    limit=max(5, min(60, int(d.get('limit', 30)))),
+                    limit=max(10, min(500, int(d.get('limit', 250)))),
                 )
                 self.out(res)
                 return

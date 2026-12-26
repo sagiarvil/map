@@ -1969,7 +1969,7 @@ def search_local_sqlite_by_keyword(
                       {reg_clause}
                     LIMIT ?
                 """
-                for row in con.execute(sql_ent, (ent_only_expr, *reg_params, min(120, max(40, limit // 2)))).fetchall():
+                for row in con.execute(sql_ent, (ent_only_expr, *reg_params, max(150, limit))).fetchall():
                     if row["id"] not in seen_ids:
                         ld_cand = _sqlite_row_to_lead(row, "1.73M Katalog (Kademe-1 Hedef Kurum)", profile, scope_info)
                         if _matches_stage1_entity(ld_cand, profile):
@@ -2234,11 +2234,11 @@ def _query_searxng_json(
 def search_web_osint_dorks(
     profile: Dict[str, Any],
     scope_info: Dict[str, Any],
-    max_results_per_dork: int = 16,
+    max_results_per_dork: int = 20,
     include_execs: bool = True,
     include_pdfs: bool = True,
     pages: int = 1,
-    timeout_sec: float = 3.5,
+    timeout_sec: float = 5.5,
 ) -> Tuple[List[Dict[str, Any]], List[str]]:
     dorks = build_osint_dorks(profile, scope_info, include_execs=include_execs, include_pdfs=include_pdfs)
     searx_url = _resolve_active_searxng_url()
@@ -2258,13 +2258,13 @@ def search_web_osint_dorks(
         out: List[Tuple[str, Dict[str, Any]]] = []
         if searx_alive:
             lang = "tr-TR" if region == "tr-tr" else ("de-DE" if region == "de-de" else ("en-US" if region in ("us-en", "uk-en") else "all"))
-            sx_timeout = max(3.8, min(6.4, timeout_sec - 0.35))
+            sx_timeout = max(2.2, min(4.2, timeout_sec - 0.8))
             for item in _query_searxng_json(query, searx_url, max_results=max_results_per_dork, language=lang, pageno=pg, timeout=sx_timeout):
                 out.append((kind, item))
-        if not out and pg == 1 and _DDGS is not None:
+        if not out and pg == 1 and _DDGS is not None and not searx_alive:
             try:
-                with _DDGS(timeout=max(3.0, timeout_sec)) as ddgs:
-                    for r in (ddgs.text(query, region=region, safesearch="off", max_results=max_results_per_dork) or []):
+                with _DDGS(timeout=3.0) as ddgs:
+                    for r in (ddgs.text(query, region=region, safesearch="off", max_results=max_results_per_dork, backend="bing") or []):
                         out.append((kind, r))
             except Exception:
                 logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
@@ -3995,20 +3995,20 @@ def harvest_phase1_instant(
     entity_lookup_q = profile["entity_phrase"] if is_comp_q else kw_clean
     use_browser_maps = bool(use_maps and (not profile.get("matched_profiles") or bool(scope_info.get("city"))))
     map_query = f"{entity_lookup_q} {scope_info.get('city') or ''}".strip()
-    phase1_pool_timeout = 8.5 if use_browser_maps else (7.0 if is_comp_q else 4.5)
+    phase1_pool_timeout = 8.5 if use_browser_maps else (7.2 if is_comp_q else 5.8)
 
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=7)
     try:
         futs: Dict[concurrent.futures.Future[Any], str] = {}
         local_fut: Optional[concurrent.futures.Future[Any]] = None
         if use_local_db and effective_db.is_file():
-            loc_lim = max(100, min(200 if is_comp_q else 1500, target_limit))
+            loc_lim = max(150, min(1500, target_limit))
             local_fut = pool.submit(search_local_sqlite_by_keyword, effective_db, profile, scope_info, loc_lim)
             futs[local_fut] = "local"
         if use_web:
             web_pgs = 1 if is_comp_q else 2
-            web_to = 6.8 if is_comp_q else 3.2
-            futs[pool.submit(search_web_osint_dorks, profile, scope_info, 18, True, True, web_pgs, web_to)] = "web"
+            web_to = 6.5 if is_comp_q else 5.4
+            futs[pool.submit(search_web_osint_dorks, profile, scope_info, 20, True, True, web_pgs, web_to)] = "web"
         if use_github:
             futs[pool.submit(search_github_osint, profile, scope_info, 10)] = "github"
         if use_ct:
@@ -4289,7 +4289,7 @@ def harvest_phase1_instant(
             if not _matches_stage2_department(ld, profile) or (ld.get("decision_makers") and not ld.get("emails")):
                 seen_probe_doms.add(dom_c)
                 need_dept_probe.append(ld)
-                if len(need_dept_probe) >= 18:
+                if len(need_dept_probe) >= 45:
                     break
         if need_dept_probe:
             sidecar_p1 = ensure_aftership_sidecar_running()
@@ -4298,7 +4298,7 @@ def harvest_phase1_instant(
             )][:4] or ["satinalma", "purchasing", "procurement", "tedarik"]
 
             async def _probe_compound_dept() -> None:
-                p_sem = asyncio.Semaphore(18)
+                p_sem = asyncio.Semaphore(24)
 
                 async def _one_p(item_ld: Dict[str, Any]) -> None:
                     dom_p = str(item_ld.get("domain") or "").lower().lstrip("www.")
@@ -4342,13 +4342,21 @@ def harvest_phase1_instant(
                                         item_ld["waterfall_stages"].append("L6:Kademeli-SMTP-Doğrulandı")
                                     break
                                 if st == "catch_all":
+                                    cur_e = item_ld.setdefault("emails", [])
+                                    if ce_obj["email"] not in cur_e:
+                                        cur_e.insert(0, ce_obj["email"])
+                                    item_ld.setdefault("permuted_emails", []).append(
+                                        {**ce_obj, "smtp_status": "catch_all", "confidence": conf, "engine": eng}
+                                    )
+                                    if "L6:Kademeli-MX-CatchAll" not in item_ld.setdefault("waterfall_stages", []):
+                                        item_ld["waterfall_stages"].append("L6:Kademeli-MX-CatchAll")
                                     break
                         except Exception:
                             return
 
                 pts = [asyncio.create_task(_one_p(x)) for x in need_dept_probe]
                 if pts:
-                    await asyncio.wait(pts, timeout=8.0)
+                    await asyncio.wait(pts, timeout=6.8)
                 for pt in pts:
                     if not pt.done():
                         pt.cancel()
@@ -4368,18 +4376,24 @@ def harvest_phase1_instant(
             sources_used.append(f"L6:Kademeli-Departman-Doğrulama ({len(need_dept_probe)})")
         merged = stage1_leads
 
-    scored = [_score_and_enrich_lead(ld, profile, verify_mx=False) for ld in merged]
-    scored = [
-        r for r in scored
+    scored_all = [_score_and_enrich_lead(ld, profile, verify_mx=False) for ld in merged]
+    scored_valid = [
+        r for r in scored_all
         if (
             r["emails"] or r["phone_numbers"] or r["decision_makers"]
             or (r.get("storefront_url") and ((r.get("corporate_ids") or {}).get("vkn") or (r.get("corporate_ids") or {}).get("mersis") or (r.get("corporate_ids") or {}).get("eu_vat")))
         )
-        and _passes_compound_two_stage_gate(r, profile)
     ]
+    if is_comp_q:
+        tier1_comp = [r for r in scored_valid if _passes_compound_two_stage_gate(r, profile)]
+        tier2_comp = [r for r in scored_valid if r not in tier1_comp and _matches_stage1_entity(r, profile)]
+        scored = [*tier1_comp, *tier2_comp]
+    else:
+        scored = scored_valid
     city_sort_f = fold_text(scope_info.get("city") or "")
     scored.sort(
         key=lambda r: (
+            0 if (not is_comp_q or _passes_compound_two_stage_gate(r, profile)) else 1,
             0 if "Birebir Marka Eşleşmesi" in (r.get("match_reasons") or []) else 1,
             0 if (city_sort_f and city_sort_f in fold_text(f"{r.get('city', '')} {r.get('address', '')} {r.get('company_name', '')}")) else 1,
             -r["relevance_score"],
@@ -4910,30 +4924,35 @@ def search_live_marketplaces_direct(
             and any(rt in fold_text(f"{r.get('company_name', '')} {r.get('snippet', '')} {r.get('category', '')}") for rt in _rel_terms)
         )
     ]
-    contact_hits = sum(1 for r in scored if r["emails"] or r["phone_numbers"])
-    if contact_hits < 5:
+    if len(scored) < limit:
         try:
-            local_fallback = search_local_sqlite_by_keyword(effective_db, profile, scope_info, limit=min(40, limit))
+            local_fallback = search_local_sqlite_by_keyword(effective_db, profile, scope_info, limit=max(100, limit))
             if local_fallback:
                 if eff_scope == "world":
                     non_tr = [ld for ld in local_fallback if str(ld.get("country") or "").strip().lower() not in ("türkiye", "turkey", "tr")]
                     if non_tr:
                         local_fallback = non_tr
                 local_scored = [
-                    r for r in (_score_and_enrich_lead(ld, profile, verify_mx=False) for ld in local_fallback[:min(25, limit)])
+                    r for r in (_score_and_enrich_lead(ld, profile, verify_mx=False) for ld in local_fallback[:limit])
                     if r["emails"] or r["phone_numbers"] or r["decision_makers"]
                 ]
                 if local_scored:
                     seen_n = {str(x.get("company_name") or "").lower() for x in scored}
+                    added_loc = 0
                     for lr in local_scored:
                         if str(lr.get("company_name") or "").lower() not in seen_n:
                             scored.append(lr)
                             seen_n.add(str(lr.get("company_name") or "").lower())
-                    sources_used.append(f"L1:Yerel-Havuz ({len(local_scored)})")
+                            added_loc += 1
+                            if len(scored) >= limit:
+                                break
+                    if added_loc:
+                        sources_used.append(f"L1:Yerel-Havuz ({added_loc})")
         except Exception:
             logging.getLogger(__name__).debug("marketplace local fallback skip", exc_info=True)
     scored.sort(
         key=lambda r: (
+            -int(bool(r.get("storefront_url") or r.get("marketplace_platforms"))),
             -(len(r["emails"]) + len(r["phone_numbers"])),
             -int(bool((r.get("corporate_ids") or {}).get("vkn") or (r.get("corporate_ids") or {}).get("eu_vat"))),
             -r["relevance_score"],
@@ -4943,7 +4962,11 @@ def search_live_marketplaces_direct(
     scored = scored[:limit]
 
     if _ent is not None and scored:
-        persistable = [r for r in scored if r["emails"] or r["phone_numbers"]]
+        persistable = [
+            r for r in scored
+            if (r["emails"] or r["phone_numbers"])
+            and "1.73M" not in str(r.get("source_channel") or "")
+        ]
         if persistable:
             try:
                 _ent.persist_flywheel_records(persistable, q_clean, sqlite_path=effective_db)

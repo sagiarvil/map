@@ -2701,17 +2701,11 @@
           let pData = null;
           let localOk = false;
           try {
-            pData = await turboApi(`portfolio?${params}`, undefined, 15000, searchCtrl.signal);
+            pData = await turboApi(`portfolio?${params}`, undefined, 45000, searchCtrl.signal);
             localOk = true;
           } catch (localErr) {
             if (searchCtrl.signal.aborted && mySeq !== activeSearchSeq) return;
-            console.warn('Local engine unreachable or timed out, switching to Cloud CDN Shard:', localErr);
-            turboConnected = false;
-            turboToken = '';
-            const badge = $('engineBadge');
-            if (badge) badge.className = 'engine-badge cloud';
-            $('engineText').textContent = 'Hazır';
-            if ($('industrialBadge')) $('industrialBadge').style.display = 'none';
+            console.warn('Portfolio API fallback to Cloud CDN Shard:', localErr);
           }
           if (mySeq !== activeSearchSeq) return;
 
@@ -2735,16 +2729,16 @@
               return;
             }
 
-            if (allowRemoteFetch && effectiveSector) {
-              const mappedOk = await runTab1LiveMapsSearch(f, effectiveSector, cityLabel, searchCtrl.signal, mySeq);
-              if (mappedOk || mySeq !== activeSearchSeq) return;
-            }
-
             if (f.city === '__all__' || f.city === '__all_country__') {
               const multiTr = await loadNationwideTrCloudShards(effectiveSector);
               if (mySeq !== activeSearchSeq) return;
               filterShardRecords(multiTr);
               return;
+            }
+
+            if (allowRemoteFetch && effectiveSector) {
+              const mappedOk = await runTab1LiveMapsSearch(f, effectiveSector, cityLabel, searchCtrl.signal, mySeq);
+              if (mappedOk || mySeq !== activeSearchSeq) return;
             }
 
             if (!manifest.shards || !Object.keys(manifest.shards).length) {
@@ -5064,7 +5058,14 @@
     $('flowBackBtn').addEventListener('click', flowBack);
     $('headerSearchJumpBtn').addEventListener('click', () => openWorkspace('search'));
     $('headerExportJumpBtn').addEventListener('click', () => {
-      openWorkspace('export');
+      if (['keyword_harvester', 'marketplace_harvester', 'maps_harvester'].includes(activeWorkspace) && $('kwExportXlsxBtn')) {
+        $('kwExportXlsxBtn').click();
+        return;
+      }
+      if (activeWorkspace !== 'search') {
+        openWorkspace('search');
+      }
+      if ($('exportXlsxBtn')) $('exportXlsxBtn').click();
     });
 
     // Export Workspace buttons
@@ -6100,8 +6101,8 @@
           platforms: mktSel.platforms,
           include_live_storefront: true,
           crawl_sites: true,
-          limit: 40,
-        }, 45000, ctrl.signal);
+          limit: Number(kwLimit ? kwLimit.value : 500) || 500,
+        }, 65000, ctrl.signal);
 
         state.records = (Array.isArray(res.records) ? res.records : []).map(rec => ({
           ...rec,

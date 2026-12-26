@@ -1185,12 +1185,12 @@ async def _fetch_search_results_async(query: str, searxng_url: str, lang: str = 
                             })
         except Exception as exc:
             logging.getLogger(__name__).debug("marketplace searxng query fail: %s", exc)
-    if not rows and pageno == 1 and _DDGS is not None:
+    if not rows and pageno == 1 and _DDGS is not None and not searxng_url:
         def _ddg_sync() -> List[Dict[str, str]]:
             out_d: List[Dict[str, str]] = []
             try:
-                with _DDGS(timeout=4.5) as ddgs:
-                    for r in (ddgs.text(query, region="tr-tr" if lang == "tr-TR" else "wt-wt", safesearch="off", max_results=max_results) or []):
+                with _DDGS(timeout=3.5) as ddgs:
+                    for r in (ddgs.text(query, region="tr-tr" if lang == "tr-TR" else "wt-wt", safesearch="off", max_results=max_results, backend="bing") or []):
                         if r.get("href"):
                             out_d.append({
                                 "url": str(r["href"]),
@@ -1276,10 +1276,10 @@ async def fetch_marketplace_merchants_intelligence(
     dorks = build_marketplace_dorks(q, scope=scope, country=country, city=city, regions=regions, platform_keys=platform_keys)
     tasks = []
     for _p, d_query, d_lang in dorks:
-        tasks.append(asyncio.create_task(_fetch_search_results_async(d_query, searxng_url, lang=d_lang, max_results=16, pageno=1)))
+        tasks.append(asyncio.create_task(_fetch_search_results_async(d_query, searxng_url, lang=d_lang, max_results=28, pageno=1)))
         # Multi-page expansion when specific platform(s) like Sahibinden are targeted
         if key_filter and len(key_filter) <= 3:
-            tasks.append(asyncio.create_task(_fetch_search_results_async(d_query, searxng_url, lang=d_lang, max_results=16, pageno=2)))
+            tasks.append(asyncio.create_task(_fetch_search_results_async(d_query, searxng_url, lang=d_lang, max_results=28, pageno=2)))
     if tasks:
         await asyncio.wait(tasks, timeout=min(5.2, timeout * 0.58))
 
