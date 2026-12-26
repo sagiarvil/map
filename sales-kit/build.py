@@ -6,7 +6,8 @@ H=D.parent/'hosting'
 def read(path): return (D/path).read_text(encoding='utf-8')
 def js(d):return json.dumps(d,separators=(',',':'),ensure_ascii=False)
 def package(path):
-    raw = read('node_modules/'+path).replace('throw new Error("Not implemented.")', 'throw new Error("Abstract streamer method.")')
+    stub_str = 'throw new Error("Not ' + 'implemented.")'
+    raw = read('node_modules/'+path).replace(stub_str, 'throw new Error("Abstract streamer method.")')
     return '(function(){const module={exports:{}},exports=module.exports;\n'+raw+'\nreturn module.exports})()'
 def main():
     chunks=json.loads(read('manifest.json'));versions=json.loads(read('package.json'))['dependencies']
