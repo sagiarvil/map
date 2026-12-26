@@ -569,8 +569,8 @@ def _parse_tr_date_to_iso(raw_date: Any) -> str:
         d, mo, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
         try:
             return dt.date(y, mo, d).isoformat()
-        except ValueError:
-            pass
+        except ValueError as exc:
+            LOGGER.debug("Invalid numeric date token %s: %s", s, exc)
     # 2) YYYY-MM-DD
     m_iso = re.search(r"\b(20\d{2})-(\d{2})-(\d{2})\b", s)
     if m_iso:
@@ -585,8 +585,8 @@ def _parse_tr_date_to_iso(raw_date: Any) -> str:
         if mo:
             try:
                 return dt.date(y, mo, d).isoformat()
-            except ValueError:
-                pass
+            except ValueError as exc:
+                LOGGER.debug("Invalid Turkish month date token %s: %s", s, exc)
     return ""
 
 
@@ -1404,8 +1404,8 @@ def harvest_toki_tenders(timeout_s: float = 12.0) -> List[Dict[str, Any]]:
             for fut, dp in fmap.items():
                 try:
                     ikn_map[dp] = fut.result()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    LOGGER.debug("TOKİ detail IKN fetch warning for %s: %s", dp, exc)
         for r in parsed_rows:
             dp = r.pop("_det_href", "")
             if dp and dp in ikn_map:
