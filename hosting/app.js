@@ -927,13 +927,13 @@
     const isLocalHost = window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
     const candidates = [];
     if (isLocalHost) {
-      candidates.push({ url: window.location.origin, mode: 'local', timeout: 1800 });
+      candidates.push({ url: window.location.origin, mode: 'local', timeout: 5000 });
     } else {
       if (window.location.origin && window.location.origin.startsWith('http')) {
-        candidates.push({ url: window.location.origin, mode: 'vps', timeout: 1800 });
+        candidates.push({ url: window.location.origin, mode: 'vps', timeout: 6000 });
       }
-      if (manualTrigger && !isMobileUa) {
-        candidates.push({ url: 'http://127.0.0.1:8765', mode: 'local', timeout: 750 });
+      if (manualTrigger === 'explicit_local' && !isMobileUa) {
+        candidates.push({ url: 'http://127.0.0.1:8765', mode: 'local', timeout: 1200 });
       }
     }
 
@@ -5402,7 +5402,7 @@
         retryBridge.disabled = true;
         retryBridge.textContent = '🔌 Bağlanıyor…';
         try {
-          const ok = await probeTurboBridge(true);
+          const ok = await probeTurboBridge('explicit_local');
           if (ok) {
             setStatus('Yerel 9/9 Pro Motor (127.0.0.1:8765) köprüsü başarıyla bağlandı!', 'Turbo Aktif', false, null);
           } else {

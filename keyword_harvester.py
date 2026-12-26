@@ -3995,13 +3995,16 @@ def harvest_phase1_instant(
     entity_lookup_q = profile["entity_phrase"] if is_comp_q else kw_clean
     use_browser_maps = bool(use_maps and (not profile.get("matched_profiles") or bool(scope_info.get("city"))))
     map_query = f"{entity_lookup_q} {scope_info.get('city') or ''}".strip()
-    phase1_pool_timeout = 6.5 if use_browser_maps else (5.5 if is_comp_q else 4.0)
+    phase1_pool_timeout = 8.5 if use_browser_maps else (7.0 if is_comp_q else 4.5)
 
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=7)
     try:
         futs: Dict[concurrent.futures.Future[Any], str] = {}
+        local_fut: Optional[concurrent.futures.Future[Any]] = None
         if use_local_db and effective_db.is_file():
-            futs[pool.submit(search_local_sqlite_by_keyword, effective_db, profile, scope_info, max(100, min(1500, target_limit)))] = "local"
+            loc_lim = max(100, min(200 if is_comp_q else 1500, target_limit))
+            local_fut = pool.submit(search_local_sqlite_by_keyword, effective_db, profile, scope_info, loc_lim)
+            futs[local_fut] = "local"
         if use_web:
             web_pgs = 1 if is_comp_q else 2
             web_to = 6.8 if is_comp_q else 3.2
@@ -4062,6 +4065,14 @@ def harvest_phase1_instant(
     except concurrent.futures.TimeoutError:
         logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
     finally:
+        if use_local_db and local_fut is not None and not local_leads:
+            try:
+                loc_res = local_fut.result(timeout=8.0)
+                if loc_res:
+                    local_leads = loc_res
+                    sources_used.append(f"L1:1.73M FTS5 ({len(loc_res)})")
+            except Exception:
+                logging.getLogger(__name__).debug("local_fut fallback wait skip", exc_info=True)
         pool.shutdown(wait=False, cancel_futures=True)
 
     # Extract instant contacts from OSINT snippets + build high-value crawl queue for Phase 2 streaming
