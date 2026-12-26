@@ -2364,15 +2364,19 @@ def search_github_osint(profile: Dict[str, Any], scope_info: Dict[str, Any], lim
 
 
 def search_ct_domains_by_keyword(profile: Dict[str, Any], scope_info: Dict[str, Any], limit: int = 12) -> List[str]:
-    tokens = [t for t in profile["folded"].split() if len(t) >= 4]
-    slug = "".join(tokens)[:24] or profile["folded"].replace(" ", "")[:24]
+    ent_terms = profile.get("entity_terms") or []
+    if profile.get("is_compound_entity_dept") and ent_terms:
+        slug = str(ent_terms[0]).strip().lower()[:24]
+    else:
+        tokens = [t for t in profile["folded"].split() if len(t) >= 4]
+        slug = "".join(tokens)[:24] or profile["folded"].replace(" ", "")[:24]
     if len(slug) < 4:
         return []
     urls: List[str] = []
     seen: Set[str] = set()
     try:
         import engine as _core_eng
-        ct_res = asyncio.run(_core_eng.fetch_ct_logs_with_meta(slug, min(limit * 2, 30)))
+        ct_res = asyncio.run(asyncio.wait_for(_core_eng.fetch_ct_logs_with_meta(slug, min(limit * 2, 30)), timeout=3.2))
         for rec in (ct_res.get("records") or []):
             dom = str(rec.get("domain") if isinstance(rec, dict) else rec).strip().lower().lstrip("*.")
             if not dom or "." not in dom or dom in seen:
@@ -3991,7 +3995,7 @@ def harvest_phase1_instant(
     entity_lookup_q = profile["entity_phrase"] if is_comp_q else kw_clean
     use_browser_maps = bool(use_maps and (not profile.get("matched_profiles") or bool(scope_info.get("city"))))
     map_query = f"{entity_lookup_q} {scope_info.get('city') or ''}".strip()
-    phase1_pool_timeout = 11.2 if use_browser_maps else (8.5 if is_comp_q else 4.2)
+    phase1_pool_timeout = 6.5 if use_browser_maps else (5.5 if is_comp_q else 4.0)
 
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=7)
     try:
@@ -4217,7 +4221,7 @@ def harvest_phase1_instant(
     ]
     if use_web and crawl_queue and (is_comp_q or (not profile.get("matched_profiles") and len(exact_brand_hits) < 3) or len(merged) < 12):
         mc_call = (
-            (lambda: _phase1_micro_crawl_async(crawl_queue[:10], profile, def_iso, max_targets=10, total_timeout=6.8))
+            (lambda: _phase1_micro_crawl_async(crawl_queue[:6], profile, def_iso, max_targets=6, total_timeout=3.8))
             if is_comp_q
             else (lambda: _phase1_micro_crawl_async(crawl_queue[:6], profile, def_iso))
         )
@@ -4274,7 +4278,7 @@ def harvest_phase1_instant(
             if not _matches_stage2_department(ld, profile) or (ld.get("decision_makers") and not ld.get("emails")):
                 seen_probe_doms.add(dom_c)
                 need_dept_probe.append(ld)
-                if len(need_dept_probe) >= 35:
+                if len(need_dept_probe) >= 18:
                     break
         if need_dept_probe:
             sidecar_p1 = ensure_aftership_sidecar_running()

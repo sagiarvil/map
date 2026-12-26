@@ -5995,7 +5995,7 @@
           verify_mx: opts.verifyMx,
           fast_phase1: true,
           start_stream: opts.autoStream,
-        }, 35000, ctrl.signal);
+        }, 65000, ctrl.signal);
 
         state.records = (Array.isArray(p1.records) ? p1.records : []).map(rec => ({
           ...rec,
