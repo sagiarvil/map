@@ -23,13 +23,13 @@
       <button id="flowBackBtn" class="btn btn-secondary sm" type="button" aria-label="Önceki ekrana dön" hidden>← Geri</button>
       <nav class="netsis-menu-ribbon subtle-hide" aria-label="Sistem Menüsü">
         <span data-open-workspace="search" title="Firma &amp; İstihbarat Arama">Firma Arama</span>
-        <span data-open-workspace="maps_harvester" title="Yandex Harita + Bing Maps + OSM Canlı Kazıma">Canlı Harita</span>
+        <span data-open-workspace="maps_harvester" title="Yandex Harita + Bing Maps + OSM Canlı Kazıma" hidden aria-hidden="true">Canlı Harita</span>
         <span data-open-workspace="marketplace_harvester" title="Trendyol · Hepsiburada · N11 · Sahibinden · Amazon · Alibaba · eBay · Made-in-China Satıcı Kazıma">Pazaryerleri</span>
         <span data-open-workspace="keyword_harvester" title="Anahtar Kelime ile Telefon &amp; Mail Çıkarma">Anahtar Kelime Avcısı</span>
-        <span data-open-workspace="export" title="Toplu Excel İhracatı">Toplu Excel</span>
-        <span data-open-workspace="enrich" title="Derin Web &amp; E-Posta Tarama">E-Posta Tara</span>
-        <span data-open-workspace="ct_logs" title="Sertifika Günlükleri (CT Logs)">CT Günlükleri</span>
-        <span data-open-workspace="database" title="Bölgesel Veri Havuzu &amp; H3">Veri Havuzu</span>
+        <span data-open-workspace="export" title="Toplu Excel İhracatı" hidden aria-hidden="true">Toplu Excel</span>
+        <span data-open-workspace="enrich" title="Derin Web &amp; E-Posta Tarama" hidden aria-hidden="true">E-Posta Tara</span>
+        <span data-open-workspace="ct_logs" title="Sertifika Günlükleri (CT Logs)" hidden aria-hidden="true">CT Günlükleri</span>
+        <span data-open-workspace="database" title="Bölgesel Veri Havuzu &amp; H3" hidden aria-hidden="true">Veri Havuzu</span>
         <span data-open-workspace="desktop" title="Masaüstü Turbo Paketi">Masaüstü Turbo</span>
         <span id="ribbonQuickParty" title="Hızlı Cari Kart Oluştur">Hızlı Cari</span>
       </nav>
@@ -95,8 +95,8 @@
             <small class="netsis-tile-sub">Rev. 2 Faaliyet Kodu</small>
           </button>
 
-          <!-- 03. Toplu Excel İhracatı -->
-          <button type="button" class="netsis-tile" data-open-workspace="export" title="Toplu Excel &amp; Veri İhracatı">
+          <!-- 03. Toplu Excel İhracatı (gizli) -->
+          <button type="button" class="netsis-tile" data-open-workspace="export" title="Toplu Excel &amp; Veri İhracatı" hidden aria-hidden="true">
             <span class="netsis-icon-box">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
             </span>
@@ -104,8 +104,8 @@
             <small class="netsis-tile-sub">1M+ Satır .xlsx &amp; CSV</small>
           </button>
 
-          <!-- 04. Derin Web & E-Posta Tarama -->
-          <button type="button" class="netsis-tile" data-open-workspace="enrich" title="Derin Web &amp; E-Posta Tarama (128 Korutin)">
+          <!-- 04. Derin Web & E-Posta Tarama (gizli) -->
+          <button type="button" class="netsis-tile" data-open-workspace="enrich" title="Derin Web &amp; E-Posta Tarama (128 Korutin)" hidden aria-hidden="true">
             <span class="netsis-icon-box">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
             </span>
@@ -122,8 +122,8 @@
             <small class="netsis-tile-sub">1.73M FTS5 + Canlı Akış</small>
           </button>
 
-          <!-- 06. Canlı Harita Avcısı (Yandex Harita + Bing Maps + OSM) -->
-          <button type="button" class="netsis-tile" data-open-workspace="maps_harvester" title="Yandex Harita, Bing Maps ve OSM Üzerinden Canlı İşletme Kazıma">
+          <!-- 06. Canlı Harita Avcısı (gizli) -->
+          <button type="button" class="netsis-tile" data-open-workspace="maps_harvester" title="Yandex Harita, Bing Maps ve OSM Üzerinden Canlı İşletme Kazıma" hidden aria-hidden="true">
             <span class="netsis-icon-box">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
             </span>
