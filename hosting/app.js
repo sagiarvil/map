@@ -4203,7 +4203,7 @@
       popRoot.append(quickBtn);
 
       const popup = new window.maplibregl.Popup({ offset: 18 }).setDOMContent(popRoot);
-      const marker = new window.maplibregl.Marker({ color: (r.hasWhatsapp || r.whatsapp) ? '#059669' : '#009999' })
+      const marker = new window.maplibregl.Marker({ color: (r.hasWhatsapp || r.whatsapp) ? '#68757A' : '#7C3532' })
         .setLngLat([r.lon, r.lat])
         .setPopup(popup)
         .addTo(searchMapInstance);
@@ -4234,7 +4234,7 @@
         ? c.boundary
         : buildRegularHexagonRing(c.center_lon, c.center_lat, 0.014);
       const ratio = (c.firm_count || 1) / maxCnt;
-      const fill = ratio > 0.66 ? '#005F6B' : (ratio > 0.33 ? '#009999' : '#99E2E2');
+      const fill = ratio > 0.66 ? '#5C2322' : (ratio > 0.33 ? '#7C3532' : '#E2C1C0');
       return {
         type: 'Feature',
         geometry: { type: 'Polygon', coordinates: [ring] },
@@ -4619,7 +4619,7 @@
     launchpad: { id: 'viewLaunchpad', breadcrumb: 'B2B Haritalar', title: 'Kısayollarım', taskbarTitle: 'Masaüstü' },
     search: { id: 'viewSearch', breadcrumb: 'B2B Haritalar / İstihbarat', title: '01. Firma & İstihbarat Arama', taskbarTitle: 'B2B Haritalar \\ Firma Arama' },
     commercial_buyers: { id: 'viewCommercialBuyers', breadcrumb: 'B2B Haritalar / Ticari Ürün Alıcıları', title: '10. Kahve Hücresi & Karşılama Bankosu Alıcıları', taskbarTitle: 'B2B Haritalar \\ Ticari Alıcılar' },
-    tender_signals: { id: 'viewTenderSignals', breadcrumb: 'B2B Haritalar / İhale, TOKİ & Taşeron', title: '11. Güncel İhale, TOKİ, Okul/Hastane & Taşeron Motoru', taskbarTitle: 'B2B Haritalar \\ İhale & Taşeron' },
+    tender_signals: { id: 'viewTenderSignals', breadcrumb: 'B2B Haritalar / İhale, TOKİ & Doğrudan Temin', title: '11. Güncel İhale, TOKİ, Direkt Alım & Doğrudan Temin Motoru', taskbarTitle: 'B2B Haritalar \\ İhale & Doğrudan Temin' },
     maps_harvester: { id: 'viewKeywordHarvester', breadcrumb: 'B2B Haritalar / Canlı Harita Avcısı', title: '08. Canlı Harita Avcısı (Yandex · Bing · OSM)', taskbarTitle: 'B2B Haritalar \\ Canlı Harita Avcısı' },
     marketplace_harvester: { id: 'viewKeywordHarvester', breadcrumb: 'B2B Haritalar / Pazaryerleri Avcısı', title: '09. Pazaryerleri Avcısı (TR & Global Satıcılar)', taskbarTitle: 'B2B Haritalar \\ Pazaryerleri Avcısı' },
     keyword_harvester: { id: 'viewKeywordHarvester', breadcrumb: 'B2B Haritalar / Anahtar Kelime Avcısı', title: '07. Tier-0 Anahtar Kelime Telefon & Mail Avcısı', taskbarTitle: 'B2B Haritalar \\ Anahtar Kelime Avcısı' },
@@ -5306,10 +5306,16 @@
         if (e.key === 'Enter') {
           const q = netsisSearch.value.trim();
           const naceM = q.match(/^(?:nace\s*)?(\d{2}(?:\.\d{1,2})*)$/i);
-          const isTenderOrSubcontract = /\b(ihale|toki|ta[şs]eron|alt\s*y[üu]klenici|m[üu]teahhit|tefri[şs]at|[şs]artname|do[ğg]rudan\s*temin|ikn)\b/i.test(q);
+          const isDirectProcure = /\b(do[ğg]rudan\s*temin|direkt\s*al[ıi]m|22\/d|26dt|27dt|teklif\s*mektubu|piyasa\s*fiyat)\b/i.test(q);
+          const isTenderOrSubcontract = /\b(ihale|toki|ta[şs]eron|alt\s*y[üu]klenici|m[üu]teahhit|tefri[şs]at|[şs]artname|ikn)\b/i.test(q);
           const isCommercialFitout = /\b(kahve\s*h[üu]cresi|kahve\s*k[öo][şs]esi|kar[şs][ıi]lama\s*banko|resepsiyon\s*banko|kongre\s*banko|kongre\s*stand)\b/i.test(q);
           const isDeptOrExec = /\b(sat[ıi]n\s*alma|sat[ıi]nalma|idari\s*i[şs]ler|tesis\s*y[öo]netim|mimari\s*proje|procurement|purchasing|ihracat|export|ithalat|insan\s*kaynaklar[ıi]|muhasebe|efatura|e-fatura|finans\s*m[üu]d|lojistik\s*m[üu]d|[üu]retim\s*m[üu]d|fabrika\s*m[üu]d|genel\s*m[üu]d|ceo|cfo|cto|teklif|ruhsatland[ıi]rma|klinik\s*ara[şs]t[ıi]rma)\b/i.test(q);
-          if (isTenderOrSubcontract) {
+          if (isDirectProcure) {
+            if ($('tsCategorySelect')) $('tsCategorySelect').value = 'dogrudan_temin_direkt';
+            if ($('tsSearchInput')) $('tsSearchInput').value = '';
+            openWorkspace('tender_signals');
+            if ($('tsSearchBtn')) $('tsSearchBtn').click();
+          } else if (isTenderOrSubcontract) {
             if ($('tsSearchInput')) $('tsSearchInput').value = q;
             openWorkspace('tender_signals');
             if ($('tsSearchBtn')) $('tsSearchBtn').click();
@@ -6892,7 +6898,7 @@
     if (syncBtn) {
       syncBtn.addEventListener('click', async () => {
         syncBtn.disabled = true;
-        syncBtn.textContent = '⏳ 12 GitHub Deposu Eşitleniyor…';
+        syncBtn.textContent = '⏳ Eşitleniyor…';
         try {
           if (!turboConnected) await probeTurboBridge(true);
           const syncRes = await turboApi('industrial/commercial_buyers/sync', {}, 90000);
@@ -6951,10 +6957,26 @@
       limit: 80,
       total: 0,
       rows: [],
+      ownershipTier: 'all',
       hasQueried: false,
       seq: 0,
       abortCtrl: null,
     };
+
+    const modeTabBtns = Array.from(document.querySelectorAll('#tsModeTabs [data-ts-tab]'));
+    const tierBtns = Array.from(document.querySelectorAll('#tsTierBar [data-ts-tier]'));
+
+    function syncModeTabsUI() {
+      const curCat = catSel ? catSel.value : '';
+      for (const btn of modeTabBtns) {
+        const bVal = btn.getAttribute('data-ts-tab') || '';
+        btn.classList.toggle('is-active', bVal === curCat);
+      }
+      for (const tBtn of tierBtns) {
+        const tVal = tBtn.getAttribute('data-ts-tier') || 'all';
+        tBtn.classList.toggle('is-active', tVal === tsState.ownershipTier);
+      }
+    }
 
     function formatPpeTooltip(bd) {
       if (!bd || typeof bd !== 'object') return '';
@@ -6974,10 +6996,10 @@
       tsState.rows = rows;
       tsState.total = Number(data.total || 0);
       if ($('tsKpiTotal')) $('tsKpiTotal').textContent = fmt(data.total || 0);
+      if ($('tsKpiDirectBuy')) $('tsKpiDirectBuy').textContent = fmt(data.direct_buy_count || 0);
+      if ($('tsKpiSemiPriv')) $('tsKpiSemiPriv').textContent = fmt(data.semi_private_count || 0);
       if ($('tsKpiKamuToki')) $('tsKpiKamuToki').textContent = fmt(data.kamu_toki_count || 0);
-      if ($('tsKpiSchoolHosp')) $('tsKpiSchoolHosp').textContent = fmt(data.school_hospital_count || 0);
       if ($('tsKpiSubcontract')) $('tsKpiSubcontract').textContent = fmt(data.subcontractor_count || 0);
-      if ($('tsKpiUrgent')) $('tsKpiUrgent').textContent = fmt(data.urgent_open_count || 0);
       if ($('tsKpiContact')) $('tsKpiContact').textContent = fmt(data.with_contact_count || 0);
 
       const totalPages = Math.max(1, Math.ceil(tsState.total / tsState.limit));
@@ -6986,7 +7008,8 @@
       if (prevBtn) prevBtn.disabled = tsState.offset <= 0;
       if (nextBtn) nextBtn.disabled = tsState.offset + tsState.limit >= tsState.total;
       if (statusSum) {
-        statusSum.textContent = `${fmt(tsState.total)} güncel ihale, TOKİ, okul/hastane ve taşeron fırsatı hesaplandı (${Math.round(data.elapsed_ms || 0)} ms).`;
+        const provCnt = Number(data.provinces_covered_count || 0);
+        statusSum.textContent = `${fmt(tsState.total)} güncel (süresi geçmemiş) ihale, doğrudan temin, yarı-kamu ve özel/holding talebi listelendi · ${fmt(provCnt)} İl Kapsamı (${Math.round(data.elapsed_ms || 0)} ms).`;
       }
 
       if (provStrip && provSel) {
@@ -7186,6 +7209,7 @@
         }
         const data = await turboApi('industrial/tenders_signals', {
           category_type: catSel ? catSel.value : '',
+          ownership_tier: tsState.ownershipTier || 'all',
           product: prodSel ? prodSel.value : '',
           status_filter: statusSel ? statusSel.value : 'all',
           province: provSel ? provSel.value : '',
@@ -7204,7 +7228,7 @@
       } finally {
         if (mySeq === tsState.seq && searchBtn) {
           searchBtn.disabled = false;
-          searchBtn.textContent = 'Talepleri Listele';
+          searchBtn.textContent = 'Güncel Talepleri Listele';
         }
       }
     }
@@ -7218,6 +7242,7 @@
           headers: { 'Content-Type': 'application/json', 'X-Local-Token': turboToken },
           body: JSON.stringify({
             category_type: catSel ? catSel.value : '',
+            ownership_tier: tsState.ownershipTier || 'all',
             product: prodSel ? prodSel.value : '',
             status_filter: statusSel ? statusSel.value : 'all',
             province: provSel ? provSel.value : '',
@@ -7240,9 +7265,26 @@
       }
     }
 
-    if (searchBtn) searchBtn.addEventListener('click', () => { tsState.offset = 0; runTenderQuery(); });
+    for (const btn of modeTabBtns) {
+      btn.addEventListener('click', () => {
+        const targetCat = btn.getAttribute('data-ts-tab') || '';
+        if (catSel) catSel.value = targetCat;
+        tsState.offset = 0;
+        syncModeTabsUI();
+        runTenderQuery();
+      });
+    }
+    for (const tBtn of tierBtns) {
+      tBtn.addEventListener('click', () => {
+        tsState.ownershipTier = tBtn.getAttribute('data-ts-tier') || 'all';
+        tsState.offset = 0;
+        syncModeTabsUI();
+        runTenderQuery();
+      });
+    }
+    if (searchBtn) searchBtn.addEventListener('click', () => { tsState.offset = 0; syncModeTabsUI(); runTenderQuery(); });
     for (const sel of [catSel, prodSel, statusSel, provSel, contactSel]) {
-      if (sel) sel.addEventListener('change', () => { tsState.offset = 0; runTenderQuery(); });
+      if (sel) sel.addEventListener('change', () => { tsState.offset = 0; syncModeTabsUI(); runTenderQuery(); });
     }
     if (searchInp) {
       searchInp.addEventListener('keydown', e => {
@@ -7255,8 +7297,8 @@
     if (liveScanBtn) {
       liveScanBtn.addEventListener('click', async () => {
         liveScanBtn.disabled = true;
-        liveScanBtn.textContent = '⏳ ilan.gov.tr · TOKİ · Okul & Müteahhitler Canlı Taranıyor…';
-        if (statusSum) statusSum.textContent = 'Canlı resmi ihale servisleri (ilan.gov.tr, toki.gov.tr), okul/hastane ilanları ve müteahhit havuzları taranıyor…';
+        liveScanBtn.textContent = '⏳ Örümcek Taranıyor…';
+        if (statusSum) statusSum.textContent = '81 ilde Doğrudan Temin (22/d & 26DT PDF), OSB/Teknopark/Vakıf, Holding/Özel Sektör, ilan.gov.tr ve TOKİ taranıyor; süresi geçenler eleniyor…';
         try {
           if (!turboConnected) await probeTurboBridge(true);
           const scanRes = await turboApi('industrial/tenders_signals/scan_live', { include_network: true }, 95000);
@@ -7264,13 +7306,13 @@
           await runTenderQuery();
           if (statusSum && scanRes) {
             const sc = scanRes.sources || {};
-            statusSum.textContent = `✓ Canlı tarama tamamlandı: Toplam ${fmt(scanRes.total_indexed || 0)} fırsat (Resmi İlan: ${fmt(sc.ilan_gov_tr || 0)} · TOKİ: ${fmt(sc.toki_gov_tr || 0)} · Müteahhit/Kolej: ${fmt(sc.tr_tier1_contractor || 0)} · Web Duyuru: ${fmt(sc.searxng_live_tr || 0)}).`;
+            statusSum.textContent = `✓ 81 İl Örümcek taraması tamamlandı: ${fmt(scanRes.total_indexed || 0)} güncel fırsat (Doğrudan Temin & Direkt: ${fmt(sc.direct_procurement_spider || 0)} · Resmi İlan: ${fmt(sc.ilan_gov_tr || 0)} · TOKİ: ${fmt(sc.toki_gov_tr || 0)} · Müteahhit/Kolej: ${fmt(sc.tr_tier1_contractor || 0)} · Elenen Eski Kayıt: ${fmt(scanRes.skipped_expired || 0)}).`;
           }
         } catch (err) {
           if (statusSum) statusSum.textContent = 'Canlı tarama uyarısı: ' + (err.message || err);
         } finally {
           liveScanBtn.disabled = false;
-          liveScanBtn.textContent = '⚡ Güncel İhaleleri Şimdi Canlı Tara';
+          liveScanBtn.textContent = '🕷 81 İl Canlı Örümcek Tara';
         }
       });
     }

@@ -792,7 +792,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.out(
                     tender_signal_engine.query_tenders_signals(
                         getattr(s, 'path', DATA / 'leads.sqlite3'),
-                        category_type=q.get('category_type', [''])[0],
+                        category_type=q.get('category_type', [''])[0] or q.get('category', [''])[0],
+                        ownership_tier=q.get('ownership_tier', ['all'])[0],
                         product=q.get('product', [''])[0],
                         province=q.get('province', [''])[0],
                         status_filter=q.get('status_filter', ['all'])[0],
@@ -1386,6 +1387,7 @@ class Handler(BaseHTTPRequestHandler):
                     tender_signal_engine.query_tenders_signals(
                         getattr(s, 'path', DATA / 'leads.sqlite3'),
                         category_type=str(d.get('category_type', '')).strip(),
+                        ownership_tier=str(d.get('ownership_tier', 'all')).strip(),
                         product=str(d.get('product', '')).strip(),
                         province=str(d.get('province', '')).strip(),
                         status_filter=str(d.get('status_filter', 'all')).strip(),
@@ -1411,6 +1413,7 @@ class Handler(BaseHTTPRequestHandler):
                     q_ts = tender_signal_engine.query_tenders_signals(
                         getattr(s, 'path', DATA / 'leads.sqlite3'),
                         category_type=str(d.get('category_type', '')).strip(),
+                        ownership_tier=str(d.get('ownership_tier', 'all')).strip(),
                         product=str(d.get('product', '')).strip(),
                         province=str(d.get('province', '')).strip(),
                         status_filter=str(d.get('status_filter', 'all')).strip(),
@@ -1439,6 +1442,7 @@ class Handler(BaseHTTPRequestHandler):
                     q_ts_csv = tender_signal_engine.query_tenders_signals(
                         getattr(s, 'path', DATA / 'leads.sqlite3'),
                         category_type=str(d.get('category_type', '')).strip(),
+                        ownership_tier=str(d.get('ownership_tier', 'all')).strip(),
                         product=str(d.get('product', '')).strip(),
                         province=str(d.get('province', '')).strip(),
                         status_filter=str(d.get('status_filter', 'all')).strip(),

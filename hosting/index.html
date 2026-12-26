@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>B2B Haritalar — İstihbarat &amp; Cari Keşif Fabrikası</title>
   <meta name="description" content="B2B Haritalar mimarisiyle 81 ilde kurumsal firma arama, NACE Rev. 2, WhatsApp, e-Fatura istihbaratı ve ERP cari kartı oluşturma merkezi.">
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%230F172A'/%3E%3Crect y='28' width='32' height='4' fill='%23009999'/%3E%3Cpath d='M9 21V10h3.5v4.5h7V10H23v11h-3.5v-4.5h-7V21z' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%233F4448'/%3E%3Crect y='27' width='32' height='5' fill='%237C3532'/%3E%3Cpath d='M9 21V10h3.5v4.5h7V10H23v11h-3.5v-4.5h-7V21z' fill='%23fff'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://unpkg.com" crossorigin>
-  <link rel="stylesheet" href="/style.css?v=12.5.3">
+  <link rel="stylesheet" href="/style.css?v=12.7.1">
   <script src="/xlsx-engine.js?v=7.5.5" defer></script>
-  <script src="/app.js?v=12.5.3" defer></script>
+  <script src="/app.js?v=12.7.1" defer></script>
   <script src="/satis.js?v=1.0.0" defer></script>
 </head>
 <body class="flow-home">
@@ -25,10 +25,10 @@
       <nav class="netsis-menu-ribbon subtle-hide" aria-label="Sistem Menüsü">
         <span data-open-workspace="search" title="Firma &amp; İstihbarat Arama">Firma Arama</span>
         <span data-open-workspace="commercial_buyers" title="Kahve Hücresi · Karşılama Bankosu · Kongre &amp; Plaza Yüksek Bütçeli Alıcılar (12 GitHub Veri Seti)">Ticari Alıcılar</span>
-        <span data-open-workspace="tender_signals" title="Güncel Kamu İhaleleri · TOKİ · Özel/Kamu Okul &amp; Hastane · Taşeron Arayan Ana Müteahhitler &amp; PPE Hesaplama Motoru">İhale &amp; Taşeron</span>
+        <span data-open-workspace="tender_signals" title="Güncel İhale · TOKİ · Direkt Alım &amp; Doğrudan Temin (Kamu · Yarı-Kamu · Özel/Holding) · Taşeron Motoru">İhale &amp; Doğrudan Temin</span>
         <span data-open-workspace="maps_harvester" title="Yandex Harita + Bing Maps + OSM Canlı Kazıma" hidden aria-hidden="true">Canlı Harita</span>
         <span data-open-workspace="marketplace_harvester" title="Trendyol · Hepsiburada · N11 · Sahibinden · Amazon · Alibaba · eBay · Made-in-China Satıcı Kazıma">Pazaryerleri</span>
-        <span data-open-workspace="keyword_harvester" title="Anahtar Kelime ile Telefon &amp; Mail Çıkarma">Anahtar Kelime Avcısı</span>
+        <span data-open-workspace="keyword_harvester" title="Anahtar Kelime ile Telefon &amp; Mail Çıkarma">Anahtar Kelime</span>
         <span data-open-workspace="export" title="Toplu Excel İhracatı" hidden aria-hidden="true">Toplu Excel</span>
         <span data-open-workspace="enrich" title="Derin Web &amp; E-Posta Tarama" hidden aria-hidden="true">E-Posta Tara</span>
         <span data-open-workspace="ct_logs" title="Sertifika Günlükleri (CT Logs)" hidden aria-hidden="true">CT Günlükleri</span>
@@ -157,8 +157,8 @@
             <span class="netsis-icon-box">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15l2 2 4-4"/></svg>
             </span>
-            <span class="netsis-tile-name">İhale, TOKİ &amp; Taşeron</span>
-            <small class="netsis-tile-sub">Kamu · Özel Okul · TOKİ · Müteahhit Talepleri</small>
+            <span class="netsis-tile-name">İhale, TOKİ &amp; Doğrudan Temin</span>
+            <small class="netsis-tile-sub">Direkt Alım · Kamu · Özel/Holding · Taşeron</small>
           </button>
         </div>
       </div>
@@ -779,7 +779,7 @@
           <div style="padding:14px 16px; background:var(--surface-alt); border-radius:8px; border:1px solid var(--line)">
             <small id="duckdbTotalLabel" style="color:var(--muted); font-weight:600; text-transform:uppercase; font-size:11px">Toplam Kurumsal Kayıt</small>
             <div style="font-size:22px; font-weight:700; color:var(--ink); margin-top:4px" id="duckdbTotalPlaces">—</div>
-            <small id="duckdbCoverageLabel" style="color:#059669; font-weight:600">Hesaplanıyor…</small>
+            <small id="duckdbCoverageLabel" style="color:var(--netsis-bordeaux); font-weight:600">Hesaplanıyor…</small>
           </div>
           <div style="padding:14px 16px; background:var(--surface-alt); border-radius:8px; border:1px solid var(--line)">
             <small style="color:var(--muted); font-weight:600; text-transform:uppercase; font-size:11px">Doğrulanmış Web Sitesi</small>
@@ -1159,7 +1159,7 @@
 
         <div class="cb-actions-bar">
           <button id="cbSearchBtn" type="button" class="btn btn-primary">Alıcıları Listele</button>
-          <button id="cbToggleReposBtn" type="button" class="btn btn-secondary">📦 12 Türkiye GitHub Veri Deposu</button>
+          <button id="cbToggleReposBtn" type="button" class="btn btn-secondary">📦 12 GitHub Veri Deposu</button>
           <button id="cbSyncGithubBtn" type="button" class="btn btn-secondary">🔄 GitHub Verilerini Güncelle</button>
           <button id="cbExportXlsxBtn" type="button" class="btn btn-success">Excel İndir (.xlsx)</button>
           <button id="cbExportCsvBtn" type="button" class="btn btn-secondary">CSV İndir</button>
@@ -1211,13 +1211,13 @@
     </section>
 
     <!-- ============================================================= -->
-    <!-- VIEW 11: Güncel İhale, TOKİ, Okul/Hastane & Taşeron Motoru    -->
+    <!-- VIEW 11: Güncel İhale, TOKİ, Direkt Alım / Doğrudan Temin     -->
     <!-- ============================================================= -->
     <section id="viewTenderSignals" class="flow-workspace" hidden>
       <div class="netsis-win-titlebar">
         <div class="netsis-win-left">
           <span class="netsis-logo-l">İ</span>
-          <span class="netsis-win-title">11. Güncel İhale, TOKİ, Okul/Hastane &amp; Taşeron Arayan Müteahhitler + PPE Hesaplama Motoru</span>
+          <span class="netsis-win-title">11. Güncel İhale · TOKİ · Direkt Alım &amp; Doğrudan Temin (81 İl Kamu · Yarı-Kamu · Özel/Holding Örümceği)</span>
         </div>
         <div class="netsis-win-controls">
           <button type="button" class="netsis-win-ctrl-btn close" title="Kapat" data-trigger-click="flowHomeBtn">✕</button>
@@ -1225,15 +1225,35 @@
       </div>
 
       <div class="card search-card">
+        <!-- Dedicated Mode Tabs: Direkt Alım & Doğrudan Temin Headline Tab -->
+        <div id="tsModeTabs" class="ts-mode-tabs" role="tablist" aria-label="İhale ve Doğrudan Temin Başlıkları">
+          <button type="button" class="ts-mode-tab is-active" data-ts-tab="">📋 Tüm Fırsatlar</button>
+          <button type="button" class="ts-mode-tab is-highlight" data-ts-tab="dogrudan_temin_direkt">⚡ Direkt Alım &amp; Doğrudan Temin</button>
+          <button type="button" class="ts-mode-tab" data-ts-tab="kamu_ihale">🏛 Kamu İhaleleri</button>
+          <button type="button" class="ts-mode-tab" data-ts-tab="toki_konut_sosyal">🏗 TOKİ Güncel</button>
+          <button type="button" class="ts-mode-tab" data-ts-tab="okul_hastane_group">🎓🏥 Okul &amp; Hastane</button>
+          <button type="button" class="ts-mode-tab" data-ts-tab="taseron_muteahhit">👷 Taşeron / Müteahhit</button>
+        </div>
+
+        <!-- 3-Tier Ownership Bar (Resmi Kamu + Yarı-Kamu + Özel İşletme & Holdingler) -->
+        <div id="tsTierBar" class="ts-tier-bar">
+          <button type="button" class="ts-tier-btn is-active" data-ts-tier="all">🌐 Tüm Yapılar (Kamu · Yarı-Kamu · Özel)</button>
+          <button type="button" class="ts-tier-btn" data-ts-tier="kamu">🏛 Resmi Kamu (4734 Md. 22/d &amp; İhale)</button>
+          <button type="button" class="ts-tier-btn" data-ts-tier="yari_kamu">🏢 Yarı-Kamu (OSB · Oda · Vakıf · A.Ş.)</button>
+          <button type="button" class="ts-tier-btn" data-ts-tier="ozel_holding">💼 Özel İşletmeler &amp; Holdingler</button>
+        </div>
+
         <div class="form-grid cb-filter-grid">
           <div class="field">
             <label for="tsCategorySelect">Talep &amp; İhale Kategorisi</label>
             <select id="tsCategorySelect">
-              <option value="">Tüm İhaleler, TOKİ, Okul &amp; Taşeron Talepleri</option>
+              <option value="">Tüm Güncel İhale, Direkt Alım &amp; Taşeronlar</option>
+              <option value="dogrudan_temin_direkt">⚡ Direkt Alım &amp; Doğrudan Temin (81 İl · 3 Katman)</option>
               <option value="kamu_ihale">🏛 Kamu İhaleleri (Bakanlık · Belediye · KİT · OSB)</option>
-              <option value="toki_konut_sosyal">🏗 TOKİ İhaleleri &amp; Konut / Sosyal Tesis Projeleri</option>
+              <option value="toki_konut_sosyal">🏗 TOKİ Güncel İhaleleri (Süresi Geçmemiş Konut &amp; Tesis)</option>
               <option value="okul_universite">🎓 Kamu &amp; Özel Okul, Kolej ve Üniversite Alımları</option>
               <option value="hastane_saglik">🏥 Hastane, Şehir Hastanesi &amp; Sağlık Tesisi Tefrişatı</option>
+              <option value="okul_hastane_group">🎓🏥 Okul + Üniversite + Hastane (Birleşik)</option>
               <option value="taseron_muteahhit">👷 Taşeron &amp; Alt Yüklenici Arayan Ana Müteahhitler</option>
               <option value="ozel_yatirim_kongre">🏢 Özel Sektör Yeni Tesis / Otel Yatırımı &amp; Kongre</option>
             </select>
@@ -1251,12 +1271,12 @@
           </div>
 
           <div class="field">
-            <label for="tsStatusSelect">İhale Durumu &amp; Pencere</label>
+            <label for="tsStatusSelect">Güncellik &amp; Alım Penceresi</label>
             <select id="tsStatusSelect">
-              <option value="all">Tüm Aktif İhale &amp; Taşeron Fırsatları</option>
-              <option value="urgent_open">🔴 Sadece Teklif Vermeye Açık / Acil İhaleler</option>
-              <option value="official_ikn">📄 Sadece Resmi İKN Kayıtlı (ilan.gov.tr &amp; TOKİ)</option>
-              <option value="subcontract_window">👷 Müteahhit Taşeron &amp; Alt Yüklenici Penceresi</option>
+              <option value="all">Tüm Güncel Fırsatlar (Süresi Geçenler Elendi)</option>
+              <option value="urgent_open">🔴 Sadece Açık Teklif / Aktif Doğrudan Alım</option>
+              <option value="official_ikn">📄 Sadece Resmi 26DT / İKN Kayıtlı İlanlar</option>
+              <option value="subcontract_window">👷 Müteahhit Taşeron &amp; Alt Yüklenici Havuzu</option>
             </select>
           </div>
 
@@ -1279,14 +1299,14 @@
           </div>
 
           <div class="field">
-            <label for="tsSearchInput">İhale / İKN / Kurum / Müteahhit Ara</label>
-            <input id="tsSearchInput" type="search" placeholder="Örn: Tefrişat, TOKİ, Okul, Hastane, Rönesans, 2026/…" autocomplete="off">
+            <label for="tsSearchInput">Doğrudan Temin / 26DT / Holding / Kurum Ara</label>
+            <input id="tsSearchInput" type="search" placeholder="Örn: 26DT, Doğrudan Temin, Holding, OSB…" autocomplete="off">
           </div>
         </div>
 
         <div class="ts-actions-bar">
-          <button id="tsSearchBtn" type="button" class="btn btn-primary">Talepleri Listele</button>
-          <button id="tsLiveScanBtn" type="button" class="btn btn-secondary">⚡ Güncel İhaleleri Şimdi Canlı Tara</button>
+          <button id="tsSearchBtn" type="button" class="btn btn-primary">Güncel Talepleri Listele</button>
+          <button id="tsLiveScanBtn" type="button" class="btn btn-secondary">🕷 81 İl Canlı Örümcek Tara</button>
           <button id="tsExportXlsxBtn" type="button" class="btn btn-success">Excel İndir (.xlsx)</button>
           <button id="tsExportCsvBtn" type="button" class="btn btn-secondary">CSV İndir</button>
         </div>
@@ -1294,11 +1314,11 @@
 
       <div class="card">
         <div class="cb-kpi-strip">
-          <div class="cb-kpi-box"><span>Toplam Fırsat</span><strong id="tsKpiTotal">0</strong></div>
+          <div class="cb-kpi-box"><span>Güncel Fırsat (0 Geçmiş)</span><strong id="tsKpiTotal">0</strong></div>
+          <div class="cb-kpi-box"><span>⚡ Direkt Alım &amp; 22/d</span><strong id="tsKpiDirectBuy">0</strong></div>
+          <div class="cb-kpi-box"><span>🏢💼 Yarı-Kamu &amp; Özel</span><strong id="tsKpiSemiPriv">0</strong></div>
           <div class="cb-kpi-box"><span>🏛 Kamu &amp; TOKİ</span><strong id="tsKpiKamuToki">0</strong></div>
-          <div class="cb-kpi-box"><span>🎓🏥 Okul &amp; Hastane</span><strong id="tsKpiSchoolHosp">0</strong></div>
           <div class="cb-kpi-box"><span>👷 Taşeron / Müteahhit</span><strong id="tsKpiSubcontract">0</strong></div>
-          <div class="cb-kpi-box"><span>🔴 Açık &amp; Acil İhale</span><strong id="tsKpiUrgent">0</strong></div>
           <div class="cb-kpi-box"><span>📞 Doğrudan İletişimli</span><strong id="tsKpiContact">0</strong></div>
         </div>
 

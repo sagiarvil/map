@@ -4,34 +4,39 @@
 
 :root {
   color-scheme: light;
-  --bg: #F4F6F8;
+  --bg: #EEF1F4;
   --surface: #FFFFFF;
-  --surface-alt: #F8FAFC;
-  --ink: #0F172A;
-  --muted: #475569;
-  --subtle: #64748B;
-  --line: #CBD5E1;
-  --line-strong: #94A3B8;
-  --brand: #0F172A;
-  /* Siemens Industrial ERP Design Tokens (Petrol / Deep Slate / Precision Cyan) */
-  --netsis-bordeaux: #009999;
-  --netsis-bordeaux-dark: #005F6B;
-  --netsis-bordeaux-soft: #ECFDFD;
-  --netsis-bordeaux-border: #99E2E2;
-  --netsis-table-header: #1E293B;
-  --netsis-panel-bg: #EBF0F5;
-  --netsis-sidebar-bg: #0F172A;
-  --netsis-cyan: #00BEDC;
-  --brand-accent: #009999;
-  --brand-accent-hover: #007A7A;
-  --brand-accent-active: #005F6B;
-  --brand-soft: #ECFDFD;
-  --brand-border: #99E2E2;
-  --ok: #059669;
-  --ok-soft: #ECFDF5;
-  --err: #DC2626;
-  --err-soft: #FEF2F2;
-  --radius: 4px;
+  --surface-alt: #F3F5F7;
+  --ink: #1F2937;
+  --muted: #4B5563;
+  --subtle: #6B7280;
+  --line: #D1D5DB;
+  --line-strong: #9CA3AF;
+  --brand: #1F2937;
+  /* Netsis Corporate ERP Kartela Tokens (Orijinal Bordo & Çelik Gri) */
+  --netsis-bordeaux: #7C3532;
+  --netsis-bordeaux-dark: #5C2322;
+  --netsis-bordeaux-active: #471A19;
+  --netsis-bordeaux-soft: #F9F1F1;
+  --netsis-bordeaux-border: #E2C1C0;
+  --netsis-grey: #68757A;
+  --netsis-grey-dark: #556267;
+  --netsis-grey-darker: #3F4448;
+  --netsis-grey-soft: #E4E7EB;
+  --netsis-table-header: #68757A;
+  --netsis-panel-bg: #E4E7EB;
+  --netsis-sidebar-bg: #3F4448;
+  --netsis-cyan: #68757A;
+  --brand-accent: #7C3532;
+  --brand-accent-hover: #5C2322;
+  --brand-accent-active: #471A19;
+  --brand-soft: #F9F1F1;
+  --brand-border: #E2C1C0;
+  --ok: #3F4448;
+  --ok-soft: #EEF1F4;
+  --err: #7C3532;
+  --err-soft: #F9F1F1;
+  --radius: 6px;
 }
 
 *, *::before, *::after {
@@ -154,9 +159,9 @@ body {
 }
 
 .engine-badge.turbo {
-  background: var(--ok-soft);
-  border-color: #A7F3D0;
-  color: var(--ok);
+  background: var(--netsis-bordeaux-soft);
+  border-color: var(--netsis-bordeaux-border);
+  color: var(--netsis-bordeaux);
 }
 
 .engine-badge.cloud {
@@ -232,11 +237,11 @@ body {
 }
 
 .field input:focus, .field select:focus {
-  border-color: var(--brand-accent);
-  box-shadow: 0 0 0 3px rgba(0, 153, 153, 0.16);
+  border-color: var(--netsis-bordeaux);
+  box-shadow: 0 0 0 3px rgba(124, 53, 50, 0.16);
 }
 
-/* Buttons & Action Bar */
+/* Buttons & Action Bar (Netsis Bordo & Gri Kartela + Zero Overflow + High-Contrast Hover) */
 .action-bar {
   display: flex;
   flex-wrap: wrap;
@@ -260,61 +265,85 @@ button {
   justify-content: center;
   gap: 6px;
   min-height: 40px;
-  padding: 0 16px;
-  border-radius: 8px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 14px;
+  border-radius: 6px;
   border: 1px solid var(--line-strong);
-  background: var(--surface);
+  background: var(--surface-alt);
   color: var(--ink);
   font-family: inherit;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   flex-shrink: 0;
-  transition: background 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, opacity 0.14s ease;
 }
 
-button:hover:not(:disabled) {
-  background: var(--surface-alt);
-  border-color: #94A3B8;
+:where(button:hover:not(:disabled)) {
+  background: var(--netsis-grey-soft);
+  border-color: var(--netsis-grey);
+  color: var(--ink);
 }
 
 button:disabled {
-  opacity: 0.42;
+  opacity: 0.48;
   cursor: not-allowed;
 }
 
-button.primary {
-  background: var(--brand-accent);
-  border-color: var(--brand-accent);
+button.primary,
+button.btn-primary,
+.btn-primary {
+  background: var(--netsis-bordeaux);
+  border-color: var(--netsis-bordeaux);
   color: #FFFFFF;
-  padding: 0 22px;
+  padding: 0 18px;
 }
 
-button.primary:hover:not(:disabled) {
-  background: var(--brand-accent-hover);
-  border-color: var(--brand-accent-hover);
+button.primary:hover:not(:disabled),
+button.btn-primary:hover:not(:disabled),
+.btn-primary:hover:not(:disabled),
+a.btn-primary:hover {
+  background: var(--netsis-bordeaux-dark);
+  border-color: var(--netsis-bordeaux-dark);
+  color: #FFFFFF;
 }
 
-button.primary:active:not(:disabled) {
-  background: var(--brand-accent-active);
-  border-color: var(--brand-accent-active);
+button.primary:active:not(:disabled),
+button.btn-primary:active:not(:disabled),
+.btn-primary:active:not(:disabled) {
+  background: var(--netsis-bordeaux-active);
+  border-color: var(--netsis-bordeaux-active);
+  color: #FFFFFF;
 }
 
-button.primary:focus-visible {
+button.primary:focus-visible,
+.btn-primary:focus-visible {
   outline: none;
   box-shadow: 0 0 0 3px rgba(124, 53, 50, 0.25);
 }
 
-button.accent {
-  background: var(--ok);
-  border-color: var(--ok);
+button.accent,
+button.btn-emerald,
+button.btn-success,
+.btn-emerald,
+.btn-success {
+  background: var(--netsis-grey);
+  border-color: var(--netsis-grey-dark);
   color: #FFFFFF;
 }
 
-button.accent:hover:not(:disabled) {
-  background: #047857;
-  border-color: #047857;
+button.accent:hover:not(:disabled),
+button.btn-emerald:hover:not(:disabled),
+button.btn-success:hover:not(:disabled),
+.btn-emerald:hover:not(:disabled),
+.btn-success:hover:not(:disabled) {
+  background: var(--netsis-grey-dark);
+  border-color: var(--netsis-grey-darker);
+  color: #FFFFFF;
 }
 
 button.sm {
@@ -420,18 +449,19 @@ button.sm {
   align-items: center;
   gap: 5px;
   padding: 5px 11px;
-  border-radius: 7px;
-  border: 1px solid transparent;
+  border-radius: 6px;
+  border: 1px solid var(--line);
   background: var(--surface-alt);
-  color: var(--muted);
+  color: var(--ink);
   font-family: inherit;
   font-size: 12.5px;
   cursor: pointer;
   transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
 }
 
-.metric-pill:hover {
-  border-color: var(--brand-accent);
+.metric-pill:hover:not(.is-active) {
+  background: var(--netsis-grey-soft);
+  border-color: var(--netsis-grey);
   color: var(--ink);
   transform: translateY(-1px);
 }
@@ -442,14 +472,18 @@ button.sm {
 }
 
 .metric-pill.primary-metric,
-.metric-pill.is-active {
-  background: var(--brand-accent);
-  border-color: var(--brand-accent);
+.metric-pill.is-active,
+.metric-pill.primary-metric:hover,
+.metric-pill.is-active:hover {
+  background: var(--netsis-bordeaux);
+  border-color: var(--netsis-bordeaux-dark);
   color: #FFFFFF;
 }
 
 .metric-pill.primary-metric strong,
-.metric-pill.is-active strong {
+.metric-pill.is-active strong,
+.metric-pill.primary-metric:hover strong,
+.metric-pill.is-active:hover strong {
   color: #FFFFFF;
 }
 
@@ -473,19 +507,26 @@ button.sm {
 
 .chip {
   min-height: 28px;
-  padding: 0 10px;
+  padding: 0 11px;
   border-radius: 999px;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   background: var(--surface-alt);
   border: 1px solid var(--line);
-  color: var(--muted);
+  color: var(--ink);
 }
 
-.chip.active, .chip:hover {
-  background: var(--brand-soft);
-  border-color: var(--brand-border);
-  color: var(--brand-accent-hover);
+.chip:hover:not(.active) {
+  background: var(--netsis-grey-soft);
+  border-color: var(--netsis-grey);
+  color: var(--ink);
+}
+
+.chip.active,
+.chip.active:hover {
+  background: var(--netsis-bordeaux);
+  border-color: var(--netsis-bordeaux-dark);
+  color: #FFFFFF;
 }
 
 /* Table Toolbar & Data Table */
@@ -649,8 +690,10 @@ tbody tr:hover {
 }
 
 .badge.mx-ok {
-  background: var(--ok-soft);
-  color: var(--ok);
+  background: var(--netsis-bordeaux-soft);
+  color: var(--netsis-bordeaux);
+  border: 1px solid var(--netsis-bordeaux-border);
+  font-weight: 700;
 }
 
 .cat-label {
@@ -668,21 +711,23 @@ tbody tr:hover {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  background: #25D366;
+  background: var(--netsis-grey);
+  border: 1px solid var(--netsis-grey-dark);
   color: #FFFFFF !important;
   font-size: 11.5px;
   font-weight: 600;
-  padding: 3px 8px;
-  border-radius: 6px;
+  padding: 3px 9px;
+  border-radius: 5px;
   text-decoration: none !important;
   margin-top: 2px;
   width: fit-content;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
-  transition: opacity 0.15s ease, transform 0.1s ease;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
 }
 
 .wa-btn:hover {
-  opacity: 0.92;
+  background: var(--netsis-grey-dark);
+  border-color: var(--netsis-grey-darker);
   transform: translateY(-0.5px);
   color: #FFFFFF !important;
 }
@@ -690,14 +735,16 @@ tbody tr:hover {
 .contact-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   font-variant-numeric: tabular-nums;
+  min-width: 0;
 }
 
 .contact-item {
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--ink);
-  word-break: break-all;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .contact-empty {
@@ -828,7 +875,7 @@ tbody tr:hover {
   white-space: nowrap;
 }
 
-@media (max-width: 1360px) {
+@media (max-width: 1540px) {
   .am-heading-text {
     display: none !important;
   }
@@ -1011,78 +1058,67 @@ tbody tr:hover {
   margin: 6px 0;
 }
 
-/* AppFlow Button Micro-System */
+/* AppFlow Button Micro-System (Netsis Bordo & Gri) */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
   font-family: inherit;
   font-size: 13px;
   font-weight: 600;
   padding: 7px 14px;
-  border-radius: 8px;
+  border-radius: 6px;
   border: 1px solid transparent;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   user-select: none;
   text-decoration: none;
 }
 
-.btn-primary {
-  background: var(--brand-accent);
-  border-color: var(--brand-accent);
-  color: #FFFFFF;
-}
-
-.btn-primary:hover {
-  background: var(--brand-accent-hover);
-  border-color: var(--brand-accent-hover);
-}
-
-.btn-primary:active {
-  background: var(--brand-accent-active);
-  border-color: var(--brand-accent-active);
-}
-
-.btn-primary:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px rgba(124, 53, 50, 0.25);
-}
-
-.btn-secondary {
-  background: var(--surface);
+.btn-secondary,
+button.btn-secondary {
+  background: var(--surface-alt);
   border-color: var(--line-strong);
   color: var(--ink);
 }
 
-.btn-secondary:hover {
-  background: var(--surface-alt);
+.btn-secondary:hover:not(:disabled),
+button.btn-secondary:hover:not(:disabled),
+a.btn-secondary:hover {
+  background: var(--netsis-grey-soft);
+  border-color: var(--netsis-grey);
+  color: var(--ink);
 }
 
-.btn-quick-party {
+.btn-quick-party,
+button.btn-quick-party {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  background: #ECFDF5;
-  color: #059669;
-  border: 1px solid #A7F3D0;
+  background: var(--netsis-bordeaux-soft);
+  color: var(--netsis-bordeaux);
+  border: 1px solid var(--netsis-bordeaux-border);
   font-family: inherit;
   font-size: 11px;
   font-weight: 700;
   padding: 5px 9px;
-  border-radius: 6px;
+  border-radius: 5px;
   cursor: pointer;
   white-space: nowrap;
-  transition: all 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-.btn-quick-party:hover {
-  background: #059669;
+.btn-quick-party:hover:not(:disabled),
+button.btn-quick-party:hover:not(:disabled) {
+  background: var(--netsis-bordeaux);
   color: #FFFFFF;
-  border-color: #059669;
-  box-shadow: 0 2px 6px rgba(5, 150, 105, 0.25);
+  border-color: var(--netsis-bordeaux-dark);
 }
 
 /* Export Spec Cards */
@@ -1571,7 +1607,7 @@ body.flow-home .netsis-menu-ribbon {
 .netsis-tile:hover .netsis-icon-box {
   transform: translateY(-2px);
   box-shadow: 0 6px 14px rgba(124, 53, 50, 0.35);
-  outline: 2px solid var(--netsis-cyan, #00A3E0);
+  outline: 2px solid var(--netsis-grey, #68757A);
   outline-offset: 2px;
 }
 
@@ -1622,18 +1658,19 @@ body.flow-home .netsis-menu-ribbon {
   text-align: center;
 }
 
-/* Siemens Industrial Window Titlebar (Deep Slate + Petrol Accent) */
+/* Netsis Classic Window Titlebar (Bordeaux #7C3532 & Charcoal Grey #3F4448) */
 .netsis-win-titlebar {
-  background: #0F172A;
-  border-bottom: 3px solid #009999;
+  background: var(--netsis-bordeaux);
+  border-bottom: 2px solid var(--netsis-bordeaux-dark);
   color: #FFFFFF;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   padding: 10px 18px;
   border-radius: var(--radius);
   margin-bottom: 16px;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.10);
+  box-shadow: 0 2px 6px rgba(63, 68, 72, 0.14);
 }
 
 .kw-form-grid {
@@ -1670,20 +1707,23 @@ body.flow-home .netsis-menu-ribbon {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .netsis-logo-l {
   display: inline-grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
-  background: var(--netsis-cyan, #00A3E0);
+  width: 22px;
+  height: 22px;
+  background: var(--netsis-grey-darker);
   color: #FFFFFF;
   font-weight: 900;
   font-style: italic;
   font-size: 13px;
-  border-radius: 3px;
+  border-radius: 4px;
   line-height: 1;
+  flex-shrink: 0;
 }
 
 .netsis-win-title {
@@ -1691,6 +1731,9 @@ body.flow-home .netsis-menu-ribbon {
   font-weight: 700;
   letter-spacing: 0.01em;
   color: #FFFFFF;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .netsis-win-meta {
@@ -1704,30 +1747,40 @@ body.flow-home .netsis-menu-ribbon {
   display: flex;
   align-items: center;
   gap: 4px;
+  flex-shrink: 0;
 }
 
+button.netsis-win-ctrl-btn,
 .netsis-win-ctrl-btn {
   background: transparent;
-  border: none;
+  border: 1px solid transparent;
   color: #FFFFFF;
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
   display: grid;
   place-items: center;
   cursor: pointer;
-  border-radius: 3px;
+  border-radius: 4px;
   font-size: 13px;
   padding: 0;
   line-height: 1;
-  transition: background 0.12s ease;
+  overflow: visible;
+  transition: background 0.12s ease, color 0.12s ease;
 }
 
+button.netsis-win-ctrl-btn:hover:not(:disabled),
 .netsis-win-ctrl-btn:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #FFFFFF;
 }
 
+button.netsis-win-ctrl-btn.close:hover:not(:disabled),
 .netsis-win-ctrl-btn.close:hover {
-  background: #DC2626;
+  background: var(--netsis-bordeaux-dark);
+  border-color: rgba(255, 255, 255, 0.45);
+  color: #FFFFFF;
 }
 
 /* Netsis Action Ribbon / Toolbar */
@@ -1856,7 +1909,7 @@ body.flow-home .netsis-menu-ribbon {
 }
 
 .netsis-taskbar-tab .taskbar-tab-l {
-  background: var(--netsis-cyan, #00A3E0);
+  background: var(--netsis-grey-darker, #3F4448);
   color: #FFFFFF;
   font-weight: 900;
   font-style: italic;
@@ -2078,24 +2131,18 @@ button.sm.is-active {
   align-items: center;
 }
 
-.btn-emerald {
-  background: #059669;
-  color: #ffffff;
-  border: 1px solid #047857;
+.btn-danger-outline,
+button.btn-danger-outline {
+  background: var(--netsis-bordeaux-soft);
+  color: var(--netsis-bordeaux);
+  border: 1px solid var(--netsis-bordeaux-border);
 }
 
-.btn-emerald:hover {
-  background: #047857;
-}
-
-.btn-danger-outline {
-  background: #fef2f2;
-  color: #b91c1c;
-  border: 1px solid #fca5a5;
-}
-
-.btn-danger-outline:hover {
-  background: #fee2e2;
+.btn-danger-outline:hover:not(:disabled),
+button.btn-danger-outline:hover:not(:disabled) {
+  background: var(--netsis-bordeaux);
+  border-color: var(--netsis-bordeaux-dark);
+  color: #FFFFFF;
 }
 
 .kw-stream-strip {
@@ -2134,7 +2181,7 @@ button.sm.is-active {
 
 .kw-progress-fill {
   height: 100%;
-  background: #009999;
+  background: var(--netsis-bordeaux);
   border-radius: 999px;
   transition: width 0.25s ease;
 }
@@ -2153,11 +2200,17 @@ button.sm.is-active {
   padding: 6px 12px;
   border-radius: 999px;
   border: 1px solid var(--line);
-  background: #ffffff;
-  color: var(--muted);
+  background: #FFFFFF;
+  color: var(--ink);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+}
+
+.kw-kpi-pill:hover:not(.is-active) {
+  background: var(--netsis-grey-soft);
+  border-color: var(--netsis-grey);
+  color: var(--ink);
 }
 
 .kw-kpi-pill strong {
@@ -2165,14 +2218,16 @@ button.sm.is-active {
   font-weight: 700;
 }
 
-.kw-kpi-pill.is-active {
-  background: var(--brand-soft);
-  border-color: var(--brand-border);
-  color: var(--brand-accent-hover);
+.kw-kpi-pill.is-active,
+.kw-kpi-pill.is-active:hover {
+  background: var(--netsis-bordeaux);
+  border-color: var(--netsis-bordeaux-dark);
+  color: #FFFFFF;
 }
 
-.kw-kpi-pill.is-active strong {
-  color: var(--brand-accent-hover);
+.kw-kpi-pill.is-active strong,
+.kw-kpi-pill.is-active:hover strong {
+  color: #FFFFFF;
 }
 
 .kw-table-toolbar {
@@ -2260,6 +2315,116 @@ button.sm.is-active {
   margin-top: 14px;
 }
 
+.ts-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+button.ts-mode-tab,
+.ts-mode-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  min-height: 40px;
+  min-width: 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface-alt);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.22;
+  white-space: normal;
+  overflow: hidden;
+  word-break: normal;
+  overflow-wrap: break-word;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+button.ts-mode-tab:hover:not(.is-active):not(:disabled),
+.ts-mode-tab:hover:not(.is-active) {
+  border-color: var(--netsis-grey);
+  background: var(--netsis-grey-soft);
+  color: var(--ink);
+}
+
+button.ts-mode-tab.is-highlight:not(.is-active),
+.ts-mode-tab.is-highlight:not(.is-active) {
+  border-color: var(--netsis-bordeaux-border);
+  background: var(--netsis-bordeaux-soft);
+  color: var(--netsis-bordeaux);
+}
+
+button.ts-mode-tab.is-highlight:not(.is-active):hover:not(:disabled),
+.ts-mode-tab.is-highlight:not(.is-active):hover {
+  border-color: var(--netsis-bordeaux);
+  background: #F3E4E3;
+  color: var(--netsis-bordeaux-dark);
+}
+
+button.ts-mode-tab.is-active,
+button.ts-mode-tab.is-active:hover:not(:disabled),
+.ts-mode-tab.is-active,
+.ts-mode-tab.is-active:hover {
+  background: var(--netsis-bordeaux);
+  color: #FFFFFF;
+  border-color: var(--netsis-bordeaux-dark);
+}
+
+.ts-tier-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+button.ts-tier-btn,
+.ts-tier-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  min-height: 36px;
+  min-width: 0;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: #FFFFFF;
+  color: var(--netsis-grey-darker);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.22;
+  white-space: normal;
+  overflow: hidden;
+  word-break: normal;
+  overflow-wrap: break-word;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+button.ts-tier-btn:hover:not(.is-active):not(:disabled),
+.ts-tier-btn:hover:not(.is-active) {
+  border-color: var(--netsis-grey);
+  background: var(--netsis-grey-soft);
+  color: var(--ink);
+}
+
+button.ts-tier-btn.is-active,
+button.ts-tier-btn.is-active:hover:not(:disabled),
+.ts-tier-btn.is-active,
+.ts-tier-btn.is-active:hover {
+  background: var(--netsis-grey);
+  color: #FFFFFF;
+  border-color: var(--netsis-grey-dark);
+}
+
 .ts-actions-bar {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -2270,8 +2435,13 @@ button.sm.is-active {
 .cb-actions-bar .btn,
 .ts-actions-bar .btn {
   width: 100%;
+  min-width: 0;
   justify-content: center;
   min-height: 40px;
+  padding: 0 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ts-ikn-badge {
@@ -2301,27 +2471,27 @@ button.sm.is-active {
 }
 
 .ts-status-pill.is-urgent {
-  background: #fef2f2;
-  color: #991b1b;
-  border: 1px solid #fecaca;
+  background: var(--netsis-bordeaux-soft);
+  color: var(--netsis-bordeaux);
+  border: 1px solid var(--netsis-bordeaux-border);
 }
 
 .ts-status-pill.is-open {
-  background: #ecfdf5;
-  color: #065f46;
-  border: 1px solid #a7f3d0;
+  background: var(--netsis-grey-soft);
+  color: var(--netsis-grey-darker);
+  border: 1px solid var(--line-strong);
 }
 
 .ts-status-pill.is-subcontract {
-  background: #fffbeb;
-  color: #92400e;
-  border: 1px solid #fde68a;
+  background: #F3F5F7;
+  color: #3F4448;
+  border: 1px solid #CBD5E1;
 }
 
 .ts-budget-note {
   font-size: 11px;
-  font-weight: 600;
-  color: #0f766e;
+  font-weight: 700;
+  color: var(--netsis-bordeaux);
   margin-top: 4px;
 }
 
@@ -2335,34 +2505,29 @@ button.sm.is-active {
 #viewTenderSignals td {
   padding: 9px 10px;
   white-space: normal;
-  line-height: 1.28;
+  line-height: 1.3;
   overflow-wrap: break-word;
   word-break: break-word;
 }
 
-#viewTenderSignals th:nth-child(1), #viewTenderSignals td:nth-child(1) { width: 21%; }
+#viewTenderSignals th:nth-child(1), #viewTenderSignals td:nth-child(1) { width: 19%; }
 #viewTenderSignals th:nth-child(2), #viewTenderSignals td:nth-child(2) { width: 14%; }
-#viewTenderSignals th:nth-child(3), #viewTenderSignals td:nth-child(3) { width: 20%; }
+#viewTenderSignals th:nth-child(3), #viewTenderSignals td:nth-child(3) { width: 18.5%; }
 #viewTenderSignals th:nth-child(4), #viewTenderSignals td:nth-child(4) { width: 11%; }
 #viewTenderSignals th:nth-child(5), #viewTenderSignals td:nth-child(5) { width: 11%; }
-#viewTenderSignals th:nth-child(6), #viewTenderSignals td:nth-child(6) { width: 12%; }
-#viewTenderSignals th:nth-child(7), #viewTenderSignals td:nth-child(7) { width: 11%; }
+#viewTenderSignals th:nth-child(6), #viewTenderSignals td:nth-child(6) { width: 14%; }
+#viewTenderSignals th:nth-child(7), #viewTenderSignals td:nth-child(7) { width: 12.5%; }
 
-#viewTenderSignals td:nth-child(7) .btn {
+#viewTenderSignals td:nth-child(7) .btn,
+#viewCommercialBuyers td:nth-child(7) .btn {
   width: 100%;
+  min-height: 30px;
   justify-content: center;
-  padding: 5px 7px;
+  padding: 4px 8px;
   font-size: 11.5px;
-}
-
-.btn-success {
-  background: #059669;
-  color: #ffffff;
-  border: 1px solid #047857;
-}
-
-.btn-success:hover {
-  background: #047857;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .cb-kpi-strip {
@@ -2448,28 +2613,34 @@ button.sm.is-active {
   display: inline-flex;
   align-items: center;
   padding: 2px 7px;
-  border-radius: 6px;
+  border-radius: 5px;
   font-size: 11px;
   font-weight: 600;
-  background: #ecfeff;
-  color: #0f766e;
-  border: 1px solid #99f6e4;
+  background: var(--netsis-bordeaux-soft);
+  color: var(--netsis-bordeaux);
+  border: 1px solid var(--netsis-bordeaux-border);
 }
 
 .cb-gh-badge {
   display: inline-flex;
   align-items: center;
   padding: 2px 7px;
-  border-radius: 6px;
+  border-radius: 5px;
   font-size: 10.5px;
   font-weight: 700;
-  background: #eff6ff;
-  color: #1d4ed8;
-  border: 1px solid #bfdbfe;
+  background: var(--netsis-grey-soft);
+  color: var(--netsis-grey-darker);
+  border: 1px solid var(--line-strong);
   text-decoration: none;
 }
 
 @media (max-width: 960px) {
+  .ts-mode-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .ts-tier-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .cb-filter-grid,
   .cb-repos-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2484,6 +2655,10 @@ button.sm.is-active {
 }
 
 @media (max-width: 640px) {
+  .ts-mode-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ts-tier-bar,
   .cb-filter-grid,
   .cb-repos-grid,
   .cb-actions-bar,

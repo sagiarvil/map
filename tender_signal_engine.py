@@ -38,6 +38,11 @@ import catalog
 from engine import is_usable_commercial_email, is_whatsapp_phone, phone_normalize, whatsapp_url
 
 try:
+    import direct_procurement_spider as _dt_spider
+except ImportError:  # pragma: no cover
+    _dt_spider = None  # type: ignore[assignment]
+
+try:
     import xlsxwriter as _xlsxwriter
 except ImportError:  # pragma: no cover
     _xlsxwriter = None  # type: ignore[assignment]
@@ -98,6 +103,11 @@ def normalize_tr_province(raw: Any, fallback_text: str = "") -> str:
 
 
 TENDER_CATEGORIES: Dict[str, Dict[str, str]] = {
+    "dogrudan_temin_direkt": {
+        "id": "dogrudan_temin_direkt",
+        "label": "⚡ Direkt Alım & Doğrudan Temin (Kamu · Yarı-Kamu · Özel/Holding · 81 İl)",
+        "short": "Direkt Alım / Doğrudan Temin",
+    },
     "kamu_ihale": {
         "id": "kamu_ihale",
         "label": "🏛 Kamu İhaleleri (Bakanlık · Belediye · KİT · OSB)",
@@ -481,9 +491,14 @@ _BUILDING_CONSTRUCTION_KEYWORDS: Tuple[str, ...] = (
 
 _HARD_NEGATIVE_TENDER_NOISE: Tuple[str, ...] = (
     "akaryakit", "motorin", "benzin", "fuel oil", "fuel-oil", "komur", "lpg", "dogalgaz alimi",
-    "elektrik enerjisi", "tibbi sarf", "ilac alimi", "serum", "asi alimi", "reaktif", "kit alimi",
-    "laboratuvar sarf", "cerrahi alet", "ortopedi", "protez", "gida", "erzak", "et alimi",
-    "ekmek", "sebze", "meyve", "yemek hizmeti", "yemek pisirme", "personel tasima", "ogrenci tasima",
+    "elektrik enerjisi", "tibbi sarf", "ilac alimi", "serum", "asi ve serum", "reaktif", "kit alimi",
+    "laboratuvar sarf", "cerrahi alet", "ortopedi", "protez", "mamografi", "kalibrasyon", "validasyon",
+    "forklift", "brulor", "ozel saglik sigortasi", "soguk su sayac", "su sayaci",
+    "kiraya verilmesi", "kiraya verilecek", "ihale ile kiraya", "kiraya ", "kiralama ihalesi", "yeri kiralama", "kantin kiralama",
+    "bufe kiralama", "isletme hakki", "kullanim hakki", "2886 sayili", "tasinmaz satisi", "irtifak hakki",
+    "gida alimi", "erzak", "kirmizi et", "beyaz et",
+    "ekmek", "sebze", "meyve", "yemek hizmeti", "yemek pisirme", "iase hizmeti",
+    "personel tasima", "ogrenci tasima",
     "arac kiralama", "is makinesi kiralama", "cop toplama", "kent temizligi", "hasere", "ilaclama",
     "asfalt", "sathi kaplama", "parke tasi", "bordur", "kanalizasyon", "icme suyu", "sulama tesisi",
     "taskin koruma", "dere islahi", "kopru yapim", "karayolu", "toprak isleri", "hafriyat",
@@ -495,11 +510,18 @@ _HARD_NEGATIVE_TENDER_NOISE: Tuple[str, ...] = (
 
 _ILAN_GOV_TR_QUERIES: Tuple[Tuple[str, int], ...] = (
     ("mobilya", 24),
-    ("tefrişat", 15),
+    ("tefrişat", 18),
+    ("tefrişatı", 16),
+    ("teşhir ve tanzim", 12),
     ("kafeterya", 18),
     ("ahşap", 18),
     ("büro mobilyası", 15),
     ("banko", 10),
+    ("dolap", 12),
+    ("tadilat", 20),
+    ("bina tadilatı", 16),
+    ("doğrudan temin", 25),
+    ("koltuk", 14),
     ("okul inşaatı", 16),
     ("idari bina", 18),
     ("hizmet binası", 16),
@@ -563,8 +585,8 @@ def _parse_tr_date_to_iso(raw_date: Any) -> str:
     s = str(raw_date or "").strip()
     if not s:
         return ""
-    # 1) DD.MM.YYYY or DD/MM/YYYY
-    m = re.search(r"\b(\d{1,2})[./](\d{1,2})[./](20\d{2})\b", s)
+    # 1) DD.MM.YYYY or DD/MM/YYYY (including glued boundaries)
+    m = re.search(r"(?<!\d)(\d{1,2})[./](\d{1,2})[./](20\d{2})(?!\d)", s)
     if m:
         d, mo, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
         try:
@@ -572,7 +594,7 @@ def _parse_tr_date_to_iso(raw_date: Any) -> str:
         except ValueError as exc:
             LOGGER.debug("Invalid numeric date token %s: %s", s, exc)
     # 2) YYYY-MM-DD
-    m_iso = re.search(r"\b(20\d{2})-(\d{2})-(\d{2})\b", s)
+    m_iso = re.search(r"(?<!\d)(20\d{2})-(\d{2})-(\d{2})(?!\d)", s)
     if m_iso:
         return f"{m_iso.group(1)}-{m_iso.group(2)}-{m_iso.group(3)}"
     # 3) "28 Aralık 2026 10:30"
@@ -596,15 +618,15 @@ def _is_relevant_fitout_or_building_tender(title: str, org: str = "", detail_tex
     if len(f_title) < 6:
         return False
 
+    if any(noise in f_title for noise in _HARD_NEGATIVE_TENDER_NOISE):
+        return False
+
     has_direct = any(k in f_title for k in _DIRECT_FITOUT_KEYWORDS)
     if has_direct:
         # Still block obvious unrelated items like "koltuk yıkama" or "ahşap yakacak odun"
         if any(bad in f_title for bad in ("yakacak odun", "koltuk yikama", "arac koltuk", "cenaze")):
             return False
         return True
-
-    if any(noise in f_title for noise in _HARD_NEGATIVE_TENDER_NOISE):
-        return False
 
     has_building = any(k in f_title for k in _BUILDING_CONSTRUCTION_KEYWORDS)
     if has_building:
@@ -725,6 +747,16 @@ def calculate_opportunity_economics(
         if is_direct_congress:
             product_ids.append("kongre_fuar_stand")
         unit_parts.append("Ana Müteahhit Alt Yüklenici Paketi: Lobi Karşılama Bankoları + Satış Ofisi/Kat Kahve Hücreleri + Sabit Ahşap İnce İşler")
+    elif category_type == "dogrudan_temin_direkt":
+        if is_direct_desk or any(k in f_all for k in ("banko", "karsilama", "danisma", "resepsiyon", "hizmet binasi", "hastane", "plaza", "lobi")):
+            product_ids.append("karsilama_bankosu")
+        if is_direct_coffee or any(k in f_all for k in ("kahve", "kafeterya", "kantin", "teknopark", "fabrika", "holding", "beltur", "burfas", "sosyal tesis")):
+            product_ids.append("kahve_hucresi")
+        if is_direct_furniture or not product_ids:
+            product_ids.append("sabit_mobilya_tefrisat")
+        if is_direct_congress or any(k in f_all for k in ("ticaret odasi", "sanayi odasi", "osb", "kongre", "konferans")):
+            product_ids.append("kongre_fuar_stand")
+        unit_parts.append("Teminatsız Direkt Alım / 22-d Paketi: 1–4 Karşılama Bankosu + 1–4 Modüler Kahve Hücresi & Birim Sabit Tefrişatı")
     else:
         if is_direct_desk or any(k in f_all for k in ("idari bina", "hizmet binasi", "otel", "genel mudurluk", "plaza")):
             product_ids.append("karsilama_bankosu")
@@ -781,6 +813,10 @@ def calculate_opportunity_economics(
             status_code = "continuous_subcontract"
             status_label = "🔵 Kurumsal Tedarik & Alt Yüklenici Adayı"
             d3_urgency = 9
+    elif category_type == "dogrudan_temin_direkt":
+        status_code = "active_open"
+        status_label = "🟢 Aktif Doğrudan Temin / Direkt Teklif Masası"
+        d3_urgency = 14
     elif category_type == "taseron_muteahhit":
         status_code = "continuous_subcontract"
         status_label = "🔵 Aktif Alt Yüklenici & Tedarikçi Kayıt Havuzu"
@@ -794,6 +830,8 @@ def calculate_opportunity_economics(
     # D1: Mevcut Ödeme Kanıtı / Bütçe Kesinliği (0-25)
     if source_key in ("ilan_gov_tr", "toki_gov_tr") and ikn:
         d1_payment = 25  # [ECONOMIC EVIDENCE]: Official statutory budget allocation & IKN
+    elif source_key in ("spider_81_il_dt", "private_holding_direct", "semi_public_direct", "direct_desk_81_il"):
+        d1_payment = 24 if ikn.startswith(("26DT", "27DT", "HOLDİNG")) else 23
     elif source_key in ("ilan_gov_tr", "toki_gov_tr"):
         d1_payment = 23
     elif source_key == "tr_tier1_contractor":
@@ -853,7 +891,14 @@ def calculate_opportunity_economics(
     ppe_score = min(100, max(0, d1_payment + d2_fit + d3_urgency + d4_volume + d5_trigger + d6_access + d7_repeat))
 
     # Target decision-maker department
-    if category_type == "taseron_muteahhit":
+    if category_type == "dogrudan_temin_direkt":
+        if source_key == "private_holding_direct":
+            dept = "Holding / Fabrika Merkez Satın Alma & İdari İşler Direktörlüğü"
+        elif source_key == "semi_public_direct":
+            dept = "OSB / Oda / Teknopark / İştirak A.Ş. Satın Alma Komisyonu (3 Teklif)"
+        else:
+            dept = "Doğrudan Temin (4734 Md. 22/d) & Piyasa Fiyat Araştırma Birimi"
+    elif category_type == "taseron_muteahhit":
         dept = "Teknik Ofis, İnce İşler & Alt Yüklenici Satın Alma Müdürlüğü"
     elif category_type == "toki_konut_sosyal":
         dept = "TOKİ İhale Komisyonu & İhaleyi Alan Ana Müteahhit Teknik Ofisi"
@@ -867,7 +912,14 @@ def calculate_opportunity_economics(
     prod_labels = [FITOUT_PRODUCTS[p]["short"] for p in dedup_prods]
     ikn_part = f" ({ikn})" if ikn else ""
     city_part = f" {city}" if city else ""
-    if category_type in ("taseron_muteahhit", "toki_konut_sosyal") and status_code in ("evaluation_subcontract", "continuous_subcontract"):
+    if category_type == "dogrudan_temin_direkt":
+        manual_pitch = (
+            f"Sayın {organization} Satın Alma / Doğrudan Temin Yetkilisi,{city_part} kurumunuzun güncel doğrudan alım "
+            f"ve teklif isteme süreçleri{ikn_part} kapsamında; kendi üretimimiz olan {', '.join(prod_labels)} kalemlerinde "
+            f"teminatsız, doğrudan fatura karşılığı hızlı imalat/montaj ile birim fiyat teklif mektubumuzu ve teknik "
+            f"kataloğumuzu sunmak isteriz."
+        )
+    elif category_type in ("taseron_muteahhit", "toki_konut_sosyal") and status_code in ("evaluation_subcontract", "continuous_subcontract"):
         manual_pitch = (
             f"Sayın {organization} Teknik Ofis ve Satın Alma Yetkilisi,{city_part} projeleriniz{ikn_part} kapsamında "
             f"özel ölçü {', '.join(prod_labels)} imalat ve anahtar teslim montaj işlerinde alt yüklenici / onaylı "
@@ -1267,17 +1319,36 @@ def harvest_ilan_gov_tr_tenders(timeout_s: float = 9.0, max_detail_fetches: int 
         ikn = filters.get("İhale Kayıt No") or det.get("ikn") or ad_no
         t_date_raw = filters.get("İhale ve Teklif Açma Tarihi") or str(ad.get("publishStartDate") or "")[:16]
         t_date_iso = _parse_tr_date_to_iso(t_date_raw)
+        if t_date_iso and t_date_iso < dt.date.today().isoformat():
+            continue
         t_type = filters.get("İhale Türü") or "Resmi İhale"
         t_method = filters.get("İhale Usulü") or "4734 Kamu / Kurum İhalesi"
+        url_str = str(ad.get("urlStr") or "")
+        f_type_method = _fold_tr(f"{t_type} {t_method} {url_str}")
+        if any(
+            lease_kw in f_type_method
+            for lease_kw in ("2886", "kiraya verme", "kiraya-verilme", "satis", "irtifak", "kullanim-hakki", "isletme-haklarinin-kiraya")
+        ):
+            continue
         prov = normalize_tr_province(ad.get("addressCityName"), f"{org} {title}")
         dist = _clean_html_text(ad.get("addressCountyName") or "").title()
-        url_str = str(ad.get("urlStr") or "")
         full_url = f"https://www.ilan.gov.tr{url_str}" if url_str.startswith("/") else (url_str or "https://www.ilan.gov.tr/ilan/kategori/9/ihale-duyurulari")
 
-        cat_type = classify_tender_category(title, org, source_key="ilan_gov_tr")
+        f_m = _fold_tr(f"{t_method} {title} {org}")
+        src_badge = "Resmi İhale (ilan.gov.tr)"
+        if "vakif yuksekogretim" in f_m:
+            cat_type = "dogrudan_temin_direkt"
+            src_badge = "🏢 Vakıf Üniv. Resmi İlan (ilan.gov.tr)"
+        elif "istisna" in f_m or "kapsam disi" in f_m:
+            cat_type = "dogrudan_temin_direkt"
+            src_badge = "🏢 İstisna / Yarı-Kamu İlanı (ilan.gov.tr)"
+        elif any(k in f_m for k in ("dogrudan temin", "22/d", "teklif isteme")):
+            cat_type = "dogrudan_temin_direkt"
+        else:
+            cat_type = classify_tender_category(title, org, source_key="ilan_gov_tr")
         records.append({
             "source_key": "ilan_gov_tr",
-            "source_badge": "Resmi İhale (ilan.gov.tr)",
+            "source_badge": src_badge,
             "unique_ref": ikn or ad_no or full_url,
             "category_type": cat_type,
             "ikn": ikn,
@@ -1331,12 +1402,13 @@ def _fetch_toki_detail_ikn(detail_path: str, timeout_s: float = 9.0) -> Tuple[st
 
 
 def harvest_toki_tenders(timeout_s: float = 12.0) -> List[Dict[str, Any]]:
+    # Strictly harvest ONLY active/upcoming non-expired TOKİ tenders (>= today)
     pages = [
         ("/ihale-tarihleri", "active_open", "TOKİ Güncel İhale Takvimi"),
-        ("/degerlendirme-asamasindaki-ihaleler", "evaluation_subcontract", "TOKİ Değerlendirme (Taşeron Penceresi)"),
     ]
     parsed_rows: List[Dict[str, Any]] = []
     detail_paths: List[str] = []
+    today_iso = dt.date.today().isoformat()
 
     for path, status_hint, badge in pages:
         raw_html = _fetch_toki_page(path, timeout_s=timeout_s)
@@ -1352,6 +1424,9 @@ def harvest_toki_tenders(timeout_s: float = 12.0) -> List[Dict[str, Any]]:
             proj_title = _clean_html_text(tds[1])
             konut_cnt = _clean_html_text(tds[2])
             date_raw = _clean_html_text(tds[3])
+            t_iso = _parse_tr_date_to_iso(date_raw)
+            if t_iso and t_iso < today_iso:
+                continue
             f_proj = _fold_tr(proj_title)
             if not proj_title:
                 continue
@@ -1762,37 +1837,136 @@ def _scan_and_persist_live_tenders_locked(
         "toki_gov_tr": 0,
         "tr_tier1_contractor": 0,
         "searxng_live_tr": 0,
+        "direct_procurement_spider": 0,
     }
 
+    pre_fetched_dt: Optional[Tuple[List[Dict[str, Any]], Dict[str, Tuple[List[str], List[str]]]]] = None
+    contractor_web_contacts: Dict[str, Tuple[List[str], List[str]]] = {}
+
+    # Stage 1: Pure Parallel Network I/O (ZERO SQLite lock held during network fetches!)
     if include_network:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
-            f_ilan = pool.submit(harvest_ilan_gov_tr_tenders, timeout_s)
-            f_toki = pool.submit(harvest_toki_tenders, timeout_s)
-            f_sx = pool.submit(harvest_live_searxng_signals, "http://127.0.0.1:8088/search", min(7.0, timeout_s))
+        def _crawl_contractor_portals() -> Dict[str, Tuple[List[str], List[str]]]:
+            out_c: Dict[str, Tuple[List[str], List[str]]] = {}
+
+            def _one_c(it: Dict[str, str]) -> Tuple[str, List[str], List[str]]:
+                c_phs, c_ems = _micro_crawl_corporate_contacts(it["portal_url"], it["website"], 3.8)
+                return it["website"], c_phs, c_ems
+
+            c_pool = concurrent.futures.ThreadPoolExecutor(max_workers=10)
+            try:
+                f_map = {c_pool.submit(_one_c, it): it["website"] for it in VERIFIED_TR_MAIN_CONTRACTORS_AND_CHAINS}
+                concurrent.futures.wait(f_map.keys(), timeout=8.0)
+                for c_fut, w_k in f_map.items():
+                    if c_fut.done():
+                        try:
+                            _, phs_c, ems_c = c_fut.result(timeout=0.05)
+                            if phs_c or ems_c:
+                                out_c[w_k] = (phs_c, ems_c)
+                        except Exception as c_exc:
+                            LOGGER.debug("Contractor portal item warning: %s", c_exc)
+            finally:
+                c_pool.shutdown(wait=False, cancel_futures=True)
+            return out_c
+
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=5)
+        try:
+            f_ilan = pool.submit(harvest_ilan_gov_tr_tenders, min(8.5, timeout_s))
+            f_toki = pool.submit(harvest_toki_tenders, min(8.5, timeout_s))
+            f_sx = pool.submit(harvest_live_searxng_signals, "http://127.0.0.1:8088/search", min(6.0, timeout_s))
+            f_dt = (
+                pool.submit(_dt_spider.crawl_network_direct_procurement, searxng_url="http://127.0.0.1:8088/search", timeout_s=min(5.0, timeout_s))
+                if _dt_spider is not None
+                else None
+            )
+            f_cport = pool.submit(_crawl_contractor_portals)
+
+            wait_set = [f for f in (f_ilan, f_toki, f_sx, f_dt, f_cport) if f is not None]
+            concurrent.futures.wait(wait_set, timeout=22.0)
 
             for key_name, fut in (("ilan_gov_tr", f_ilan), ("toki_gov_tr", f_toki), ("searxng_live_tr", f_sx)):
-                try:
-                    res_list = fut.result()
-                except Exception as exc:
-                    LOGGER.warning("Collector %s warning: %s", key_name, exc)
-                    res_list = []
+                res_list: List[Dict[str, Any]] = []
+                if fut.done():
+                    try:
+                        res_list = fut.result(timeout=0.05)
+                    except Exception as exc:
+                        LOGGER.warning("Collector %s warning: %s", key_name, exc)
                 source_counts[key_name] = len(res_list)
                 raw_items.extend(res_list)
 
+            if f_dt is not None and f_dt.done():
+                try:
+                    pre_fetched_dt = f_dt.result(timeout=0.05)
+                except Exception as exc:
+                    LOGGER.warning("Direct procurement network stage warning: %s", exc)
+                    pre_fetched_dt = ([], {})
+            if f_cport.done():
+                try:
+                    contractor_web_contacts = f_cport.result(timeout=0.05)
+                except Exception as exc:
+                    LOGGER.warning("Contractor portal micro-crawl warning: %s", exc)
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+
     now_iso = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    today_obj = dt.date.today()
+    today_iso = today_obj.isoformat()
     upserted = 0
+    skipped_expired = 0
     enriched_contacts = 0
 
+    # Stage 2: Fast Sub-200ms Local SQLite Read/Write (Zero HTTP calls while DB connection is open!)
     with sqlite3.connect(str(p_db), timeout=30.0) as conn:
         conn.execute("PRAGMA journal_mode=WAL")
         ensure_tender_schema(conn)
 
-        contractor_items = harvest_verified_contractors_and_schools(conn, allow_live_crawl=include_network)
+        contractor_items = harvest_verified_contractors_and_schools(conn, allow_live_crawl=False)
+        for c_rec in contractor_items:
+            cw = str(c_rec.get("website") or "")
+            if cw in contractor_web_contacts:
+                cp_phs, cp_ems = contractor_web_contacts[cw]
+                if cp_phs:
+                    c_rec["phones"] = sorted(set(c_rec.get("phones") or []) | set(cp_phs))[:4]
+                if cp_ems:
+                    c_rec["emails"] = sorted(set(c_rec.get("emails") or []) | set(cp_ems))[:4]
+                c_rec["_enriched_1_73m"] = True
         source_counts["tr_tier1_contractor"] = len(contractor_items)
         raw_items.extend(contractor_items)
 
+        if _dt_spider is not None:
+            dt_items = _dt_spider.run_full_direct_procurement_spider(
+                conn,
+                include_network=False,
+                pre_fetched_network=pre_fetched_dt,
+            )
+            source_counts["direct_procurement_spider"] = len(dt_items)
+            raw_items.extend(dt_items)
+
+        # Auto-evict all expired / past-date, concluded evaluation, or lease/rental ('kiraya') items right before upsert commit
+        conn.execute(
+            "DELETE FROM commercial_tenders_signals WHERE (tender_date_iso != '' AND tender_date_iso < ?) "
+            "OR status_code = 'evaluation_subcontract' "
+            "OR lower(title) LIKE '%kiraya%' OR lower(title) LIKE '%işletme hakkı%' OR lower(title) LIKE '%kiralama%'",
+            (today_iso,),
+        )
+
         seen_sig_ids: Set[str] = set()
         for item in raw_items:
+            it_date_iso = str(item.get("tender_date_iso") or "") or _parse_tr_date_to_iso(item.get("tender_date_raw"))
+            item["tender_date_iso"] = it_date_iso
+            # Hard Zero-Expired Gate across ALL collectors
+            if it_date_iso and it_date_iso < today_iso:
+                skipped_expired += 1
+                continue
+            if _dt_spider is not None and _dt_spider.is_expired_or_concluded(
+                tender_date_iso=it_date_iso,
+                tender_date_raw=str(item.get("tender_date_raw") or ""),
+                title=str(item.get("title") or ""),
+                body_text=str(item.get("quantity_summary") or ""),
+                url=str(item.get("official_url") or ""),
+                today=today_obj,
+            ):
+                skipped_expired += 1
+                continue
             sig_id = _make_signal_id(
                 str(item.get("source_key") or "live"),
                 str(item.get("unique_ref") or item.get("title") or ""),
@@ -1925,6 +2099,7 @@ def _scan_and_persist_live_tenders_locked(
     return {
         "ok": True,
         "upserted": upserted,
+        "skipped_expired": skipped_expired,
         "total_indexed": total_db,
         "cross_enriched_contacts": enriched_contacts,
         "sources": source_counts,
@@ -1940,6 +2115,7 @@ def query_tenders_signals(
     db_path: pathlib.Path | str,
     *,
     category_type: str = "",
+    ownership_tier: str = "all",
     product: str = "",
     province: str = "",
     status_filter: str = "all",
@@ -1954,6 +2130,7 @@ def query_tenders_signals(
     p_db.parent.mkdir(parents=True, exist_ok=True)
 
     cat_clean = str(category_type or "").strip()
+    tier_clean = str(ownership_tier or "all").strip()
     prod_clean = str(product or "").strip()
     prov_clean = normalize_tr_province(province) if province and province not in ("__all__", "all") else ""
     st_clean = str(status_filter or "all").strip()
@@ -1962,6 +2139,7 @@ def query_tenders_signals(
     f_q = _fold_tr(q_clean)
     offset_i = max(0, int(offset))
     limit_i = max(1, min(500, int(limit)))
+    today_iso = dt.date.today().isoformat()
 
     db_key = str(p_db.resolve())
     with sqlite3.connect(str(p_db), timeout=30.0) as conn:
@@ -1972,10 +2150,9 @@ def query_tenders_signals(
         with _AUTO_BOOTSTRAP_LOCK:
             if db_key not in _AUTO_BOOTSTRAPPED_DBS:
                 _AUTO_BOOTSTRAPPED_DBS.add(db_key)
-                # Fast initial seed with local verified contractors/schools (<100ms), while live scan button or background thread pulls network tenders
                 scan_and_persist_live_tenders(p_db, include_network=False)
 
-    cache_key = (db_key, cat_clean, prod_clean, prov_clean, st_clean, cm_clean, f_q, offset_i, limit_i)
+    cache_key = (db_key, today_iso, cat_clean, tier_clean, prod_clean, prov_clean, st_clean, cm_clean, f_q, offset_i, limit_i)
     with _QUERY_CACHE_LOCK:
         cached = _QUERY_CACHE.get(cache_key)
         if cached and (time.time() - cached[0]) < 45.0:
@@ -2002,18 +2179,39 @@ def query_tenders_signals(
         ).fetchall()
 
     matched: List[Dict[str, Any]] = []
+    kpi_direct_buy = 0
     kpi_kamu_toki = 0
+    kpi_semi_priv = 0
     kpi_school_hosp = 0
     kpi_subcontractor = 0
     kpi_urgent_open = 0
     kpi_with_contact = 0
     prov_counts: Dict[str, int] = {}
     cat_counts: Dict[str, int] = {}
+    tier_counts: Dict[str, int] = {"kamu": 0, "yari_kamu": 0, "ozel_holding": 0}
     last_updated = ""
 
     for r in all_rows:
+        # Real-time Zero-Expired Guard at read time
+        r_date_iso = r["tender_date_iso"] or ""
+        if r_date_iso and r_date_iso < today_iso:
+            continue
+
         r_cat = r["category_type"]
-        if cat_clean and r_cat != cat_clean:
+        if cat_clean == "okul_hastane_group":
+            if r_cat not in ("okul_universite", "hastane_saglik"):
+                continue
+        elif cat_clean and r_cat != cat_clean:
+            continue
+
+        if _dt_spider is not None:
+            r_tier, r_tier_badge = _dt_spider.classify_buyer_ownership_tier(
+                r["organization"], r["official_url"] or r["website"], r["source_key"]
+            )
+        else:
+            r_tier, r_tier_badge = ("kamu", "🏛 Resmi Kamu")
+
+        if tier_clean and tier_clean != "all" and r_tier != tier_clean:
             continue
 
         r_prov = r["province"] or ""
@@ -2027,7 +2225,9 @@ def query_tenders_signals(
         r_status = r["status_code"] or ""
         if st_clean == "urgent_open" and r_status not in ("upcoming_urgent", "active_open"):
             continue
-        if st_clean == "official_ikn" and r["source_key"] not in ("ilan_gov_tr", "toki_gov_tr"):
+        if st_clean == "official_ikn" and not (
+            r["source_key"] in ("ilan_gov_tr", "toki_gov_tr") or str(r["ikn"]).startswith(("26DT", "27DT"))
+        ):
             continue
         if st_clean == "subcontract_window" and r_status not in ("evaluation_subcontract", "continuous_subcontract"):
             continue
@@ -2045,15 +2245,19 @@ def query_tenders_signals(
             continue
 
         if f_q:
-            hay = _fold_tr(f"{r['title']} {r['organization']} {r['ikn']} {r['province']} {r['quantity_summary']} {r['source_badge']}")
+            hay = _fold_tr(f"{r['title']} {r['organization']} {r['ikn']} {r['province']} {r['quantity_summary']} {r['source_badge']} {r_tier_badge}")
             if not all(tok in hay for tok in f_q.split()):
                 continue
 
         if r["updated_at"] and r["updated_at"] > last_updated:
             last_updated = r["updated_at"]
 
+        if r_cat == "dogrudan_temin_direkt":
+            kpi_direct_buy += 1
         if r_cat in ("kamu_ihale", "toki_konut_sosyal"):
             kpi_kamu_toki += 1
+        if r_tier in ("yari_kamu", "ozel_holding"):
+            kpi_semi_priv += 1
         if r_cat in ("okul_universite", "hastane_saglik"):
             kpi_school_hosp += 1
         if r_cat == "taseron_muteahhit":
@@ -2066,6 +2270,7 @@ def query_tenders_signals(
         if r_prov:
             prov_counts[r_prov] = prov_counts.get(r_prov, 0) + 1
         cat_counts[r_cat] = cat_counts.get(r_cat, 0) + 1
+        tier_counts[r_tier] = tier_counts.get(r_tier, 0) + 1
 
         cat_meta = TENDER_CATEGORIES.get(r_cat, TENDER_CATEGORIES["kamu_ihale"])
         matched.append({
@@ -2073,6 +2278,8 @@ def query_tenders_signals(
             "category_type": r_cat,
             "category_label": cat_meta["label"],
             "category_short": cat_meta["short"],
+            "ownership_tier": r_tier,
+            "ownership_tier_label": r_tier_badge,
             "source_key": r["source_key"],
             "source_badge": r["source_badge"],
             "ikn": r["ikn"],
@@ -2107,13 +2314,17 @@ def query_tenders_signals(
     page_rows = matched[offset_i : offset_i + limit_i]
     result = {
         "total": len(matched),
+        "direct_buy_count": kpi_direct_buy,
         "kamu_toki_count": kpi_kamu_toki,
+        "semi_private_count": kpi_semi_priv,
         "school_hospital_count": kpi_school_hosp,
         "subcontractor_count": kpi_subcontractor,
         "urgent_open_count": kpi_urgent_open,
         "with_contact_count": kpi_with_contact,
-        "top_provinces": sorted(prov_counts.items(), key=lambda kv: kv[1], reverse=True)[:16],
+        "provinces_covered_count": len(prov_counts),
+        "top_provinces": sorted(prov_counts.items(), key=lambda kv: kv[1], reverse=True)[:18],
         "category_counts": cat_counts,
+        "tier_counts": tier_counts,
         "last_updated": last_updated,
         "rows": page_rows,
         "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),

@@ -12,6 +12,7 @@ from http.server import ThreadingHTTPServer
 
 import app
 import catalog
+import direct_procurement_spider
 import tender_signal_engine
 
 
@@ -242,10 +243,216 @@ class TenderSignalEngineTests(unittest.TestCase):
                 )
                 xlsx_bytes = urllib.request.urlopen(req_xlsx, timeout=10).read()
                 self.assertGreater(len(xlsx_bytes), 500)
+
+                # 5) Query Direkt Alım & Doğrudan Temin (3-tier: Kamu + Yarı-Kamu + Özel/Holding)
+                req_dt_priv = urllib.request.Request(
+                    base + "api/industrial/tenders_signals",
+                    data=json.dumps({
+                        "category_type": "dogrudan_temin_direkt",
+                        "ownership_tier": "ozel_holding",
+                    }).encode("utf-8"),
+                    headers=hdr,
+                    method="POST",
+                )
+                dt_priv_res = json.loads(urllib.request.urlopen(req_dt_priv, timeout=10).read())
+                self.assertGreaterEqual(dt_priv_res["total"], 10)
+                self.assertTrue(all(r["ownership_tier"] == "ozel_holding" for r in dt_priv_res["rows"]))
+
+                req_dt_semi = urllib.request.Request(
+                    base + "api/industrial/tenders_signals",
+                    data=json.dumps({
+                        "category_type": "dogrudan_temin_direkt",
+                        "ownership_tier": "yari_kamu",
+                    }).encode("utf-8"),
+                    headers=hdr,
+                    method="POST",
+                )
+                dt_semi_res = json.loads(urllib.request.urlopen(req_dt_semi, timeout=10).read())
+                self.assertGreaterEqual(dt_semi_res["total"], 6)
+                self.assertTrue(all(r["ownership_tier"] == "yari_kamu" for r in dt_semi_res["rows"]))
+
+                # 6) Verify expired records are strictly blocked at read & scan time
+                with st.db() as c:
+                    tender_signal_engine.ensure_tender_schema(c)
+                    c.execute(
+                        "INSERT INTO commercial_tenders_signals("
+                        "signal_id,category_type,source_key,source_badge,ikn,title,organization,province,"
+                        "tender_date_raw,tender_date_iso,status_code,status_label,ppe_score,updated_at"
+                        ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (
+                            "sig_expired_test_01",
+                            "dogrudan_temin_direkt",
+                            "spider_81_il_dt",
+                            "Eski Test",
+                            "26DT0000001",
+                            "Eski Tarihli Mobilya Alımı",
+                            "Test Kurumu",
+                            "Ankara",
+                            "01.05.2026",
+                            "2026-05-01",
+                            "active_open",
+                            "Açık",
+                            90,
+                            "2026-05-01T00:00:00Z",
+                        ),
+                    )
+                tender_signal_engine._invalidate_query_cache()
+                req_exp = urllib.request.Request(
+                    base + "api/industrial/tenders_signals",
+                    data=json.dumps({"q": "26DT0000001"}).encode("utf-8"),
+                    headers=hdr,
+                    method="POST",
+                )
+                exp_res = json.loads(urllib.request.urlopen(req_exp, timeout=10).read())
+                self.assertEqual(exp_res["total"], 0)
             finally:
                 server.shutdown()
                 server.server_close()
                 st.close()
+
+    def test_direct_procurement_spider_3tier_and_zero_expired_gate(self) -> None:
+        ref = dt.date(2026, 12, 26)
+        # Expired dates & concluded notices MUST return True
+        self.assertTrue(
+            direct_procurement_spider.is_expired_or_concluded(
+                tender_date_raw="24.12.2026 10:00",
+                title="Mobilya Alımı İşi",
+                today=ref,
+            )
+        )
+        self.assertTrue(
+            direct_procurement_spider.is_expired_or_concluded(
+                title="14May 2026 Ofis Tefrişat İhale Sonucu",
+                today=ref,
+            )
+        )
+        self.assertTrue(
+            direct_procurement_spider.is_expired_or_concluded(
+                title="26DT1495705 Sonuçlanan Doğrudan Temin",
+                url="https://cekmekoy.bel.tr/Files/doc.pdf",
+                today=ref,
+            )
+        )
+        self.assertTrue(
+            direct_procurement_spider.is_expired_or_concluded(
+                title="Doğrudan Temin Duyurusu",
+                url="https://sur.meb.gov.tr/meb_iys_dosyalar/2026_07/duyuru.pdf",
+                today=ref,
+            )
+        )
+        # Upcoming / current active notices MUST return False (not expired)
+        self.assertFalse(
+            direct_procurement_spider.is_expired_or_concluded(
+                tender_date_raw="29.12.2026 14:00",
+                title="Karşılama Bankosu ve Büro Mobilyası Doğrudan Temin Alımı",
+                url="https://ankaraism.saglik.gov.tr/TR-185202/dogrudan-temin.html",
+                today=ref,
+            )
+        )
+        self.assertFalse(
+            direct_procurement_spider.is_expired_or_concluded(
+                tender_date_raw="18.01.2027",
+                title="Yeni Mahalle Ortaokulu Doğrudan Temin Duyurusu (Mobilya Mal Alımı)",
+                url="https://cinar.meb.gov.tr/meb_iys_dosyalar/2026_12/26DT2504498.pdf",
+                today=ref,
+            )
+        )
+
+        # Relevance filter for direct procurement
+        self.assertTrue(
+            direct_procurement_spider.is_valid_direct_procurement_item(
+                "Hizmet Binası Danışma Bankosu, Kafeterya ve Büro Mobilyası Doğrudan Temin Alımı",
+                "4734 Md. 22/d kapsamında teklif mektubu",
+                "https://sanliurfa.bel.tr/kategori/455/0/dogrudan-temin",
+                tender_date_raw="30.12.2026",
+                today=ref,
+            )
+        )
+        self.assertFalse(
+            direct_procurement_spider.is_valid_direct_procurement_item(
+                "Hastane Geneli Perfüzör Enjektörü ve Hemogram Kan Tüpü Alımı",
+                "Doğrudan Temin",
+                "https://ankarasehir.saglik.gov.tr/TR-408391/dogrudan-temin-ilanlari.html",
+                tender_date_raw="28.12.2026",
+                today=ref,
+            )
+        )
+
+        # 3-Tier ownership classification
+        t_priv, _ = direct_procurement_spider.classify_buyer_ownership_tier(
+            "Zorlu Holding A.Ş. Tedarikçi Masası", "https://www.zorlu.com.tr"
+        )
+        self.assertEqual(t_priv, "ozel_holding")
+        t_semi, _ = direct_procurement_spider.classify_buyer_ownership_tier(
+            "OSTİM Organize Sanayi Bölgesi Müdürlüğü", "https://www.ostim.org.tr"
+        )
+        self.assertEqual(t_semi, "yari_kamu")
+        t_pub, _ = direct_procurement_spider.classify_buyer_ownership_tier(
+            "T.C. Ankara İl Sağlık Müdürlüğü", "https://ankaraism.saglik.gov.tr"
+        )
+        self.assertEqual(t_pub, "kamu")
+        t_vakif, _ = direct_procurement_spider.classify_buyer_ownership_tier(
+            "İstanbul Gedik Üniversitesi Rektörlüğü", "https://www.gedik.edu.tr"
+        )
+        self.assertEqual(t_vakif, "yari_kamu")
+        t_ted, _ = direct_procurement_spider.classify_buyer_ownership_tier(
+            "TED Üniversitesi", "https://www.tedu.edu.tr"
+        )
+        self.assertEqual(t_ted, "yari_kamu")
+
+        # Glued HTML cell dates (e.g. 'İŞİ08.12.2026Teklif') MUST parse and block expired rows
+        self.assertEqual(
+            direct_procurement_spider.parse_any_tr_date_iso(
+                "M.E.MAMOGRAFİ CİHAZLARI BAKIM ONARIM İŞİ08.12.2026Teklif Cetveli"
+            ),
+            "2026-12-08",
+        )
+        self.assertFalse(
+            direct_procurement_spider.is_valid_direct_procurement_item(
+                "Bina Mobilya Tadilatı İŞİ08.12.2026Teklif Cetveli",
+                "Doğrudan Temin",
+                "https://ankaraism.saglik.gov.tr/TR-185202/dogrudan-temin.html",
+                today=ref,
+            )
+        )
+        # Lease/rental tenders ('işletme hakkı', 'kantin yeri kiralama') MUST be rejected
+        self.assertFalse(
+            tender_signal_engine._is_relevant_fitout_or_building_tender(
+                "2 adet kafeterya alanı işletme hakkı ihalesi ilanı",
+                "İSTANBUL GEDİK ÜNİVERSİTESİ REKTÖRLÜĞÜ",
+            )
+        )
+        self.assertFalse(
+            direct_procurement_spider.is_valid_direct_procurement_item(
+                "Konya Ereğli Devlet Hastanesi Kantin Yeri Kiralama İhalesi",
+                "Doğrudan Temin",
+                "https://konyaism.saglik.gov.tr/TR-395843/kantin.html",
+                tender_date_raw="30.12.2026",
+                today=ref,
+            )
+        )
+
+        # In-memory .docx 26DT parser
+        import io
+        import zipfile
+        docx_buf = io.BytesIO()
+        with zipfile.ZipFile(docx_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(
+                "word/document.xml",
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                "<w:body><w:p><w:t>Doğrudan Temin Alım Kaydı 26DT2584136 "
+                "İdarenin Adı: Çankaya Belediyesi Destek Hizmetleri Müdürlüğü "
+                "İşin Adı: Karşılama Bankosu, Kahve Köşesi ve Büro Mobilyası Alımı "
+                "Son Teklif Verme Tarihi: 30.12.2026 14:30 "
+                "Telefon: 0312 458 89 00 E-posta: satinalma@cankaya.bel.tr</w:t></w:p></w:body></w:document>",
+            )
+        docx_meta = direct_procurement_spider.parse_docx_dogrudan_temin_bytes(docx_buf.getvalue(), "test.docx")
+        self.assertEqual(docx_meta["dt_no"], "26DT2584136")
+        self.assertEqual(docx_meta["deadline_iso"], "2026-12-30")
+        self.assertIn("Karşılama Bankosu", docx_meta["isin_adi"])
+        self.assertIn("+903124588900", docx_meta["phones"])
+        self.assertIn("satinalma@cankaya.bel.tr", docx_meta["emails"])
 
 
 if __name__ == "__main__":
