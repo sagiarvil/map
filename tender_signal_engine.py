@@ -35,7 +35,15 @@ import urllib.request
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 import catalog
-from engine import is_usable_commercial_email, is_whatsapp_phone, phone_normalize, whatsapp_url
+from engine import (
+    decode_cfemail,
+    is_procurement_email,
+    is_usable_commercial_email,
+    is_whatsapp_phone,
+    phone_normalize,
+    prioritize_procurement_emails,
+    whatsapp_url,
+)
 
 try:
     import direct_procurement_spider as _dt_spider
@@ -507,6 +515,7 @@ _HARD_NEGATIVE_TENDER_NOISE: Tuple[str, ...] = (
     "cenaze", "mezarlik", "hayvan yemi", "gubre", "tohum", "trafo", "jenerator yakit",
     "danismanlik hizmeti", "cevre danismanlik", "mali danismanlik", "denetim hizmeti",
     "ahsap travers", "travers", "demiryolu",
+    "iflas etti", "iflas karari", "konkordato",
 )
 
 _ILAN_GOV_TR_QUERIES: Tuple[Tuple[str, int], ...] = (
@@ -692,8 +701,75 @@ def classify_tender_category(title: str, org: str, source_key: str = "", hint: s
     return "kamu_ihale"
 
 
+# Official 30 Metropolitan Municipalities (5216 & 6360 Sayılı Kanun — 4734 Md. 22/d Büyükşehir Rejimi)
+_BUYUKSEHIR_30_FOLD: Set[str] = {
+    "adana", "ankara", "antalya", "aydin", "balikesir", "bursa", "denizli", "diyarbakir",
+    "erzurum", "eskisehir", "gaziantep", "hatay", "istanbul", "izmir", "kahramanmaras",
+    "kayseri", "kocaeli", "konya", "malatya", "manisa", "mardin", "mersin", "mugla",
+    "ordu", "sakarya", "samsun", "sanliurfa", "tekirdag", "trabzon", "van",
+}
+
+_DECLARED_TL_AMOUNT_RE = re.compile(
+    r"(?<!\d)(?:"
+    r"₺\s*\d{1,3}(?:[.,]\d{1,3})*\s*(?:Milyar|Milyon|Bin)?"
+    r"|\d{1,3}(?:[.,]\d{1,3})+\s*(?:Milyar|Milyon)\s*(?:TL|Türk\s*Lirası)?"
+    r"|\d{1,4}\s*(?:Milyar|Milyon)\s*(?:TL|Türk\s*Lirası)"
+    r"|\d{1,3}(?:\.\d{3}){2,}\s*(?:,\d{2})?\s*(?:TL|Türk\s*Lirası)"
+    r")\b",
+    flags=re.IGNORECASE,
+)
+
+_GENERIC_QTY_FALLBACK_RE = re.compile(
+    r"^(?:Mal\s+Alımı|Yapım\s+İşi|Hizmet\s+Alımı|Danışmanlık|Resmi\s+İhale|Yapım\s*&\s*Üstyapı\s+İhalesi)\s*·\s*[\w/\-]+$",
+    flags=re.IGNORECASE,
+)
+
+
+def _extract_declared_tl_amount(text: str) -> str:
+    if not text:
+        return ""
+    m = _DECLARED_TL_AMOUNT_RE.search(text)
+    if not m:
+        return ""
+    val = re.sub(r"\s+", " ", m.group(0)).strip()
+    if not val.startswith("₺") and "tl" not in val.lower() and "lira" not in val.lower():
+        val = f"{val} TL"
+    return val
+
+
+def _extract_factual_quantities_from_text(title: str, quantity_summary: str) -> List[str]:
+    """Extracts ONLY explicit, verbatim numerical quantities actually written in the official notice."""
+    src = f"{title} {quantity_summary}"
+    found: List[str] = []
+    patterns = (
+        (r"\b(\d{1,5})\s*(?:Adet\s+)?Konut\b", "Konut"),
+        (r"\b(\d{1,4})\s*(?:Adet\s+)?Dükkan(?:lı)?\b", "Dükkan"),
+        (r"\b(\d{1,4})\s*(?:Adet\s+)?İşyeri\b", "İşyeri"),
+        (r"\b(\d{1,4})\s*Bağımsız\s+Bölüm\b", "Bağımsız Bölüm"),
+        (r"\b(\d{1,3})\s*Derslik(?:li)?\b", "Derslik"),
+        (r"\b(\d{2,4})\s*Yatak(?:lı)?\b", "Yatak"),
+        (r"\b(\d{1,4})\s*Kalem\b", "Kalem"),
+        (r"\b(\d{1,5})\s*Adet\s+([A-ZÇĞİÖŞÜa-zçğıöşü]{3,24}(?:\s+[A-ZÇĞİÖŞÜa-zçğıöşü]{3,24}){0,2})\b", "ADET_NAMED"),
+        (r"\b(\d{1,3}(?:[.,]\d{3})*)\s*(?:m²|m2|metrekare)\b", "m²"),
+    )
+    for pat, unit_lbl in patterns:
+        m = re.search(pat, src, flags=re.IGNORECASE)
+        if not m:
+            continue
+        if unit_lbl == "ADET_NAMED":
+            noun = m.group(2).strip()
+            if _fold_tr(noun).split()[0] in ("konut", "dukkan", "isyeri", "derslik", "yatak", "kalem"):
+                continue
+            token = f"{m.group(1)} Adet {noun}"
+        else:
+            token = f"{m.group(1)} {unit_lbl}"
+        if token.lower() not in {x.lower() for x in found}:
+            found.append(token)
+    return found[:4]
+
+
 # ---------------------------------------------------------------------------
-# 7-Dimension Money-OS Calculation & Engineering Fit-Out Estimator
+# 7-Dimension Money-OS Calculation & Authentic Specification Scope Extractor
 # ---------------------------------------------------------------------------
 def calculate_opportunity_economics(
     *,
@@ -705,6 +781,8 @@ def calculate_opportunity_economics(
     tender_date_iso: str = "",
     status_hint: str = "",
     quantity_summary: str = "",
+    tender_type: str = "",
+    tender_method: str = "",
     phones: Sequence[str] = (),
     emails: Sequence[str] = (),
     official_url: str = "",
@@ -714,20 +792,22 @@ def calculate_opportunity_economics(
     today: Optional[dt.date] = None,
 ) -> Dict[str, Any]:
     """Computes 7-Dimension PPE Score (0-100), matched commercial products,
-    engineering unit demand estimate, urgency status, and manual outreach brief.
+    100% authentic specification scope/quantities (ZERO fabricated unit guesses),
+    official statutory procurement regime / declared contract value (zero synthetic tags),
+    urgency status, and manual outreach brief.
     """
     ref_today = today or dt.date.today()
-    f_title = _fold_tr(title)
+    clean_title = re.sub(r"\s+", " ", str(title or "")).strip()
+    clean_qty = re.sub(r"\s+", " ", str(quantity_summary or "")).strip()
+    f_title = _fold_tr(clean_title)
     f_org = _fold_tr(organization)
-    f_qty = _fold_tr(quantity_summary)
+    f_qty = _fold_tr(clean_qty)
     f_all = f"{f_title} {f_org} {f_qty}"
 
-    # 1. Determine matched commercial interior products & engineering unit calculation
+    # 1. Determine matched commercial interior products (for filter pills only — zero guessed unit counts!)
     product_ids: List[str] = []
-    unit_parts: List[str] = []
 
-    # Extract numerical scales (housing units, classrooms, beds, line items, buildings)
-    m_konut = re.search(r"(\d{2,5})\s*adet\s*konut", f_all)
+    m_konut = re.search(r"(\d{2,5})\s*(?:adet\s*)?konut", f_all)
     m_dukkan = re.search(r"(\d{1,4})\s*(?:adet\s*)?dukkan", f_all)
     m_derslik = re.search(r"(\d{1,3})\s*derslik", f_all)
     m_yatak = re.search(r"(\d{2,4})\s*yatak", f_all)
@@ -738,42 +818,21 @@ def calculate_opportunity_economics(
     yatak_n = int(m_yatak.group(1)) if m_yatak else 0
     kalem_n = int(m_kalem.group(1)) if m_kalem else 0
 
-    is_direct_furniture = any(k in f_all for k in ("mobilya", "tefrisat", "ahsap", "dolap", "koltuk", "masa", "marangoz"))
+    is_direct_furniture = any(k in f_all for k in ("mobilya", "tefrisat", "mefrusat", "ahsap", "dolap", "koltuk", "masa", "marangoz", "vestiyer"))
     is_direct_desk = any(k in f_all for k in ("banko", "danisma", "karsilama", "resepsiyon", "kayit", "hasta kabul"))
     is_direct_coffee = any(k in f_all for k in ("kahve", "kafeterya", "kantin", "bufe", "ikram", "sosyal tesis", "dinlenme", "lounge"))
-    is_direct_congress = any(k in f_all for k in ("kongre", "konferans", "kultur merkezi", "amfi", "fuaye", "fuar", "sempozyum"))
+    is_direct_congress = any(k in f_all for k in ("kongre", "konferans", "kultur merkezi", "amfi", "fuaye", "fuar", "sempozyum", "teshir"))
 
     if category_type == "hastane_saglik":
         product_ids.extend(["karsilama_bankosu", "kahve_hucresi", "sabit_mobilya_tefrisat"])
-        if yatak_n >= 100:
-            desk_est = max(4, min(24, yatak_n // 35))
-            pod_est = max(2, min(12, yatak_n // 75))
-            unit_parts.append(f"{desk_est} Adet Ana Hasta Kabul & Kat Hemşire/Danışma Bankosu + {pod_est} Adet Personel/Refakatçi Kahve Hücresi")
-        else:
-            unit_parts.append("1–3 Hasta Kabul/Danışma Bankosu + 1–3 Doktor/Refakatçi Kahve Köşesi + Poliklinik Sabit Tefrişat")
     elif category_type == "okul_universite":
         product_ids.extend(["karsilama_bankosu", "kahve_hucresi", "sabit_mobilya_tefrisat"])
         if is_direct_congress or "universite" in f_org:
             product_ids.append("kongre_fuar_stand")
-        if derslik_n >= 8:
-            unit_parts.append(f"{derslik_n} Derslik Kampüs: 1–2 Veli/Öğrenci Kabul Bankosu + 1–2 Öğretmenler Odası Kahve Hücresi + İdari Tefrişat")
-        else:
-            unit_parts.append("Kampüs Giriş Danışma/Kayıt Bankosu + Öğretmen/Akademisyen Kahve Köşesi + Sabit Ahşap Tefrişat")
-    elif category_type == "toki_konut_sosyal":
-        product_ids.extend(["sabit_mobilya_tefrisat", "karsilama_bankosu", "kahve_hucresi"])
-        if konut_n > 0:
-            blok_est = max(2, konut_n // 36)
-            extra_tic = f" + {dukkan_n} Dükkan/Ticaret Merkezi" if dukkan_n else ""
-            unit_parts.append(
-                f"{konut_n} Konut (~{blok_est} Blok){extra_tic}: Blok Giriş/Güvenlik Bankoları + Sosyal Tesis Kahve Alanı + Sabit Vestiyer/Ahşap Paketi"
-            )
-        else:
-            unit_parts.append("TOKİ Üstyapı / Sosyal Tesis: Giriş Danışma Bankosu + Sosyal Tesis Kahve/İkram Barı + Sabit Mobilya")
-    elif category_type == "taseron_muteahhit":
+    elif category_type in ("toki_konut_sosyal", "taseron_muteahhit"):
         product_ids.extend(["sabit_mobilya_tefrisat", "karsilama_bankosu", "kahve_hucresi"])
         if is_direct_congress:
             product_ids.append("kongre_fuar_stand")
-        unit_parts.append("Ana Müteahhit Alt Yüklenici Paketi: Lobi Karşılama Bankoları + Satış Ofisi/Kat Kahve Hücreleri + Sabit Ahşap İnce İşler")
     elif category_type == "dogrudan_temin_direkt":
         if is_direct_desk or any(k in f_all for k in ("banko", "karsilama", "danisma", "resepsiyon", "hizmet binasi", "hastane", "plaza", "lobi")):
             product_ids.append("karsilama_bankosu")
@@ -783,7 +842,6 @@ def calculate_opportunity_economics(
             product_ids.append("sabit_mobilya_tefrisat")
         if is_direct_congress or any(k in f_all for k in ("ticaret odasi", "sanayi odasi", "osb", "kongre", "konferans")):
             product_ids.append("kongre_fuar_stand")
-        unit_parts.append("Teminatsız Direkt Alım / 22-d Paketi: 1–4 Karşılama Bankosu + 1–4 Modüler Kahve Hücresi & Birim Sabit Tefrişatı")
     else:
         if is_direct_desk or any(k in f_all for k in ("idari bina", "hizmet binasi", "otel", "genel mudurluk", "plaza")):
             product_ids.append("karsilama_bankosu")
@@ -793,10 +851,6 @@ def calculate_opportunity_economics(
             product_ids.append("sabit_mobilya_tefrisat")
         if is_direct_congress:
             product_ids.append("kongre_fuar_stand")
-        if kalem_n > 0:
-            unit_parts.append(f"{kalem_n} Kalem Resmi Şartname Alımı (Banko / Modüler İkram & Kurumsal Tefrişat)")
-        else:
-            unit_parts.append("Kurumsal Hizmet Binası Giriş Bankosu + Personel/Misafir Kahve Hücresi + Sabit Tefrişat")
 
     if hidden_spec_items:
         f_hid = _fold_tr(" ".join(hidden_spec_items))
@@ -813,13 +867,34 @@ def calculate_opportunity_economics(
             if "kongre_fuar_stand" not in product_ids:
                 product_ids.append("kongre_fuar_stand")
 
-    # Deduplicate while preserving priority order
     dedup_prods: List[str] = []
     for pid in product_ids:
         if pid in FITOUT_PRODUCTS and pid not in dedup_prods:
             dedup_prods.append(pid)
     if not dedup_prods:
         dedup_prods = ["sabit_mobilya_tefrisat", "karsilama_bankosu"]
+
+    # 1B. Authentic Verifiable Scope & Metraj Summary (ZERO fabricated unit counts!)
+    is_generic_qty = (not clean_qty) or bool(_GENERIC_QTY_FALLBACK_RE.match(clean_qty))
+    factual_quants = _extract_factual_quantities_from_text(clean_title, "" if is_generic_qty else clean_qty)
+
+    if is_hidden_spec and hidden_spec_items:
+        base_detail = "" if is_generic_qty else re.sub(r"^🔍\s*Gizli\s*Şartname:\s*[^·]+·\s*", "", clean_qty).strip()
+        if base_detail and not _GENERIC_QTY_FALLBACK_RE.match(base_detail):
+            units_summary = f"Şartname Kalemleri: {', '.join(hidden_spec_items)} · {base_detail}"[:240]
+        else:
+            units_summary = f"Şartname Kalemleri: {', '.join(hidden_spec_items)} · {clean_title}"[:240]
+    elif not is_generic_qty:
+        # Preserve authentic specification / BOQ / project text; append distinct title subject if not already included
+        if clean_title and _fold_tr(clean_title[:32]) not in f_qty and len(clean_qty) < 120:
+            units_summary = f"{clean_qty} · {clean_title}"[:240]
+        else:
+            units_summary = clean_qty[:240]
+    elif factual_quants:
+        units_summary = f"Resmi Metraj: {' + '.join(factual_quants)} · {clean_title}"[:240]
+    else:
+        t_kind = str(tender_type or "").strip()
+        units_summary = (f"{t_kind}: {clean_title}" if t_kind and _fold_tr(t_kind) not in f_title else f"Resmi Alım Konusu: {clean_title}")[:240]
 
     # 2. Urgency & Deadline Window Calculation
     days_left: Optional[int] = None
@@ -873,19 +948,17 @@ def calculate_opportunity_economics(
         d3_urgency = 11
 
     # 3. 7-Dimension Money-OS Payment Probability Engine (PPE 0-100)
-    # D1: Mevcut Ödeme Kanıtı / Bütçe Kesinliği (0-25)
     if source_key in ("ilan_gov_tr", "toki_gov_tr") and ikn:
-        d1_payment = 25  # [ECONOMIC EVIDENCE]: Official statutory budget allocation & IKN
+        d1_payment = 25
     elif source_key in ("spider_81_il_dt", "private_holding_direct", "semi_public_direct", "direct_desk_81_il"):
         d1_payment = 24 if ikn.startswith(("26DT", "27DT", "HOLDİNG")) else 23
     elif source_key in ("ilan_gov_tr", "toki_gov_tr"):
         d1_payment = 23
     elif source_key == "tr_tier1_contractor":
-        d1_payment = 23  # Tier-1 ENR / National school chain CAPEX budget
+        d1_payment = 23
     else:
         d1_payment = 19
 
-    # D2: Ürün Uyumu & Parasal Şiddet (0-20)
     if is_direct_desk or is_direct_coffee:
         d2_fit = 20
     elif is_direct_furniture or is_direct_congress:
@@ -895,16 +968,50 @@ def calculate_opportunity_economics(
     else:
         d2_fit = 15
 
-    # D4: Proje Hacmi / Metraj & Mevcut Çözüm İhtiyacı (0-15)
-    if konut_n >= 300 or yatak_n >= 150 or derslik_n >= 16 or kalem_n >= 15:
+    # D4: Proje Hacmi / Metraj Skoru (0-15) + 100% Verifiable Statutory Regime / Declared Value
+    declared_tl = _extract_declared_tl_amount(f"{clean_title} {clean_qty}")
+    if konut_n >= 300 or yatak_n >= 150 or derslik_n >= 16 or kalem_n >= 15 or "milyar" in _fold_tr(declared_tl):
         d4_volume = 15
-        budget_band = "₺3.5M – ₺18M+ Çoklu Ünite / Komple Tefrişat [STRONG INFERENCE]"
     elif konut_n >= 100 or yatak_n >= 50 or derslik_n >= 8 or kalem_n >= 5 or category_type == "taseron_muteahhit":
         d4_volume = 13
-        budget_band = "₺1.2M – ₺5.5M Kurumsal Banko, Kahve Hücresi & Sabit Mobilya [STRONG INFERENCE]"
     else:
         d4_volume = 11
-        budget_band = "₺350B – ₺1.5M Modüler Banko / Kahve Köşesi / Tefrişat [INFERENCE]"
+
+    ikn_clean = str(ikn or "").strip()
+    tm_clean = str(tender_method or "").strip()
+    tt_clean = str(tender_type or "").strip()
+    f_city = _fold_tr(city)
+    is_buyuksehir = f_city in _BUYUKSEHIR_30_FOLD
+
+    if declared_tl:
+        budget_band = f"Beyan Edilen Sözleşme / Proje Bedeli: {declared_tl}"
+    elif source_key == "toki_gov_tr":
+        ikn_note = f" · İKN: {ikn_clean}" if ikn_clean else ""
+        budget_band = f"4734 Açık İhale (TOKİ) · {tt_clean or 'Üstyapı Yapım İşi'}{ikn_note}"
+    elif source_key == "ilan_gov_tr":
+        method_lbl = tm_clean or "4734 Kamu İhalesi"
+        type_lbl = f" · {tt_clean}" if tt_clean and _fold_tr(tt_clean) not in _fold_tr(method_lbl) else ""
+        ref_lbl = f" (İKN: {ikn_clean})" if "/" in ikn_clean else (f" (İlan No: {ikn_clean})" if ikn_clean else "")
+        budget_band = f"{method_lbl}{type_lbl}{ref_lbl} · Yaklaşık Maliyet Resmi Şartnamede"
+    elif source_key == "awarded_mobilization_radar":
+        budget_band = "TOKİ Yeni Kurulan Üstyapı Şantiyesi · Ana Yüklenici Teknik Ofis Alt Taşeron Alımı"
+    elif source_key == "awarded_winner_osint":
+        budget_band = "Yeni İmzalanan Üstyapı Sözleşmesi · Kazanan Müteahhit Alt Yüklenici Teklifi"
+    elif source_key in ("tr_tier1_contractor", "catalog_1_73m_contractor") or category_type == "taseron_muteahhit":
+        if category_type == "okul_universite":
+            budget_band = "Özel Eğitim Kurumu Merkez Satın Alma · Kurumsal Teklif İsteme (RFQ)"
+        else:
+            budget_band = "Ana Müteahhit Teknik Ofis & Onaylı Alt Yüklenici Teklif Usulü (RFQ)"
+    elif source_key == "private_holding_direct":
+        budget_band = "Özel Sektör Kurumsal Satın Alma · Teminatsız Doğrudan Fiyat Teklifi (RFQ)"
+    elif source_key == "semi_public_direct":
+        budget_band = "4734 İstisna / Yarı-Kamu Satın Alma · 3 Teklif Doğrudan Alım Usulü"
+    elif ikn_clean.upper().startswith(("26DT", "27DT")) or source_key in ("spider_81_il_dt", "direct_desk_81_il") or category_type == "dogrudan_temin_direkt":
+        lim_lbl = f"{city} Büyükşehir Limiti İçi" if (city and is_buyuksehir) else (f"{city} İl Limiti İçi" if city else "4734 Md. 22/d Limiti İçi")
+        dt_ref = f" · Kayıt: {ikn_clean}" if ikn_clean.upper().startswith(("26DT", "27DT")) else ""
+        budget_band = f"4734 Md. 22/d Doğrudan Temin ({lim_lbl} · Teminatsız Teklif Mektubu){dt_ref}"
+    else:
+        budget_band = f"{tm_clean or 'Kurumsal İhale / Doğrudan Teklif'} · {tt_clean or 'Resmi Şartname Kapsamı'}"
 
     # D5: Satın Alma Tetikleyicisi / Purchase Trigger (0-10)
     if ikn and (days_left is None or days_left >= -30):
@@ -914,11 +1021,14 @@ def calculate_opportunity_economics(
     else:
         d5_trigger = 8
 
-    # D6: Karar Vericiye Doğrudan Erişilebilirlik (0-10)
+    # D6: Karar Vericiye & Satın Alma Birimine Doğrudan Erişilebilirlik (0-10)
     has_ph = bool(phones)
     has_em = bool(emails)
+    has_proc_em = any(is_procurement_email(e) for e in emails)
     if has_ph and has_em:
         d6_access = 10
+    elif has_proc_em:
+        d6_access = 9
     elif (has_ph or has_em) and official_url:
         d6_access = 8
     elif has_ph or has_em or official_url:
@@ -985,7 +1095,7 @@ def calculate_opportunity_economics(
     return {
         "product_ids": dedup_prods,
         "recommended_products": [FITOUT_PRODUCTS[p] for p in dedup_prods],
-        "calculated_units_summary": " · ".join(unit_parts),
+        "calculated_units_summary": units_summary,
         "estimated_budget_band": budget_band,
         "status_code": status_code,
         "status_label": status_label,
@@ -1159,8 +1269,16 @@ def _extract_contacts_from_text(text: str) -> Tuple[List[str], List[str]]:
         em = m_em.group(0).lower().strip(".,;:()[]<>\"'")
         if is_usable_commercial_email(em) and not em.endswith(".kep.tr"):
             emails.add(em)
+    for m_ob in re.finditer(
+        r"([A-Za-z0-9._%+\-]+)\s*(?:\[at\]|\(at\)|\{at\})\s*([A-Za-z0-9.\-]+\.[A-Za-z]{2,12})",
+        text,
+        flags=re.IGNORECASE,
+    ):
+        em_ob = f"{m_ob.group(1)}@{m_ob.group(2)}".lower().strip(".,;:()[]<>\"'")
+        if is_usable_commercial_email(em_ob) and not em_ob.endswith(".kep.tr"):
+            emails.add(em_ob)
 
-    return sorted(phones), sorted(emails)
+    return sorted(phones), prioritize_procurement_emails(emails)
 
 
 # ---------------------------------------------------------------------------
@@ -1330,16 +1448,7 @@ def _enrich_contacts_from_1_73m(
             if np and np.startswith("+90") and len(np) == 13:
                 phones.add(np)
 
-    # Sort emails so satinalma/ihale/tedarik/teknik/destek/idari come first!
-    def _email_rank(e: str) -> Tuple[int, str]:
-        loc = e.split("@", 1)[0]
-        if any(k in loc for k in ("satinalma", "ihale", "tedarik", "procurement", "purchasing", "teknik", "idari", "destek")):
-            return (0, e)
-        if dom_clean and e.endswith(dom_clean):
-            return (1, e)
-        return (2, e)
-
-    return sorted(phones)[:4], sorted(emails, key=_email_rank)[:4], found_web
+    return sorted(phones)[:5], prioritize_procurement_emails(emails, dom_clean)[:6], found_web
 
 
 # ---------------------------------------------------------------------------
@@ -1400,11 +1509,15 @@ def _fetch_ilan_detail(ad_int_id: Any, title_hint: str = "", timeout_s: float = 
             if _dt_spider is not None:
                 hidden_items, is_hidden = _dt_spider.extract_hidden_spec_items(title_hint, c_txt)
             m_qty = re.search(
-                r"(?:Niteliği,\s*türü\s*ve\s*miktarı|İşin\s*niteliği)\s*:\s*(.{10,260}?)(?:\s+3\.3\.|\s+Ayrıntılı\s+bilgiye|\s+4-|\s+İhale\s+doküman)",
+                r"(?:Niteliği,\s*türü\s*ve\s*miktarı|İşin\s*niteliği|İhalenin\s*konusu|Malın(?:/Hizmetin)?\s*niteliği|Alımın\s*konusu|Miktarı\s*ve\s*türü)\s*[:\-]\s*(.{8,260}?)(?:\s+[234]\.[1234]\.|\s+Ayrıntılı\s+bilgiye|\s+4\s*[-.]|\s+İhale\s+doküman|\s+İşin\s+yapılacağı|\s+Teslim\s+edileceği|$)",
                 c_txt,
                 flags=re.IGNORECASE,
             )
             qty = m_qty.group(1).strip(" :-.") if m_qty else ""
+            if not qty:
+                q_frags = _extract_factual_quantities_from_text(title_hint, c_txt[:1400])
+                if q_frags:
+                    qty = " + ".join(q_frags)
             m_ikn = re.search(r"\b(202[5-8]/\d{4,9})\b", c_txt)
             return {
                 "phones": phones,
@@ -1420,13 +1533,13 @@ def _fetch_ilan_detail(ad_int_id: Any, title_hint: str = "", timeout_s: float = 
         return {}
 
 
-def harvest_ilan_gov_tr_tenders(timeout_s: float = 7.5, max_detail_fetches: int = 96) -> List[Dict[str, Any]]:
+def harvest_ilan_gov_tr_tenders(timeout_s: float = 5.5, max_detail_fetches: int = 96) -> List[Dict[str, Any]]:
     seen_ads: Dict[str, Dict[str, Any]] = {}
     matched_spec_queries: Dict[str, Set[str]] = {}
     today_iso = dt.date.today().isoformat()
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=14) as pool:
-        fut_to_q = {pool.submit(_fetch_ilan_query, q_txt, max_c, timeout_s): q_txt for q_txt, max_c in _ILAN_GOV_TR_QUERIES}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=22) as pool:
+        fut_to_q = {pool.submit(_fetch_ilan_query, q_txt, max_c, min(4.5, timeout_s)): q_txt for q_txt, max_c in _ILAN_GOV_TR_QUERIES}
         for fut in concurrent.futures.as_completed(fut_to_q):
             q_origin = fut_to_q[fut]
             for ad in fut.result():
@@ -1496,13 +1609,13 @@ def harvest_ilan_gov_tr_tenders(timeout_s: float = 7.5, max_detail_fetches: int 
     detail_targets = ordered_items[:max_detail_fetches]
     details_by_id: Dict[str, Dict[str, Any]] = {}
     if detail_targets:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=20) as d_pool:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=28) as d_pool:
             fut_map = {
                 d_pool.submit(
                     _fetch_ilan_detail,
                     ad.get("idInt") or ad.get("id"),
                     _clean_html_text(ad.get("title") or ""),
-                    min(10.0, timeout_s),
+                    min(5.0, timeout_s),
                 ): str(ad.get("adNo") or ad.get("idInt"))
                 for ad in detail_targets
             }
@@ -1724,29 +1837,114 @@ def harvest_toki_tenders(timeout_s: float = 12.0) -> List[Dict[str, Any]]:
 # Live Collector 3: Tier-1 Turkish Main Contractors & Private School Chains
 # ---------------------------------------------------------------------------
 def _micro_crawl_corporate_contacts(portal_url: str, website: str, timeout_s: float = 4.5) -> Tuple[List[str], List[str]]:
-    """Fetches a verified contractor/school contact page to extract authentic domain-matched emails & +90 phones."""
+    """Fetches a verified contractor/school contact + procurement subpages to extract Satın Alma & reachable corporate emails + +90 phones."""
     ctx = _ssl_no_verify_ctx()
-    dom = urllib.parse.urlsplit(website or portal_url).netloc.lower().replace("www.", "").split(":")[0]
-    req = urllib.request.Request(
-        portal_url or website,
-        headers={
-            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36",
-            "accept-language": "tr-TR,tr;q=0.9",
-        },
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout_s, context=ctx) as resp:
-            raw = resp.read(220_000).decode("utf-8", "ignore")
-    except Exception:
+    base_target = portal_url or website
+    if not base_target:
         return [], []
-    # Also preserve mailto: and tel: attributes before stripping HTML tags
-    mailtos = " ".join(re.findall(r"mailto:([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,12})", raw, flags=re.IGNORECASE))
-    txt = _clean_html_text(raw) + " " + mailtos
+    dom = urllib.parse.urlsplit(website or portal_url).netloc.lower().replace("www.", "").split(":")[0]
+    hdrs = {
+        "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36",
+        "accept-language": "tr-TR,tr;q=0.9",
+    }
+
+    def _fetch_one(u: str, to_s: float) -> str:
+        try:
+            with urllib.request.urlopen(urllib.request.Request(u, headers=hdrs), timeout=to_s, context=ctx) as resp:
+                return resp.read(240_000).decode("utf-8", "ignore")
+        except Exception:
+            return ""
+
+    raw = _fetch_one(base_target, timeout_s)
+    if not raw and website and website != base_target:
+        raw = _fetch_one(website, timeout_s)
+    if not raw:
+        return [], []
+
+    html_blobs = [raw]
+    # Discover internal Satın Alma / Tedarik / İhale / İletişim subpages so satinalma@ AND fallback emails are both captured
+    sub_candidates: List[Tuple[int, str]] = []
+    seen_subs: Set[str] = {base_target.rstrip("/")}
+    for m_a in re.finditer(r'href=["\']([^"\'#]+)["\'][^>]*>([\s\S]{0,120}?)</a>', raw, flags=re.IGNORECASE):
+        href_raw, lbl_raw = m_a.group(1).strip(), _clean_html_text(m_a.group(2))
+        if href_raw.lower().startswith(("mailto:", "tel:", "javascript:")):
+            continue
+        full_u = urllib.parse.urljoin(base_target, html_mod.unescape(href_raw))
+        u_host = urllib.parse.urlsplit(full_u).netloc.lower().replace("www.", "").split(":")[0]
+        if not u_host or (dom and u_host != dom and not u_host.endswith("." + dom)):
+            continue
+        norm_u = full_u.split("#")[0].rstrip("/")
+        if norm_u in seen_subs:
+            continue
+        hay_f = _fold_tr(f"{urllib.parse.urlsplit(full_u).path} {lbl_raw}")
+        if any(k in hay_f for k in ("satinalma", "satin alma", "satin-alma", "tedarik", "ihale", "purchasing", "procurement")):
+            seen_subs.add(norm_u)
+            sub_candidates.append((0, full_u))
+        elif any(k in hay_f for k in ("iletisim", "contact", "bize ulas", "kurumsal")):
+            seen_subs.add(norm_u)
+            sub_candidates.append((1, full_u))
+
+    sub_candidates.sort(key=lambda x: x[0])
+    if dom and not any(x[0] == 0 for x in sub_candidates):
+        base_root = f"https://www.{dom}" if not (website or "").startswith("http") else website.rstrip("/")
+        for direct_slug in ("/satinalma", "/tedarikci", "/iletisim"):
+            cand_u = f"{base_root}{direct_slug}"
+            if cand_u.rstrip("/") not in seen_subs:
+                seen_subs.add(cand_u.rstrip("/"))
+                sub_candidates.append((0 if "iletisim" not in direct_slug else 1, cand_u))
+        sub_candidates.sort(key=lambda x: x[0])
+
+    for _, sub_u in sub_candidates[:2]:
+        sub_raw = _fetch_one(sub_u, min(2.4, timeout_s))
+        if sub_raw:
+            html_blobs.append(sub_raw)
+
+    combined_raw = "\n".join(html_blobs)
+    mailtos = " ".join(re.findall(r"mailto:([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,12})", combined_raw, flags=re.IGNORECASE))
+    cf_decoded = " ".join(
+        dec for hx in re.findall(r'data-cfemail=["\']([0-9a-fA-F]{6,})["\']', combined_raw)
+        if (dec := decode_cfemail(hx))
+    )
+    txt = _clean_html_text(combined_raw) + " " + mailtos + " " + cf_decoded
     phs, ems = _extract_contacts_from_text(txt)
+
+    # Local SearXNG OSINT pass for published @<domain> procurement & corporate mailboxes (e.g. PDFs / supplier notices / KVKK)
+    if dom and not any(is_procurement_email(e) for e in ems):
+        try:
+            sx_q = urllib.parse.urlencode({
+                "q": f'"@{dom}" (satinalma OR tedarik OR purchasing OR procurement OR ihale OR teklif OR info OR iletisim)',
+                "format": "json",
+                "language": "tr-TR",
+            })
+            sx_req = urllib.request.Request(
+                f"http://127.0.0.1:8088/search?{sx_q}",
+                headers={"accept": "application/json", "user-agent": "HaritalarTier0/12.9"},
+            )
+            with urllib.request.urlopen(sx_req, timeout=2.2) as sx_resp:
+                sx_data = json.loads(sx_resp.read().decode("utf-8", "ignore"))
+                sx_txt = " ".join(
+                    f"{r.get('title', '')} {r.get('content', '')}"
+                    for r in (sx_data.get("results") or [])[:10]
+                    if isinstance(r, dict)
+                )
+                sx_phs, sx_ems = _extract_contacts_from_text(sx_txt)
+                for se in sx_ems:
+                    e_dom = se.split("@", 1)[-1]
+                    if e_dom == dom or e_dom.endswith("." + dom):
+                        ems.append(se)
+                if not phs and sx_phs:
+                    phs.extend(sx_phs)
+        except Exception:
+            pass
+
     phs_tr = [p for p in phs if p.startswith("+90") and len(p) == 13]
     if dom:
-        ems = [e for e in ems if e.split("@", 1)[-1] == dom or e.split("@", 1)[-1].endswith("." + dom)]
-    return phs_tr[:4], ems[:4]
+        same_dom_ems = [e for e in ems if e.split("@", 1)[-1] == dom or e.split("@", 1)[-1].endswith("." + dom)]
+        other_ems = [e for e in ems if e not in same_dom_ems]
+        ems = prioritize_procurement_emails([*same_dom_ems, *other_ems], dom)
+    else:
+        ems = prioritize_procurement_emails(ems)
+    return phs_tr[:4], ems[:6]
 
 
 def harvest_verified_contractors_and_schools(
@@ -1810,7 +2008,7 @@ def harvest_verified_contractors_and_schools(
                     c_phs, c_ems = [], []
                 if c_phs or c_ems:
                     merged_ph = sorted(set(records[idx]["phones"]) | set(c_phs))[:4]
-                    merged_em = sorted(set(records[idx]["emails"]) | set(c_ems))[:4]
+                    merged_em = prioritize_procurement_emails(set(records[idx]["emails"]) | set(c_ems), str(records[idx]["website"]))[:6]
                     records[idx]["phones"] = merged_ph
                     records[idx]["emails"] = merged_em
                     records[idx]["_enriched_1_73m"] = True
@@ -1829,7 +2027,7 @@ def harvest_verified_contractors_and_schools(
                     WHERE places_fts MATCH '"insaat" AND "taahhut"'
                     LIMIT 220
                 )
-                SELECT p.name, p.website, m.province, m.district, m.emails, m.phones
+                SELECT p.name, p.category, p.website, m.province, m.district, m.emails, m.phones
                 FROM hits h
                 JOIN places p ON p.rowid = h.rowid
                 JOIN place_meta m ON m.place_id = p.id
@@ -1844,42 +2042,48 @@ def harvest_verified_contractors_and_schools(
             db_rows = []
 
         added_db = 0
-        for r_name, r_web, r_prov, r_dist, raw_em, raw_ph in db_rows:
+        for r_name, r_cat, r_web, r_prov, r_dist, raw_em, raw_ph in db_rows:
             f_nm = _fold_tr(r_name)
             if any(skip in f_nm for skip in ("emlak", "gayrimenkul danisman", "nalbur", "hirdavat", "boya", "tesisat", "elektrikci")):
                 continue
             dom = urllib.parse.urlsplit(str(r_web)).netloc.replace("www.", "").lower()
             if not dom or dom in seen_domains:
                 continue
-            ems = [
-                str(e).lower()
-                for e in catalog._loads_list(raw_em)
-                if is_usable_commercial_email(e) and not str(e).lower().endswith(".kep.tr")
-            ]
+            ems = prioritize_procurement_emails(
+                [
+                    str(e).lower()
+                    for e in catalog._loads_list(raw_em)
+                    if is_usable_commercial_email(e) and not str(e).lower().endswith(".kep.tr")
+                ],
+                dom,
+            )
             phs = [p for p in (phone_normalize(str(x)) for x in catalog._loads_list(raw_ph)) if p]
             if not ems or not phs:
                 continue
             seen_domains.add(dom)
             prov_norm = normalize_tr_province(r_prov, str(r_name)) or "İstanbul"
+            dist_s = str(r_dist or "").strip()
+            loc_lbl = f"{dist_s}, {prov_norm}" if dist_s else prov_norm
+            nace_code, nace_title = catalog.resolve_nace(str(r_cat or ""), str(r_name or ""))
             records.append({
                 "source_key": "catalog_1_73m_contractor",
                 "source_badge": "1.73M Doğrulanmış Müteahhit",
                 "unique_ref": f"db_contractor_{dom}",
                 "category_type": "taseron_muteahhit",
                 "ikn": "ŞANTİYE-2026",
-                "title": f"{r_name} — Üstyapı & Ticari Bina Sabit Mobilya, Banko ve İnce İşler Alt Yüklenici Adayı",
+                "title": f"{r_name} ({loc_lbl}) — {nace_title} Alt Yüklenici & Teknik Ofis Satın Alma",
                 "organization": str(r_name),
                 "contractor_name": str(r_name),
                 "province": prov_norm,
-                "district": str(r_dist or ""),
+                "district": dist_s,
                 "tender_type": "Müteahhit Teknik Ofis & Satın Alma",
                 "tender_method": "Doğrudan Teknik Ofis Teklif / Tedarikçi Kaydı",
                 "tender_date_raw": "Aktif Şantiye Tedarik",
                 "tender_date_iso": "",
                 "status_hint": "continuous_subcontract",
-                "quantity_summary": "Üstyapı şantiye karşılama bankosu, ofis/şantiye kahve köşesi ve sabit ahşap imalat kalemleri",
-                "phones": phs[:3],
-                "emails": ems[:3],
+                "quantity_summary": f"Faaliyet: {nace_title} (NACE {nace_code}) · Bölge: {loc_lbl} · Resmi Web: {dom}",
+                "phones": phs[:4],
+                "emails": ems[:6],
                 "official_url": str(r_web),
                 "website": str(r_web),
             })
@@ -1971,7 +2175,7 @@ def harvest_live_searxng_signals(
             return []
 
     raw_pairs: List[Tuple[Dict[str, Any], str]] = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
         futs = [pool.submit(_run_one, q_s, c_h) for q_s, c_h in _SEARXNG_LIVE_QUERIES]
         for fut in concurrent.futures.as_completed(futs):
             raw_pairs.extend(fut.result())
@@ -2087,13 +2291,13 @@ def _scan_and_persist_live_tenders_locked(
             out_c: Dict[str, Tuple[List[str], List[str]]] = {}
 
             def _one_c(it: Dict[str, str]) -> Tuple[str, List[str], List[str]]:
-                c_phs, c_ems = _micro_crawl_corporate_contacts(it["portal_url"], it["website"], 3.8)
+                c_phs, c_ems = _micro_crawl_corporate_contacts(it["portal_url"], it["website"], 3.0)
                 return it["website"], c_phs, c_ems
 
-            c_pool = concurrent.futures.ThreadPoolExecutor(max_workers=10)
+            c_pool = concurrent.futures.ThreadPoolExecutor(max_workers=24)
             try:
                 f_map = {c_pool.submit(_one_c, it): it["website"] for it in VERIFIED_TR_MAIN_CONTRACTORS_AND_CHAINS}
-                concurrent.futures.wait(f_map.keys(), timeout=8.0)
+                concurrent.futures.wait(f_map.keys(), timeout=22.0)
                 for c_fut, w_k in f_map.items():
                     if c_fut.done():
                         try:
@@ -2108,9 +2312,9 @@ def _scan_and_persist_live_tenders_locked(
 
         pool = concurrent.futures.ThreadPoolExecutor(max_workers=5)
         try:
-            f_ilan = pool.submit(harvest_ilan_gov_tr_tenders, min(7.0, timeout_s), 96)
+            f_ilan = pool.submit(harvest_ilan_gov_tr_tenders, min(5.0, timeout_s), 96)
             f_toki = pool.submit(harvest_toki_tenders, min(8.5, timeout_s))
-            f_sx = pool.submit(harvest_live_searxng_signals, "http://127.0.0.1:8088/search", min(6.0, timeout_s))
+            f_sx = pool.submit(harvest_live_searxng_signals, "http://127.0.0.1:8088/search", min(4.5, timeout_s))
             f_dt = (
                 pool.submit(_dt_spider.crawl_network_direct_procurement, searxng_url="http://127.0.0.1:8088/search", timeout_s=min(5.0, timeout_s))
                 if _dt_spider is not None
@@ -2119,7 +2323,7 @@ def _scan_and_persist_live_tenders_locked(
             f_cport = pool.submit(_crawl_contractor_portals)
 
             wait_set = [f for f in (f_ilan, f_toki, f_sx, f_dt, f_cport) if f is not None]
-            concurrent.futures.wait(wait_set, timeout=32.0)
+            concurrent.futures.wait(wait_set, timeout=44.0)
 
             for key_name, fut in (("ilan_gov_tr", f_ilan), ("toki_gov_tr", f_toki), ("searxng_live_tr", f_sx)):
                 res_list: List[Dict[str, Any]] = []
@@ -2165,7 +2369,7 @@ def _scan_and_persist_live_tenders_locked(
                 if cp_phs:
                     c_rec["phones"] = sorted(set(c_rec.get("phones") or []) | set(cp_phs))[:4]
                 if cp_ems:
-                    c_rec["emails"] = sorted(set(c_rec.get("emails") or []) | set(cp_ems))[:4]
+                    c_rec["emails"] = prioritize_procurement_emails(set(c_rec.get("emails") or []) | set(cp_ems), cw)[:6]
                 c_rec["_enriched_1_73m"] = True
         source_counts["tr_tier1_contractor"] = len(contractor_items)
         raw_items.extend(contractor_items)
@@ -2308,7 +2512,7 @@ def _scan_and_persist_live_tenders_locked(
                     web_url = db_web
 
             phs_final = sorted(phs_set)[:5]
-            ems_final = sorted(ems_set)[:5]
+            ems_final = prioritize_procurement_emails(ems_set, web_url or str(item.get("official_url") or ""))[:6]
             wa_num = next((p for p in phs_final if is_whatsapp_phone(p)), "")
             wa_link = whatsapp_url(wa_num) if wa_num else ""
 
@@ -2340,6 +2544,8 @@ def _scan_and_persist_live_tenders_locked(
                 tender_date_iso=str(item.get("tender_date_iso") or ""),
                 status_hint=str(item.get("status_hint") or ""),
                 quantity_summary=str(item.get("quantity_summary") or ""),
+                tender_type=str(item.get("tender_type") or ""),
+                tender_method=str(item.get("tender_method") or ""),
                 phones=phs_final,
                 emails=ems_final,
                 official_url=str(item.get("official_url") or ""),
@@ -2576,7 +2782,7 @@ def ingest_bridge_signals(
                     web_url = db_web
 
             phs_final = sorted(phs_set)[:5]
-            ems_final = sorted(ems_set)[:5]
+            ems_final = prioritize_procurement_emails(ems_set, web_url or off_url)[:6]
             wa_num = next((p for p in phs_final if is_whatsapp_phone(p)), "")
             wa_link = whatsapp_url(wa_num) if wa_num else ""
 
@@ -2594,6 +2800,8 @@ def ingest_bridge_signals(
                 tender_date_iso=t_iso,
                 status_hint=status_hint,
                 quantity_summary=qty_sum,
+                tender_type=str(raw.get("tender_type") or ""),
+                tender_method=str(raw.get("tender_method") or ""),
                 phones=phs_final,
                 emails=ems_final,
                 official_url=off_url,
@@ -2786,6 +2994,14 @@ def query_tenders_signals(
                     WHEN signal_nature = 'awarded_winner' THEN 5
                     ELSE 6
                 END ASC,
+                CASE
+                    WHEN lower(emails_json) LIKE '%satinalma%'
+                      OR lower(emails_json) LIKE '%purchasing%'
+                      OR lower(emails_json) LIKE '%procurement%'
+                      OR lower(emails_json) LIKE '%tedarik%'
+                      OR lower(emails_json) LIKE '%ihale%'
+                    THEN 0 ELSE 1
+                END ASC,
                 ppe_score DESC,
                 tender_date_iso DESC,
                 updated_at DESC
@@ -2856,7 +3072,7 @@ def query_tenders_signals(
             continue
 
         phs = json.loads(r["phones_json"] or "[]")
-        ems = json.loads(r["emails_json"] or "[]")
+        ems = prioritize_procurement_emails(json.loads(r["emails_json"] or "[]"), r["website"] or r["official_url"])
         has_ph, has_em = bool(phs), bool(ems)
 
         if _dt_spider is not None:

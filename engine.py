@@ -66,12 +66,15 @@ ROLE = re.compile(
     r'office|ofis|merkez|genelmerkez|headquarters|hq|zentrale|'
     r'export|ihracat|import|ithalat|dis-ticaret|disticaret|foreigntrade|'
     r'marketing|pazarlama|kurumsal|bilgi|mail|eposta|email|posta|'
-    r'support|destek|service|servis|teknik|teknikservis|yardim|help|care|'
+    r'support|destek|service|servis|teknik|teknikservis|teknikofis|yardim|help|care|'
     r'enquiry|enquiries|inquiry|inquiries|commercial|orders|siparis|sipariş|order|'
-    r'teklif|fiyat|ihale|tender|proje|projeler|project|projects|'
+    r'teklif|fiyat|ihale|dogrudantemin|dogrudan\.temin|dogrudan-temin|tender|rfq|quote|proje|projeler|project|projects|'
     r'mimari|mimarlik|tasarim|design|uretim|üretim|fabrika|imalat|atolye|atölye|'
     r'showroom|magaza|mağaza|sube|şube|bayi|bayilik|franchise|'
-    r'satinalma|satınalma|purchasing|procurement|tedarik|einkauf|'
+    r'satinalma|satınalma|satin\.alma|satin-alma|satin_alma|merkezsatinalma|kurumsalsatinalma|tekniksatinalma|'
+    r'purchasing|procurement|tedarik|tedarikci|tedarikzinciri|sourcing|supply|supplychain|buyer|vendor|'
+    r'einkauf|beschaffung|achats|acquisti|compras|inkoop|'
+    r'idari|idariisler|idari\.isler|idari-isler|tesis|facility|facilities|yatirim|insaat|'
     r'lojistik|sevkiyat|depo|kargo|shipping|logistics|operasyon|operations|'
     r'reception|resepsiyon|reservation|rezervasyon|booking|'
     r'general|admin|yonetim|yönetim|mudurluk|sekreterlik|secreteriat|sekreterya|secretariat|'
@@ -99,14 +102,19 @@ OBFUSCATED_AT = re.compile(
 )
 
 CONTACT_P0 = re.compile(
+    r'satinalma|satınalma|satin-alma|satin_alma|tedarik|tedarikci|purchasing|procurement|sourcing|einkauf|achats|'
+    r'ihale|dogrudan-temin|dogrudantemin|teklif|'
     r'contact|iletisim|iletişim|bize-ulas|bize_ulas|ulasim|ulaşım|kontakt|nous-contacter|anschrift|adres',
     re.I,
 )
 CONTACT_P1 = re.compile(
+    r'idari-isler|idari_isler|tesis-yonetimi|teknik-ofis|'
     r'sube|şube|magaza|mağaza|showroom|fabrika|merkez|bayi|kunye|künye|kvkk|aydinlatma|aydınlatma|impressum|imprint',
     re.I,
 )
 CONTACT = re.compile(
+    r'satinalma|satınalma|satin-alma|satin_alma|tedarik|tedarikci|purchasing|procurement|sourcing|einkauf|achats|'
+    r'ihale|dogrudan-temin|dogrudantemin|idari-isler|idari_isler|teknik-ofis|'
     r'contact|iletisim|iletişim|ulasim|ulaşım|bize-ulas|bize_ulas|adres|konum|lokasyon|'
     r'sube|şube|magaza|mağaza|showroom|fabrika|merkez|bayi|'
     r'hakkimizda|hakkımızda|about|kurumsal|kunye|künye|kvkk|aydinlatma|aydınlatma|'
@@ -221,6 +229,79 @@ def is_usable_commercial_email(raw_email: Any) -> bool:
     if local in ('mail', 'email', 'test', 'ornek', 'demo') and local == dom_parts[0]:
         return False
     return True
+
+
+_PROCUREMENT_LOCAL_TOKENS: tuple[str, ...] = (
+    'satinalma', 'tedarik', 'purchasing', 'procurement', 'sourcing', 'supplychain',
+    'supply', 'buyer', 'vendor', 'einkauf', 'beschaffung', 'achats', 'acquisti',
+    'compras', 'inkoop', 'ihale', 'dogrudantemin', 'teklif', 'rfq', 'tender',
+)
+_SECONDARY_BUYER_LOCAL_TOKENS: tuple[str, ...] = (
+    'idariisler', 'idari', 'tesis', 'facility', 'facilities', 'teknikofis',
+    'teknik', 'yatirim', 'insaat', 'proje', 'destek', 'imid',
+)
+_REACHABLE_CORP_LOCALS: tuple[str, ...] = (
+    'kurumsal', 'merkez', 'genelmudurluk', 'info', 'iletisim', 'contact',
+    'bilgi', 'office', 'satis', 'sales',
+)
+_FREE_PROVIDER_DOMAINS_SET = frozenset({
+    'gmail.com', 'hotmail.com', 'outlook.com', 'yahoo.com', 'yandex.com',
+    'yandex.com.tr', 'icloud.com', 'mynet.com', 'live.com',
+})
+
+
+def is_procurement_email(raw_email: Any) -> bool:
+    """Return True if email belongs to a Satın Alma / Tedarik / İhale / Teklif purchasing mailbox."""
+    if not isinstance(raw_email, str) or '@' not in raw_email:
+        return False
+    local = raw_email.strip().lower().partition('@')[0]
+    norm_local = re.sub(r'[^a-z0-9]', '', local)
+    if not norm_local:
+        return False
+    return any(tok in norm_local for tok in _PROCUREMENT_LOCAL_TOKENS)
+
+
+def prioritize_procurement_emails(emails: Any, domain_hint: str = '') -> list[str]:
+    """Rank usable commercial emails so Satın Alma / Tedarik / İhale mailboxes ALWAYS come #1,
+    followed immediately by İdari İşler/Teknik Ofis and all other reachable corporate emails.
+    Never drops valid fallback corporate emails (info@, iletisim@, etc.).
+    """
+    if not emails:
+        return []
+    hint = str(domain_hint or '').strip().lower()
+    if '://' in hint:
+        hint = (urlsplit(hint).hostname or '').lower()
+    hint = hint.removeprefix('www.').split(':', 1)[0]
+
+    cleaned_unique: list[str] = []
+    seen: set[str] = set()
+    for raw in emails:
+        if not isinstance(raw, str):
+            continue
+        em = raw.strip().strip(".,;:/'\"<>()[]{}").lower()
+        if em.startswith('mailto:'):
+            em = em[7:].split('?', 1)[0].strip()
+        if not em or em in seen or em.endswith('.kep.tr') or not is_usable_commercial_email(em):
+            continue
+        seen.add(em)
+        cleaned_unique.append(em)
+
+    def _rank_key(em: str) -> tuple[int, int, str]:
+        local, _, dom = em.partition('@')
+        norm_local = re.sub(r'[^a-z0-9]', '', local)
+        same_dom = 0 if (hint and (dom == hint or dom.endswith('.' + hint))) else (2 if dom in _FREE_PROVIDER_DOMAINS_SET else 1)
+        if any(tok in norm_local for tok in _PROCUREMENT_LOCAL_TOKENS):
+            # Exact 'satinalma' / 'purchasing' / 'procurement' / 'tedarik' before 'ihale' / 'teklif'
+            exact_buy = 0 if any(k in norm_local for k in ('satinalma', 'purchasing', 'procurement', 'tedarik', 'sourcing', 'einkauf', 'achats')) else 1
+            return (0 + exact_buy, same_dom, em)
+        if any(tok in norm_local for tok in _SECONDARY_BUYER_LOCAL_TOKENS):
+            return (2, same_dom, em)
+        if any(norm_local == tok or norm_local.startswith(tok) for tok in _REACHABLE_CORP_LOCALS):
+            return (3, same_dom, em)
+        return (4, same_dom, em)
+
+    cleaned_unique.sort(key=_rank_key)
+    return cleaned_unique
 
 
 class ScanError(Exception):
@@ -1087,7 +1168,7 @@ class Page:
             is_brand_box = bool(stem and (clean_local == stem or (clean_local.startswith(stem) and len(clean_local) <= len(stem) + 4)))
             if ROLE.fullmatch(local) or is_brand_box:
                 result.add(e)
-        return sorted(result)[:100]
+        return prioritize_procurement_emails(result, scope)[:100]
 
 
 def mx_status(email: str) -> str:

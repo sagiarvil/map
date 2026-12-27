@@ -656,6 +656,52 @@
     return true;
   }
 
+  const PROCUREMENT_EMAIL_RE = /(?:satinalma|satin[._-]?alma|tedarik|purchasing|procurement|sourcing|supplychain|supply|buyer|vendor|einkauf|beschaffung|achats|acquisti|compras|inkoop|ihale|dogrudan[._-]?temin|teklif|rfq|tender)/i;
+  const SECONDARY_BUYER_EMAIL_RE = /(?:idari[._-]?isler|idari|tesis|facility|facilities|teknik[._-]?ofis|teknik|yatirim|insaat|proje|destek|imid)/i;
+
+  function isProcurementEmail(raw) {
+    if (typeof raw !== 'string') return false;
+    const local = raw.trim().toLowerCase().split('@')[0] || '';
+    return PROCUREMENT_EMAIL_RE.test(local);
+  }
+
+  function prioritizeProcurementEmails(emails, websiteHint) {
+    if (!Array.isArray(emails) || !emails.length) return [];
+    let domHint = '';
+    if (websiteHint) {
+      try {
+        domHint = new URL(String(websiteHint)).hostname.toLowerCase().replace(/^www\./, '');
+      } catch {
+        domHint = String(websiteHint).toLowerCase().replace(/^https?:\/\/(www\.)?/, '').split('/')[0];
+      }
+    }
+    const unique = [];
+    const seen = new Set();
+    for (const raw of emails) {
+      if (!isUsableCommercialEmail(raw)) continue;
+      const clean = String(raw).trim().toLowerCase();
+      if (!seen.has(clean)) {
+        seen.add(clean);
+        unique.push(clean);
+      }
+    }
+    const rankOf = em => {
+      const [local, dom = ''] = em.split('@');
+      const sameDom = (domHint && (dom === domHint || dom.endsWith('.' + domHint))) ? 0 : 1;
+      if (PROCUREMENT_EMAIL_RE.test(local)) {
+        const isExactBuy = /(?:satinalma|satin[._-]?alma|purchasing|procurement|tedarik|sourcing|einkauf|achats)/i.test(local) ? 0 : 1;
+        return isExactBuy * 2 + sameDom;
+      }
+      if (SECONDARY_BUYER_EMAIL_RE.test(local)) return 10 + sameDom;
+      if (/^(?:kurumsal|merkez|genelmudurluk|info|iletisim|contact|bilgi|office|satis|sales)/i.test(local)) return 20 + sameDom;
+      return 30 + sameDom;
+    };
+    return unique.sort((a, b) => {
+      const diff = rankOf(a) - rankOf(b);
+      return diff !== 0 ? diff : a.localeCompare(b);
+    });
+  }
+
   const NACE_RULES = [
     { re: /ecza\s+deposu|ilaç\s+dağıtım|ilac\s+dagitim|alliance\s+healthcare|selçuk\s+ecza/i, code: '46.46.01', title: 'İlaç ve eczacılık ürünlerinin toptan ticareti (Ecza Deposu)' },
     { re: /biyoteknoloji|biotech|biofarma|biopharma|etken\s+madde/i, code: '21.10.01', title: 'Temel eczacılık ürünleri ve biyoteknolojik etken madde imalatı' },
@@ -2384,14 +2430,17 @@
       tdLoc.append(el('div', r.city || cityLabel, 'loc-city'));
       if (r.district) tdLoc.append(el('span', r.district, 'badge dist'));
 
-      // 4. E-posta & Altyapı
+      // 4. E-posta & Altyapı (Satın Alma Öncelikli + Ulaşılabilir Kurumsal Mailler)
       const tdEmail = el('td');
-      const emails = (r.emails || []).filter(isUsableCommercialEmail);
+      const emails = prioritizeProcurementEmails(r.emails || [], r.website);
       const smtpMap = r.email_deliverability_map || {};
       if (emails.length) {
         const list = el('div', null, 'contact-list');
-        for (const em of emails.slice(0, 3)) {
+        for (const em of emails.slice(0, 4)) {
           const item = el('span', em, 'contact-item');
+          if (isProcurementEmail(em)) {
+            item.append(' ', el('span', '🎯 Satın Alma', 'badge proc-mail'));
+          }
           const emLower = String(em || '').trim().toLowerCase();
           const smtpInfo = smtpMap[emLower];
           const dom = (emLower.split('@')[1] || '');
@@ -2414,7 +2463,7 @@
         if (r.tech || r.isEnterpriseMail) {
           list.append(el('span', r.tech || 'Kurumsal Mail', 'badge m365'));
         }
-        if (emails.length > 3) list.append(el('span', `+${emails.length - 3} e-posta daha`, 'contact-empty'));
+        if (emails.length > 4) list.append(el('span', `+${emails.length - 4} e-posta daha`, 'contact-empty'));
         tdEmail.append(list);
       } else if (r.tech) {
         const list = el('div', null, 'contact-list');
@@ -5042,8 +5091,9 @@
     $('partyCityInput').value = firm.city || f.city || '';
     $('partyDistrictInput').value = firm.district || f.district || '';
     $('partyAddressInput').value = firm.address || '';
+    const sortedPartyEmails = prioritizeProcurementEmails(firm.emails || [], firm.website);
     $('partyPhoneInput').value = (firm.phones && firm.phones[0]) || '';
-    $('partyEmailInput').value = (firm.emails && firm.emails[0]) || '';
+    $('partyEmailInput').value = sortedPartyEmails[0] || '';
 
     const naceCode = firm.nace_code || (firm.nace && firm.nace.code) || '';
     const naceTitle = firm.nace_title || (firm.nace && firm.nace.title) || '';
@@ -5788,7 +5838,7 @@
           for (const e of (nr.emails || [])) {
             if (isUsableCommercialEmail(e)) emailSet.add(e);
           }
-          cur.emails = Array.from(emailSet);
+          cur.emails = prioritizeProcurementEmails(Array.from(emailSet), cur.website || nr.website);
 
           const edMap = new Map((cur.email_details || []).filter(x => isUsableCommercialEmail(x.email)).map(x => [x.email, x]));
           for (const ed of (nr.email_details || [])) {
@@ -5945,8 +5995,8 @@
           return sw ? `<a class="badge mx-ok" href="${esc(sw)}" target="_blank" rel="noopener">WhatsApp</a>` : '';
         }).join(' ');
         const eds = r.email_details || [];
-        const edMap = new Map(eds.map(x => [x.email, x]));
-        const emails = (r.emails || []).filter(isUsableCommercialEmail).slice(0, 6).map(em => {
+        const edMap = new Map(eds.map(x => [String(x.email || '').toLowerCase(), x]));
+        const emails = prioritizeProcurementEmails(r.emails || [], r.website).slice(0, 6).map(em => {
           const meta = edMap.get(em) || {};
           const mxOk = meta.has_mx || meta.mx_valid || meta.smtp_status === 'mx_valid';
           const smtpTag = meta.smtp_status === 'deliverable'
@@ -5954,8 +6004,11 @@
             : (meta.smtp_status === 'resolved_verified'
               ? ' <span class="badge mx-ok">⚡ Catch-All Çözüldü</span>'
               : (mxOk ? ` <span class="badge">MX${meta.auth_grade ? ' ' + esc(meta.auth_grade) : ''}</span>` : ''));
-          const roleTag = meta.role ? ` <small style="color:var(--muted)">(${esc(meta.role)})</small>` : '';
-          return `<div><a href="mailto:${esc(em)}">${esc(em)}</a>${smtpTag}${roleTag}</div>`;
+          const procBadge = isProcurementEmail(em)
+            ? ' <span class="badge proc-mail">🎯 Satın Alma</span>'
+            : '';
+          const roleTag = (!procBadge && meta.role) ? ` <small style="color:var(--muted)">(${esc(meta.role)})</small>` : '';
+          return `<div><a href="mailto:${esc(em)}">${esc(em)}</a>${procBadge}${smtpTag}${roleTag}</div>`;
         }).join('');
         const stages = (r.waterfall_stages || [r.source_channel || '']).filter(Boolean).slice(0, 3).map(st =>
           `<span class="kw-stage-chip">${esc(st)}</span>`
@@ -6810,11 +6863,17 @@
         }
         tr.appendChild(tdPh);
 
-        // 6. Kurumsal E-posta & Web
+        // 6. Kurumsal E-posta & Web (Satın Alma Öncelikli + Ulaşılabilir Kurumsal Mailler)
         const tdEm = el('td');
-        const ems = (r.emails || []).filter(isUsableCommercialEmail);
+        const ems = prioritizeProcurementEmails(r.emails || [], r.website);
         const clEm = el('div', null, 'contact-list');
-        for (const em of ems.slice(0, 2)) clEm.appendChild(el('span', em, 'contact-item'));
+        for (const em of ems.slice(0, 3)) {
+          const emSpan = el('span', em, 'contact-item');
+          if (isProcurementEmail(em)) {
+            emSpan.append(' ', el('span', '🎯 Satın Alma', 'badge proc-mail'));
+          }
+          clEm.appendChild(emSpan);
+        }
         if (r.website) {
           try {
             const u = new URL(r.website);
@@ -7240,11 +7299,17 @@
         }
         tr.appendChild(tdPh);
 
-        // 6. E-posta & Resmi Şartname
+        // 6. E-posta & Resmi Şartname (Satın Alma Öncelikli + Ulaşılabilir Kurumsal Mailler)
         const tdEm = el('td');
-        const ems = (r.emails || []).filter(isUsableCommercialEmail);
+        const ems = prioritizeProcurementEmails(r.emails || [], r.website || r.official_url);
         const clEm = el('div', null, 'contact-list');
-        for (const em of ems.slice(0, 2)) clEm.appendChild(el('span', em, 'contact-item'));
+        for (const em of ems.slice(0, 3)) {
+          const emSpan = el('span', em, 'contact-item');
+          if (isProcurementEmail(em)) {
+            emSpan.append(' ', el('span', '🎯 Satın Alma', 'badge proc-mail'));
+          }
+          clEm.appendChild(emSpan);
+        }
         if (r.official_url) {
           const offA = el('a', '📄 Resmi İlan / Başvuru ↗', 'ext-link');
           offA.href = r.official_url;

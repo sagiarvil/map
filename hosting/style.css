@@ -1453,47 +1453,31 @@ dialog.quick-dialog::backdrop {
   letter-spacing: 0.08em;
 }
 
-.netsis-menu-ribbon {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #475569;
-  margin-left: 4px;
-  flex-shrink: 1;
-  min-width: 0;
-  white-space: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-body.flow-home .netsis-menu-ribbon {
-  display: none !important;
-}
-
-@media (max-width: 1240px) {
-  .netsis-menu-ribbon {
-    display: none !important;
-  }
-}
-
-.netsis-menu-ribbon::-webkit-scrollbar {
-  display: none;
-}
-
-.netsis-menu-ribbon span {
-  cursor: pointer;
-  padding: 4px 6px;
-  border-radius: 4px;
-  white-space: nowrap;
-  flex-shrink: 0;
-  transition: all 0.12s ease;
-}
-
-.netsis-menu-ribbon span:hover {
+.badge.proc-mail {
   background: var(--netsis-bordeaux-soft, #F9F1F1);
   color: var(--netsis-bordeaux, #7C3532);
+  border: 1px solid rgba(124, 53, 50, 0.28);
+  font-weight: 700;
+  display: inline-block;
+  white-space: nowrap;
+}
+
+#viewCommercialBuyers .table-wrap thead th,
+#viewTenderSignals .table-wrap thead th {
+  white-space: normal;
+  line-height: 1.25;
+  padding: 8px 9px;
+}
+
+#viewCommercialBuyers .table-wrap tbody td,
+#viewTenderSignals .table-wrap tbody td {
+  padding: 8px 9px;
+}
+
+#viewCommercialBuyers .contact-item,
+#viewTenderSignals .contact-item {
+  word-break: normal;
+  overflow-wrap: break-word;
 }
 
 /* Netsis Desktop Search Bar (Pill) */

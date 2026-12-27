@@ -30,6 +30,7 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 from urllib.parse import urlsplit
 
 import catalog
+from engine import is_procurement_email, prioritize_procurement_emails
 
 try:
     import pharma_health_engine as _pharma
@@ -97,8 +98,8 @@ BUYER_SEGMENTS: Dict[str, Dict[str, Any]] = {
         "label": "İlaç & Biyoteknoloji (Kongre + Plaza + Fabrika)",
         "base_budget_score": 66,
         "products": ["kongre_fuar_stand", "kahve_hucresi", "karsilama_bankosu"],
-        "departments": "Kongre & Etkinlik Yönetimi · Satın Alma · İdari İşler & Tesis Yönetimi",
-        "estimated_scope": "Tıp kongreleri modüler banko & fuaye kahve barı + genel merkez/fabrika kahve hücresi (3–12 ünite)",
+        "departments": "Satın Alma · Kongre & Etkinlik Yönetimi · İdari İşler & Tesis Yönetimi",
+        "estimated_scope": "Tıp kongreleri fuaye bilgi bankosu & ikram barı + genel merkez ve üretim tesisi kahve hücresi",
         "harvest_dept": "satın alma",
         "catalog_query": "ilaç|biyoteknoloji|ecza deposu",
     },
@@ -107,9 +108,9 @@ BUYER_SEGMENTS: Dict[str, Dict[str, Any]] = {
         "label": "BIST / KAP Şirketleri, Holdingler & Büyük Plazalar",
         "base_budget_score": 65,
         "products": ["kahve_hucresi", "karsilama_bankosu", "vip_showroom_lounge"],
-        "departments": "İdari İşler & Tesis Yönetimi (Workplace/FM) · Kurumsal Satın Alma",
-        "estimated_scope": "Ana lobi prestij karşılama bankosu + her ofis katına kurumsal kahve hücresi (4–20 ünite)",
-        "harvest_dept": "idari işler",
+        "departments": "Kurumsal Satın Alma · İdari İşler & Tesis Yönetimi (Workplace/FM)",
+        "estimated_scope": "Genel müdürlük ana lobi karşılama bankosu + ofis katları personel/misafir kahve hücresi",
+        "harvest_dept": "satın alma",
         "catalog_query": "holding",
     },
     "factory_osb_industrial": {
@@ -117,9 +118,9 @@ BUYER_SEGMENTS: Dict[str, Dict[str, Any]] = {
         "label": "Çok Çalışanlı Fabrikalar, OSB & İhracatçı Sanayi",
         "base_budget_score": 62,
         "products": ["karsilama_bankosu", "kahve_hucresi", "vip_showroom_lounge"],
-        "departments": "İdari İşler Müdürü · Fabrika Müdürü · Satın Alma Müdürü",
-        "estimated_scope": "İdari bina ziyaretçi kabul bankosu + personel kahve köşesi + müşteri showroom barı (2–10 ünite)",
-        "harvest_dept": "idari işler",
+        "departments": "Satın Alma Müdürü · İdari İşler Müdürü · Fabrika Müdürü",
+        "estimated_scope": "Fabrika idari bina ziyaretçi kabul bankosu + personel kahve köşesi + müşteri numune/showroom barı",
+        "harvest_dept": "satın alma",
         "catalog_query": "organize sanayi|demir çelik|petrokimya|otomotiv sanayi|beyaz eşya|savunma sanayi|havacılık",
     },
     "private_hospital_health_tourism": {
@@ -127,8 +128,8 @@ BUYER_SEGMENTS: Dict[str, Dict[str, Any]] = {
         "label": "Özel Hastaneler & Sağlık Turizmi Merkezleri",
         "base_budget_score": 65,
         "products": ["karsilama_bankosu", "kahve_hucresi"],
-        "departments": "Uluslararası Hasta Hizmetleri · Başhekimlik / İdari Direktör · Satın Alma",
-        "estimated_scope": "Yabancı hasta VIP kabul bankosu + kat danışma bankoları + refakatçi kahve köşesi (3–15 ünite)",
+        "departments": "Merkez Satın Alma · Başhekimlik / İdari Direktör · Uluslararası Hasta Hizmetleri",
+        "estimated_scope": "Hasta kabul & poliklinik danışma bankoları + doktor/refakatçi bekleme alanı kahve köşesi",
         "harvest_dept": "satın alma",
         "catalog_query": "özel hastane",
     },
@@ -137,8 +138,8 @@ BUYER_SEGMENTS: Dict[str, Dict[str, Any]] = {
         "label": "Diş / İmplant Poliklinikleri & Estetik Zincirleri",
         "base_budget_score": 61,
         "products": ["karsilama_bankosu", "kahve_hucresi", "vip_showroom_lounge"],
-        "departments": "Klinik Kurucusu · Zincir Yatırım Direktörü · İç Mimar",
-        "estimated_scope": "Çift seviyeli hasta karşılama bankosu + bekleme/refakatçi VIP kahve nişi (1–8 şube)",
+        "departments": "Satın Alma · Klinik Kurucusu · Zincir Yatırım Direktörü",
+        "estimated_scope": "Klinik giriş hasta karşılama bankosu + bekleme salonu VIP kahve & ikram ünitesi",
         "harvest_dept": "satın alma",
         "catalog_query": "diş hekimi",
     },
@@ -147,8 +148,8 @@ BUYER_SEGMENTS: Dict[str, Dict[str, Any]] = {
         "label": "Tıbbi Cihaz, Dental İmplant & Laboratuvar Sistemleri",
         "base_budget_score": 60,
         "products": ["kongre_fuar_stand", "vip_showroom_lounge", "kahve_hucresi"],
-        "departments": "Kongre & Fuar Pazarlama · Ürün Müdürü · Satın Alma",
-        "estimated_scope": "Kongre/fuar cihaz teşhir bankosu + bayi eğitim salonu kahve köşesi (2–8 ünite)",
+        "departments": "Satın Alma · Kongre & Fuar Pazarlama · Ürün Müdürü",
+        "estimated_scope": "Kongre/fuar cihaz teşhir bankosu + merkez showroom & bayi eğitim salonu kahve köşesi",
         "harvest_dept": "satın alma",
         "catalog_query": "tıbbi cihaz|laboratuvar",
     },
@@ -157,9 +158,9 @@ BUYER_SEGMENTS: Dict[str, Dict[str, Any]] = {
         "label": "Teknopark / Teknokent, Yazılım, Telekom & Ar-Ge",
         "base_budget_score": 61,
         "products": ["kahve_hucresi", "karsilama_bankosu"],
-        "departments": "Workplace & İdari İşler · İK / Çalışan Deneyimi · Satın Alma",
-        "estimated_scope": "Açık ofis akustik/modüler kahve hücresi + kampüs/ofis giriş karşılama bankosu (2–12 ünite)",
-        "harvest_dept": "idari işler",
+        "departments": "Satın Alma · Workplace & İdari İşler · Çalışan Deneyimi",
+        "estimated_scope": "Ar-Ge ve açık ofis katları modüler kahve hücresi + kampüs/plaza giriş karşılama bankosu",
+        "harvest_dept": "satın alma",
         "catalog_query": "veri merkezi|telekom|yazılım|siber güvenlik",
     },
     "hotel_congress_venue": {
@@ -167,8 +168,8 @@ BUYER_SEGMENTS: Dict[str, Dict[str, Any]] = {
         "label": "5★ Kongre Otelleri, Fuar Merkezleri & Kongre Ajansları",
         "base_budget_score": 63,
         "products": ["kongre_fuar_stand", "karsilama_bankosu", "kahve_hucresi"],
-        "departments": "Teknik Müdür & Yatırım Satın Alma · Banket/Kongre Operasyon · Proje Direktörü",
-        "estimated_scope": "Lobi resepsiyon + fuaye tekerlekli kahve mola istasyonları + kiralık kayıt bankoları (4–20 ünite)",
+        "departments": "Satın Alma Müdürü · Teknik & Yatırım Direktörü · Kongre Operasyon",
+        "estimated_scope": "Otel lobi resepsiyon/concierge bankosu + kongre fuaye kahve mola & kayıt istasyonları",
         "harvest_dept": "satın alma",
         "catalog_query": "otel",
     },
@@ -177,9 +178,9 @@ BUYER_SEGMENTS: Dict[str, Dict[str, Any]] = {
         "label": "Banka, Sigorta, Finans Genel Müdürlükleri & Büyük Hukuk",
         "base_budget_score": 64,
         "products": ["kahve_hucresi", "karsilama_bankosu", "vip_showroom_lounge"],
-        "departments": "İnşaat Emlak & Şube Konsept Yönetimi · İdari İşler · Satın Alma",
-        "estimated_scope": "Genel müdürlük kat kahve hücreleri + özel bankacılık / müvekkil karşılama bankoları (5–30 ünite)",
-        "harvest_dept": "idari işler",
+        "departments": "Satın Alma · İnşaat Emlak & Şube Konsept Yönetimi · İdari İşler",
+        "estimated_scope": "Genel müdürlük kat kahve hücreleri + şube/özel bankacılık müşteri karşılama bankoları",
+        "harvest_dept": "satın alma",
         "catalog_query": "banka|finans|leasing|sigorta",
     },
     "mall_cowork_gyo_airport": {
@@ -187,8 +188,8 @@ BUYER_SEGMENTS: Dict[str, Dict[str, Any]] = {
         "label": "AVM'ler, Hazır Ofis / Coworking, GYO & Havalimanı Lounge",
         "base_budget_score": 63,
         "products": ["kahve_hucresi", "karsilama_bankosu", "vip_showroom_lounge"],
-        "departments": "Ortak Alan Kiralama & AVM Yönetimi · Yeni Lokasyon / Tesis Direktörü",
-        "estimated_scope": "AVM ortak alan kahve kiosku + danışma/üyelik bankosu + GYO satış ofisi ikram barı (2–15 ünite)",
+        "departments": "Satın Alma · AVM / Tesis Yönetimi · Mimari Yatırım Direktörlüğü",
+        "estimated_scope": "Ortak alan self-servis kahve kiosku + danışma/kayıt bankosu + satış ofisi ikram adası",
         "harvest_dept": "satın alma",
         "catalog_query": "avm|gyo",
     },
@@ -197,8 +198,8 @@ BUYER_SEGMENTS: Dict[str, Dict[str, Any]] = {
         "label": "Otomotiv Plazaları, Yetkili Bayi Grupları & Marinalar",
         "base_budget_score": 60,
         "products": ["karsilama_bankosu", "kahve_hucresi", "vip_showroom_lounge"],
-        "departments": "Bayi Grubu Yatırım & Kurumsal Kimlik Müdürü · İdari İşler",
-        "estimated_scope": "Showroom karşılama + servis kabul konsolu + müşteri bekleme kahve barı (2–12 şube)",
+        "departments": "Satın Alma · Bayi Grubu Yatırım & Kurumsal Kimlik Müdürü · İdari İşler",
+        "estimated_scope": "Showroom müşteri karşılama & servis kabul bankoları + müşteri bekleme salonu kahve barı",
         "harvest_dept": "satın alma",
         "catalog_query": "otomotiv|denizcilik",
     },
@@ -207,8 +208,8 @@ BUYER_SEGMENTS: Dict[str, Dict[str, Any]] = {
         "label": "İç Mimarlık, Ticari Fit-Out & Kurumsal Kahve (OCS) Kanalı",
         "base_budget_score": 64,
         "products": ["kahve_hucresi", "karsilama_bankosu", "kongre_fuar_stand", "vip_showroom_lounge"],
-        "departments": "Kurucu İç Mimar / Keşif Müdürü · OCS Kahve Operasyon Direktörü",
-        "estimated_scope": "Ofislere kurulan makineler için seri kahve hücresi + proje bazlı özel banko (10–100+ adet/yıl)",
+        "departments": "Satın Alma & Keşif Müdürü · Kurucu İç Mimar · OCS Operasyon Direktörü",
+        "estimated_scope": "Kurumsal ofis projeleri için özel ölçü karşılama bankosu & modüler kahve hücresi tedarik kanalı",
         "harvest_dept": "satın alma",
         "catalog_query": "mimar",
     },
@@ -1181,7 +1182,9 @@ def sync_github_commercial_repositories(
                     if (not web or "kap.org.tr" in web) and ex_web:
                         web = ex_web
                     if not ems and ex_ems:
-                        ems = [e for e in ex_ems if catalog.is_usable_commercial_email(e)][:4]
+                        ems = prioritize_procurement_emails(ex_ems, web)[:6]
+                    else:
+                        ems = prioritize_procurement_emails(ems, web)[:6]
                     if not phs and ex_phs:
                         phs = list(ex_phs)[:4]
                     if ex_web or ex_ems or ex_phs:
@@ -1241,7 +1244,7 @@ def sync_github_commercial_repositories(
                         rec["id"],
                         city,
                         rec.get("district") or "",
-                        json.dumps(sorted(set(ems)), ensure_ascii=False),
+                        json.dumps(prioritize_procurement_emails(ems, web)[:6], ensure_ascii=False),
                         json.dumps(sorted(set(phs)), ensure_ascii=False),
                     ),
                 )
@@ -1405,15 +1408,21 @@ def score_commercial_buyer(
         if pid in COMMERCIAL_PRODUCTS
     ]
     clean_company = re.sub(r"\s*\(BIST:\s*[A-Z0-9]+\)\s*", "", name).strip()
+    cat_clean = re.sub(r"\s+", " ", str(category or "").replace("_", " ")).strip()
+    scope_specific = (
+        f"{cat_clean} — {seg['estimated_scope']}"
+        if cat_clean and _fold(cat_clean) not in _fold(seg["estimated_scope"])
+        else seg["estimated_scope"]
+    )
     return {
         "segment_id": seg_id,
         "segment_label": seg["label"],
-        "payment_intent_score": final_score,
+        "payment_intent_score": final_score + (3 if any(is_procurement_email(e) for e in emails) and final_score <= 97 else 0),
         "budget_tier": budget_tier,
         "recommended_products": prod_objs,
         "product_ids": list(seg["products"]),
         "target_departments": seg["departments"],
-        "estimated_scope": seg["estimated_scope"],
+        "estimated_scope": scope_specific,
         "is_github_verified": is_gh,
         "github_badge": repo_meta["badge"] if repo_meta else ("GH:TİTCK/İEİS" if is_gh else ""),
         "github_repo_url": repo_meta["repo_url"] if repo_meta else "",
@@ -1613,7 +1622,7 @@ def query_commercial_buyers(
                 ems_set = set(catalog._loads_list(raw_em)) if raw_em and raw_em != "[]" else set()
                 if pid in extra_emails:
                     ems_set |= extra_emails[pid]
-                ems = sorted(e for e in (ems_set - excluded) if catalog.is_usable_commercial_email(e))
+                ems = prioritize_procurement_emails(ems_set - excluded, web or "")
 
                 phs_set = set(catalog._loads_list(raw_ph)) if raw_ph and raw_ph != "[]" else set()
                 if pid in extra_phones:
@@ -1652,8 +1661,10 @@ def query_commercial_buyers(
                 prov_counts[city_lbl] = prov_counts.get(city_lbl, 0) + 1
                 seg_counts[intel["segment_id"]] = seg_counts.get(intel["segment_id"], 0) + 1
 
+                has_proc_em = int(bool(ems) and is_procurement_email(ems[0]))
                 rank_key = (
-                    int(he and hp and intel["is_github_verified"]),
+                    int(he and hp and (intel["is_github_verified"] or has_proc_em)),
+                    has_proc_em,
                     intel["payment_intent_score"],
                     int(he and hp),
                     int(intel["is_github_verified"]),

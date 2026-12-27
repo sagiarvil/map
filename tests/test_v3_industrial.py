@@ -33,7 +33,7 @@ class V3ExtractorTests(unittest.TestCase):
         p = Page(html)
         self.assertEqual(
             p.emails('egemobilya.com.tr'),
-            ['ihracat@egemobilya.com.tr', 'proje@egemobilya.com.tr', 'satinalma@egemobilya.com.tr'],
+            ['satinalma@egemobilya.com.tr', 'proje@egemobilya.com.tr', 'ihracat@egemobilya.com.tr'],
         )
 
     def test_brand_stem_corporate_mailbox(self) -> None:
@@ -422,7 +422,7 @@ class V4CleanlinessAndLexborTests(unittest.TestCase):
         p = Page(html)
         self.assertEqual(
             p.emails('inegolmobilya.com.tr'),
-            ['ihracat@inegolmobilya.com.tr', 'proje@inegolmobilya.com.tr', 'satis@inegolmobilya.com.tr'],
+            ['proje@inegolmobilya.com.tr', 'satis@inegolmobilya.com.tr', 'ihracat@inegolmobilya.com.tr'],
         )
         self.assertEqual(p.phones(), ['+902247152030', '+905324445566'])
         self.assertEqual(phone_normalize('0212 000 00 00'), '')
@@ -489,7 +489,7 @@ class V4CleanlinessAndLexborTests(unittest.TestCase):
                 row = port['rows'][0]
                 self.assertEqual(row['city'], 'Bursa')
                 self.assertEqual(row['district'], 'İnegöl')
-                self.assertEqual(row['emails'], ['inegol.prestij@hotmail.com', 'satis@inegolprestij.com.tr'])
+                self.assertEqual(row['emails'], ['satis@inegolprestij.com.tr', 'inegol.prestij@hotmail.com'])
                 self.assertEqual(row['phones'], ['+902247112233', '+905327112234'])
 
                 import gzip as gz_mod

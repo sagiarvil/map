@@ -34,10 +34,16 @@ import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlencode, urljoin, urlsplit
 
 import catalog
-from engine import is_usable_commercial_email, phone_normalize
+from engine import (
+    decode_cfemail,
+    is_procurement_email,
+    is_usable_commercial_email,
+    phone_normalize,
+    prioritize_procurement_emails,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -969,7 +975,7 @@ def _http_fetch_bytes(url: str, timeout_s: float = 4.0, max_bytes: int = 3_200_0
         return 0, b"", ""
 
 
-def _extract_contacts_tr(text: str) -> Tuple[List[str], List[str]]:
+def _extract_contacts_tr(text: str, domain_hint: str = "") -> Tuple[List[str], List[str]]:
     phones: Set[str] = set()
     emails: Set[str] = set()
     if not text:
@@ -982,7 +988,15 @@ def _extract_contacts_tr(text: str) -> Tuple[List[str], List[str]]:
         em = m_em.group(0).lower().strip(".,;:()[]<>\"'")
         if is_usable_commercial_email(em) and not em.endswith(".kep.tr"):
             emails.add(em)
-    return sorted(phones)[:4], sorted(emails)[:4]
+    for m_ob in re.finditer(
+        r"([A-Za-z0-9._%+\-]+)\s*(?:\[at\]|\(at\)|\{at\})\s*([A-Za-z0-9.\-]+\.[A-Za-z]{2,12})",
+        text,
+        flags=re.IGNORECASE,
+    ):
+        em_ob = f"{m_ob.group(1)}@{m_ob.group(2)}".lower().strip(".,;:()[]<>\"'")
+        if is_usable_commercial_email(em_ob) and not em_ob.endswith(".kep.tr"):
+            emails.add(em_ob)
+    return sorted(phones)[:4], prioritize_procurement_emails(emails, domain_hint)[:6]
 
 
 def _extract_dt_code_and_deadline(text: str) -> Tuple[str, str, str]:
@@ -1526,9 +1540,9 @@ def _enrich_candidate_hit(hit: Dict[str, Any], timeout_s: float = 5.5) -> Option
     ):
         return None
 
-    s_phs, s_ems = _extract_contacts_tr(snippet)
+    s_phs, s_ems = _extract_contacts_tr(snippet, host)
     phones = sorted(set(page_phs) | set(s_phs))[:4]
-    emails = sorted(set(page_ems) | set(s_ems))[:4]
+    emails = prioritize_procurement_emails(set(page_ems) | set(s_ems), host)[:6]
 
     org = pdf_meta.get("idare_adi") or ""
     if not org:
@@ -1914,21 +1928,21 @@ def harvest_81_province_3tier_direct_desks(
             "private_holding_direct",
             "💼 Özel Sektör & Fabrika Direkt Satın Alma",
             "HOLDİNG-DİREKT",
-            "Çok çalışanlı fabrika ve yönetim binası için kurumsal kahve hücresi, ziyaretçi karşılama bankosu ve ofis tefrişatı direkt satın alma masası",
+            "Merkez Satın Alma & İdari İşler Direktörlüğü",
         ),
         (
             '"ozel" AND "hastanesi"',
             "private_holding_direct",
             "💼 Özel Hastane Merkez Satın Alma",
             "ÖZEL-SAĞLIK-RFQ",
-            "Özel hastane hasta kabul/resepsiyon bankosu, poliklinik danışma bankoları ve VIP refakatçi kahve köşesi direkt teklif masası",
+            "Başhekimlik İdari İşler & Merkez Satın Alma Birimi",
         ),
         (
             '"otel" OR "hotel" OR "resort" AND "turizm"',
             "private_holding_direct",
             "💼 Otel & Kongre Tesisi Direkt Satın Alma",
             "OTEL-TEFRİŞAT-RFQ",
-            "Otel lobi/resepsiyon karşılama bankosu, kongre fuaye kahve köşesi, kafeterya servis ünitesi, vestiyer ve sabit mobilya direkt satın alma masası",
+            "Otel Yatırım, Renovasyon & Teknik Satın Alma Müdürlüğü",
         ),
         # 2. Yarı-Kamu: OSB, TSO, Teknopark
         (
@@ -1936,21 +1950,21 @@ def harvest_81_province_3tier_direct_desks(
             "semi_public_direct",
             "🏢 OSB Müdürlüğü Direkt Alım (4734 İstisna)",
             "OSB-3-TEKLİF",
-            "OSB bölge müdürlüğü ve konferans merkezi için karşılama bankosu, VIP misafir kahve hücresi ve idari tefrişat 3-teklif doğrudan alım masası",
+            "OSB Bölge Müdürlüğü 3-Teklif Doğrudan Satın Alma Komisyonu",
         ),
         (
             '"ticaret" AND "odasi"',
             "semi_public_direct",
             "🏢 Ticaret / Sanayi Odası Direkt Alım",
             "ODA-3-TEKLİF",
-            "Meclis/konferans salonu, üye kabul bankosu ve fuaye kahve alanı doğrudan teklif ile satın alma birimi",
+            "Oda Genel Sekreterliği İdari İşler ve Satın Alma Birimi",
         ),
         (
             '"teknopark" OR "teknokent"',
             "semi_public_direct",
             "🏢 Teknopark Yönetici A.Ş. Direkt Satın Alma",
             "TEKNOPARK-RFQ",
-            "Ar-Ge binaları ve kuluçka merkezi için akustik ofis kahve hücresi, lobi danışma bankosu ve ortak alan mobilya direkt alımı",
+            "Teknopark Yönetici A.Ş. Tesis & Doğrudan Satın Alma Birimi",
         ),
         # 3. Resmi Kamu 22/d: Üniversiteler & Belediyeler (81 İl Yayılımı)
         (
@@ -1958,14 +1972,14 @@ def harvest_81_province_3tier_direct_desks(
             "direct_desk_81_il",
             "🏛 Üniversite 4734 Md. 22/d Doğrudan Temin",
             "22/D-ÜNİVERSİTE",
-            "Rektörlük/fakülte giriş danışma bankoları, akademisyen/öğrenci kahve alanı ve birim tefrişatı 4734 Md. 22/d doğrudan temin masası",
+            "İdari ve Mali İşler / Yapı İşleri 4734 Md. 22/d Doğrudan Temin Birimi",
         ),
         (
             '"belediyesi" OR "belediye baskanligi"',
             "direct_desk_81_il",
             "🏛 Belediye Destek Hizm. 4734 Md. 22/d Doğrudan Temin",
             "22/D-BELEDİYE",
-            "Belediye hizmet binası vatandaş karşılama bankosu, sosyal tesis/gençlik merkezi kahve köşesi ve sabit mobilya 22/d doğrudan temin birimi",
+            "Destek Hizmetleri Müdürlüğü 4734 Md. 22/d Doğrudan Temin Birimi",
         ),
     ]
 
@@ -1974,20 +1988,141 @@ def harvest_81_province_3tier_direct_desks(
     }
     prov_vec_quota: Dict[str, int] = {}
 
-    for fts_q, src_key, badge_lbl, ikn_tag, scope_desc in fts_vectors:
+    # Part B-0: Direct Verified Satın Alma / Tedarik Mailbox Pass across 1.73M SQLite (Corporate, Industrial, Hospital, Hotel & Construction)
+    try:
+        proc_rows = conn.execute(
+            """
+            SELECT p.name, p.category, p.website, m.province, m.district, m.emails, m.phones
+            FROM place_meta m
+            JOIN places p ON p.id = m.place_id
+            WHERE (
+                m.emails LIKE '%satinalma%@%'
+                OR m.emails LIKE '%purchasing%@%'
+                OR m.emails LIKE '%procurement%@%'
+                OR m.emails LIKE '%tedarik%@%'
+                OR m.emails LIKE '%ihale%@%'
+            )
+            AND m.phones != '[]'
+            ORDER BY p.confidence DESC
+            LIMIT 220
+            """
+        ).fetchall()
+    except sqlite3.Error:
+        proc_rows = []
+
+    added_proc_desks = 0
+    for r_name, r_cat, r_web, r_prov, r_dist, raw_em, raw_ph in proc_rows:
+        name_s = str(r_name or "").strip()
+        f_nm = _fold(f"{name_s} {r_cat}")
+        if any(skip in f_nm for skip in (
+            "taksi", "duragi", "bufe", "eczane", "market", "emlak", "kuafor", "berber",
+            "lokanta", "kebap", "doner", "kafe", "cafe", "kahvehane", "otopark",
+            "spor kulubu", "dernegi", "nalbur", "geri donusum", "hurda", "satinalma dunyasi",
+        )):
+            continue
+        if not any(corp_kw in f_nm for corp_kw in (
+            "sanayi", "uretim", "fabrika", "holding", "anonim", "insaat", "yapi", "muhendislik",
+            "mimarlik", "hastane", "saglik", "tip", "ilac", "otel", "hotel", "turizm",
+            "universite", "kolej", "okul", "belediye", "organize", "teknopark", "lojistik",
+            "enerji", "otomotiv", "tekstil", "mobilya", "makina", "metal", "gida san", "kimya",
+        )):
+            continue
+        dom = urlsplit(str(r_web or "")).netloc.lower().replace("www.", "")
+        ems = prioritize_procurement_emails(
+            [
+                str(e).lower()
+                for e in catalog._loads_list(raw_em)
+                if is_usable_commercial_email(e) and not str(e).lower().endswith(".kep.tr")
+            ],
+            dom,
+        )
+        if not ems or not is_procurement_email(ems[0]):
+            continue
+        phs = [
+            p for p in (phone_normalize(str(x)) for x in catalog._loads_list(raw_ph))
+            if p and p.startswith("+90") and len(p) == 13
+        ]
+        if not phs:
+            continue
+        u_tier, _ = classify_buyer_ownership_tier(name_s, str(r_web or ""))
+        if u_tier == "ozel_holding":
+            corp_ems = [e for e in ems if not e.endswith(("@gmail.com", "@hotmail.com", "@yahoo.com", "@outlook.com", "@yandex.com"))]
+            if not corp_ems or not is_procurement_email(corp_ems[0]):
+                continue
+            ems = prioritize_procurement_emails(corp_ems, dom)
+            p_src_key = "private_holding_direct"
+            p_badge = "🎯 Doğrulanmış Satın Alma Birimi (Özel Sektör)"
+            p_ikn = "SATINALMA-RFQ"
+            p_dept = "Doğrudan Satın Alma & Tedarik Müdürlüğü"
+        elif u_tier == "yari_kamu":
+            p_src_key = "semi_public_direct"
+            p_badge = "🎯 Doğrulanmış Satın Alma Birimi (Yarı-Kamu)"
+            p_ikn = "3-TEKLİF-SATINALMA"
+            p_dept = "Satın Alma ve İdari İşler Müdürlüğü"
+        else:
+            p_src_key = "direct_desk_81_il"
+            p_badge = "🎯 Doğrulanmış Satın Alma Birimi (Kamu 22/d)"
+            p_ikn = "22/D-SATINALMA"
+            p_dept = "Satın Alma & 4734 Md. 22/d Doğrudan Temin Birimi"
+
+        dedup_key = dom if len(dom) >= 5 else f_nm
+        if dedup_key in seen_keys:
+            continue
+        seen_keys.add(dedup_key)
+
+        prov_canon = infer_province_from_url_or_text(str(r_web or ""), f"{r_prov} {name_s}") or str(r_prov or "İstanbul")
+        dist_s = str(r_dist or "").strip()
+        loc_lbl = f"{dist_s}, {prov_canon}" if dist_s else prov_canon
+        nace_code, nace_title = catalog.resolve_nace(str(r_cat or ""), name_s)
+        host_disp = dom or ems[0].split("@")[-1]
+        records.append({
+            "source_key": p_src_key,
+            "source_badge": p_badge,
+            "unique_ref": f"dt3tier_proc_{dedup_key}",
+            "category_type": "dogrudan_temin_direkt",
+            "ikn": p_ikn,
+            "title": f"{name_s} ({loc_lbl}) — {p_dept}",
+            "organization": name_s,
+            "contractor_name": "",
+            "province": prov_canon,
+            "district": dist_s,
+            "tender_type": "Kurumsal Direkt Alım (RFQ)" if p_src_key != "direct_desk_81_il" else "4734 Md. 22/d Doğrudan Temin Masası",
+            "tender_method": "Doğrudan Satın Alma & Fiyat Teklif Mektubu (Teminatsız)",
+            "tender_date_raw": "Aktif Satın Alma Birimi",
+            "tender_date_iso": "",
+            "status_hint": "active_open",
+            "quantity_summary": f"Faaliyet: {nace_title} (NACE {nace_code}) · Konum: {loc_lbl} · Doğrudan Birim: {ems[0]} ({host_disp})",
+            "phones": phs[:4],
+            "emails": ems[:6],
+            "official_url": str(r_web or "") or f"https://{host_disp}",
+            "website": str(r_web or ""),
+            "_enriched_1_73m": True,
+        })
+        added_proc_desks += 1
+        if added_proc_desks >= 36:
+            break
+
+    for fts_q, src_key, badge_lbl, ikn_tag, unit_dept_desc in fts_vectors:
         try:
             rows = conn.execute(
                 """
                 WITH hits AS (
-                    SELECT rowid FROM places_fts WHERE places_fts MATCH ? LIMIT 360
+                    SELECT rowid FROM places_fts WHERE places_fts MATCH ? LIMIT 900
                 )
-                SELECT p.name, p.website, m.province, m.district, m.emails, m.phones
+                SELECT p.name, p.category, p.website, m.province, m.district, m.emails, m.phones
                 FROM hits h
                 JOIN places p ON p.rowid = h.rowid
                 JOIN place_meta m ON m.place_id = p.id
                 WHERE m.phones != '[]' AND m.emails != '[]'
-                ORDER BY p.confidence DESC
-                LIMIT 130
+                ORDER BY (
+                    CASE WHEN lower(m.emails) LIKE '%satinalma%'
+                           OR lower(m.emails) LIKE '%purchasing%'
+                           OR lower(m.emails) LIKE '%procurement%'
+                           OR lower(m.emails) LIKE '%tedarik%'
+                           OR lower(m.emails) LIKE '%ihale%'
+                         THEN 1 ELSE 0 END
+                ) DESC, p.confidence DESC
+                LIMIT 150
                 """,
                 (fts_q,),
             ).fetchall()
@@ -1996,7 +2131,7 @@ def harvest_81_province_3tier_direct_desks(
             rows = []
 
         added_for_vec = 0
-        for r_name, r_web, r_prov, r_dist, raw_em, raw_ph in rows:
+        for r_name, r_cat, r_web, r_prov, r_dist, raw_em, raw_ph in rows:
             name_s = str(r_name or "").strip()
             f_nm = _fold(name_s)
             if any(skip in f_nm for skip in (
@@ -2005,11 +2140,15 @@ def harvest_81_province_3tier_direct_desks(
             )):
                 continue
 
-            ems = [
-                str(e).lower()
-                for e in catalog._loads_list(raw_em)
-                if is_usable_commercial_email(e) and not str(e).lower().endswith(".kep.tr")
-            ]
+            dom = urlsplit(str(r_web or "")).netloc.lower().replace("www.", "")
+            ems = prioritize_procurement_emails(
+                [
+                    str(e).lower()
+                    for e in catalog._loads_list(raw_em)
+                    if is_usable_commercial_email(e) and not str(e).lower().endswith(".kep.tr")
+                ],
+                dom,
+            )
             phs = [
                 p for p in (phone_normalize(str(x)) for x in catalog._loads_list(raw_ph))
                 if p and p.startswith("+90") and len(p) == 13
@@ -2022,21 +2161,18 @@ def harvest_81_province_3tier_direct_desks(
                 corp_ems = [e for e in ems if not e.endswith(("@gmail.com", "@hotmail.com", "@yahoo.com", "@outlook.com", "@yandex.com"))]
                 if not corp_ems:
                     continue
-                ems = corp_ems
+                ems = prioritize_procurement_emails(corp_ems, dom)
 
             prov_canon = infer_province_from_url_or_text(str(r_web or ""), f"{r_prov} {name_s}") or str(r_prov or "İstanbul")
             q_key = f"{ikn_tag}|{prov_canon}"
             if prov_vec_quota.get(q_key, 0) >= 2:
                 continue
 
-            dom = urlsplit(str(r_web or "")).netloc.lower().replace("www.", "")
             dedup_key = dom if len(dom) >= 5 else f_nm
             if dedup_key in seen_keys:
                 continue
             seen_keys.add(dedup_key)
             prov_vec_quota[q_key] = prov_vec_quota.get(q_key, 0) + 1
-
-            ems.sort(key=lambda e: (0 if any(k in e for k in ("satinalma", "procurement", "purchasing", "tedarik", "dogrudan", "ihale", "idari", "destek", "imid")) else 1, e))
 
             row_src_key = src_key
             row_badge = badge_lbl
@@ -2048,25 +2184,32 @@ def harvest_81_province_3tier_direct_desks(
                     row_badge = "🏢 Vakıf Üniversitesi Direkt Satın Alma"
                     row_ikn = "VAKIF-ÜNİV-RFQ"
 
+            dist_s = str(r_dist or "").strip()
+            loc_lbl = f"{dist_s}, {prov_canon}" if dist_s else prov_canon
+            nace_code, nace_title = catalog.resolve_nace(str(r_cat or ""), name_s)
+            host_disp = dom or ems[0].split("@")[-1]
+            specific_title = f"{name_s} ({loc_lbl}) — {unit_dept_desc}"
+            specific_scope = f"Faaliyet: {nace_title} (NACE {nace_code}) · Konum: {loc_lbl} · Kanal: {unit_dept_desc} ({host_disp})"
+
             records.append({
                 "source_key": row_src_key,
                 "source_badge": row_badge,
                 "unique_ref": f"dt3tier_{dedup_key}",
                 "category_type": "dogrudan_temin_direkt",
                 "ikn": row_ikn,
-                "title": f"{name_s} — {scope_desc}",
+                "title": specific_title,
                 "organization": name_s,
                 "contractor_name": "",
                 "province": prov_canon,
-                "district": str(r_dist or ""),
+                "district": dist_s,
                 "tender_type": "Kurumsal Direkt Alım (RFQ)" if row_src_key != "direct_desk_81_il" else "4734 Md. 22/d Doğrudan Temin Masası",
                 "tender_method": "Doğrudan Satın Alma & Fiyat Teklif Mektubu (Teminatsız)",
                 "tender_date_raw": "Aktif Doğrudan Alım Masası",
                 "tender_date_iso": "",
                 "status_hint": "active_open",
-                "quantity_summary": scope_desc,
-                "phones": phs[:3],
-                "emails": ems[:3],
+                "quantity_summary": specific_scope,
+                "phones": phs[:4],
+                "emails": ems[:6],
                 "official_url": str(r_web or "") or f"https://{ems[0].split('@')[-1]}",
                 "website": str(r_web or ""),
                 "_enriched_1_73m": True,
@@ -2094,20 +2237,79 @@ def crawl_network_direct_procurement(
 
         def _one_hub(hub: Dict[str, str]) -> Tuple[str, List[str], List[str]]:
             w_url = hub["website"]
+            p_url = hub["portal_url"]
             dom = urlsplit(w_url).netloc.lower().replace("www.", "").split(":")[0]
-            st, b_raw, _ = _http_fetch_bytes(hub["portal_url"], timeout_s=3.5, max_bytes=220_000)
+            st, b_raw, _ = _http_fetch_bytes(p_url, timeout_s=3.5, max_bytes=240_000)
             if st != 200 or not b_raw:
-                st, b_raw, _ = _http_fetch_bytes(w_url, timeout_s=3.5, max_bytes=220_000)
+                st, b_raw, _ = _http_fetch_bytes(w_url, timeout_s=3.5, max_bytes=240_000)
             if st != 200 or not b_raw:
                 return w_url, [], []
             html_s = b_raw.decode("utf-8", "ignore")
-            mailtos = " ".join(re.findall(r"mailto:([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,12})", html_s, flags=re.IGNORECASE))
-            phs, ems = _extract_contacts_tr(_clean_text(html_s) + " " + mailtos)
+            blobs = [html_s]
+            # Also follow up to 2 internal Satın Alma / Tedarik / İletişim subpages so satinalma@ & fallback emails are both captured
+            sub_cands: List[Tuple[int, str]] = []
+            seen_u: Set[str] = {p_url.rstrip("/"), w_url.rstrip("/")}
+            for m_a in re.finditer(r'href=["\']([^"\'#]+)["\'][^>]*>([\s\S]{0,120}?)</a>', html_s, flags=re.IGNORECASE):
+                href_s = m_a.group(1).strip()
+                if href_s.lower().startswith(("mailto:", "tel:", "javascript:")):
+                    continue
+                fu = urljoin(p_url, html_mod.unescape(href_s))
+                fh = urlsplit(fu).netloc.lower().replace("www.", "").split(":")[0]
+                if not fh or (dom and fh != dom and not fh.endswith("." + dom)):
+                    continue
+                nu = fu.split("#")[0].rstrip("/")
+                if nu in seen_u:
+                    continue
+                hay = _fold(f"{urlsplit(fu).path} {_clean_text(m_a.group(2))}")
+                if any(k in hay for k in ("satinalma", "satin alma", "satin-alma", "tedarik", "ihale", "purchasing", "procurement")):
+                    seen_u.add(nu)
+                    sub_cands.append((0, fu))
+                elif any(k in hay for k in ("iletisim", "contact", "bize ulas", "kurumsal")):
+                    seen_u.add(nu)
+                    sub_cands.append((1, fu))
+            sub_cands.sort(key=lambda x: x[0])
+            for _, su in sub_cands[:2]:
+                s_st, s_b, _ = _http_fetch_bytes(su, timeout_s=2.4, max_bytes=200_000)
+                if s_st == 200 and s_b:
+                    blobs.append(s_b.decode("utf-8", "ignore"))
+            comb_html = "\n".join(blobs)
+            mailtos = " ".join(re.findall(r"mailto:([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,12})", comb_html, flags=re.IGNORECASE))
+            cf_dec = " ".join(
+                dec for hx in re.findall(r'data-cfemail=["\']([0-9a-fA-F]{6,})["\']', comb_html)
+                if (dec := decode_cfemail(hx))
+            )
+            phs, ems = _extract_contacts_tr(_clean_text(comb_html) + " " + mailtos + " " + cf_dec, dom)
+            if dom and not any(is_procurement_email(e) for e in ems):
+                try:
+                    sx_q = urlencode({
+                        "q": f'"@{dom}" (satinalma OR tedarik OR purchasing OR procurement OR ihale OR teklif OR info OR iletisim)',
+                        "format": "json",
+                        "language": "tr-TR",
+                    })
+                    sx_st, sx_b, _ = _http_fetch_bytes(f"{searxng_url}?{sx_q}", timeout_s=2.2, max_bytes=160_000)
+                    if sx_st == 200 and sx_b:
+                        sx_data = json.loads(sx_b.decode("utf-8", "ignore"))
+                        sx_txt = " ".join(
+                            f"{r.get('title', '')} {r.get('content', '')}"
+                            for r in (sx_data.get("results") or [])[:10]
+                            if isinstance(r, dict)
+                        )
+                        sx_phs, sx_ems = _extract_contacts_tr(sx_txt, dom)
+                        for se in sx_ems:
+                            ed = se.split("@", 1)[-1]
+                            if ed == dom or ed.endswith("." + dom):
+                                ems.append(se)
+                        if not phs and sx_phs:
+                            phs.extend(sx_phs)
+                except Exception:
+                    pass
             if dom:
-                ems = [e for e in ems if e.split("@", 1)[-1] == dom or e.split("@", 1)[-1].endswith("." + dom)]
+                same_ems = [e for e in ems if e.split("@", 1)[-1] == dom or e.split("@", 1)[-1].endswith("." + dom)]
+                other_ems = [e for e in ems if e not in same_ems]
+                ems = prioritize_procurement_emails([*same_ems, *other_ems], dom)[:6]
             return w_url, phs, ems
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=12) as h_pool:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=18) as h_pool:
             for w_key, c_phs, c_ems in h_pool.map(_one_hub, VERIFIED_PRIVATE_AND_SEMIPUBLIC_DIRECT_HUBS):
                 if c_phs or c_ems:
                     out_map[w_key] = (c_phs, c_ems)
@@ -2119,7 +2321,7 @@ def crawl_network_direct_procurement(
         f_dorks = pool.submit(crawl_deep_dork_dogrudan_temin, searxng_url, min(4.5, timeout_s))
         f_winners = pool.submit(harvest_awarded_construction_winners, searxng_url, min(5.0, timeout_s))
         f_hubs = pool.submit(_crawl_all_hubs)
-        concurrent.futures.wait((f_boards, f_dorks, f_winners, f_hubs), timeout=16.0)
+        concurrent.futures.wait((f_boards, f_dorks, f_winners, f_hubs), timeout=24.0)
         for fut in (f_boards, f_dorks, f_winners):
             if fut.done():
                 try:
@@ -2164,7 +2366,7 @@ def run_full_direct_procurement_spider(
                 if h_phs:
                     d_rec["phones"] = sorted(set(d_rec.get("phones") or []) | set(h_phs))[:4]
                 if h_ems:
-                    d_rec["emails"] = sorted(set(d_rec.get("emails") or []) | set(h_ems))[:4]
+                    d_rec["emails"] = prioritize_procurement_emails(set(d_rec.get("emails") or []) | set(h_ems), w_u)[:6]
                 d_rec["_enriched_1_73m"] = True
         items.extend(desks)
     except Exception as exc:

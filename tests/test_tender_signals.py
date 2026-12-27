@@ -121,6 +121,11 @@ class TenderSignalEngineTests(unittest.TestCase):
         self.assertIn("kahve_hucresi", econ["product_ids"])
         self.assertIn("2026/2665627", econ["manual_pitch_text"])
         self.assertIn("Hasta Kabul", econ["calculated_units_summary"])
+        self.assertIn("18 Kalem", econ["calculated_units_summary"])
+        self.assertNotIn("[INFERENCE]", econ["estimated_budget_band"])
+        self.assertNotIn("[STRONG INFERENCE]", econ["estimated_budget_band"])
+        self.assertNotIn("₺350B", econ["estimated_budget_band"])
+        self.assertNotIn("1–4 Karşılama Bankosu", econ["calculated_units_summary"])
 
         toki_econ = tender_signal_engine.calculate_opportunity_economics(
             title="Mersin Tarsus 506 Adet Konut ve 9 Dükkanlı Ticaret Merkezi İnşaatı",
@@ -133,7 +138,40 @@ class TenderSignalEngineTests(unittest.TestCase):
             today=ref_day,
         )
         self.assertEqual(toki_econ["status_code"], "evaluation_subcontract")
-        self.assertIn("506 Konut", toki_econ["calculated_units_summary"])
+        self.assertIn("506 Adet Konut", toki_econ["calculated_units_summary"])
+        self.assertIn("4734 Açık İhale (TOKİ)", toki_econ["estimated_budget_band"])
+        self.assertNotIn("[INFERENCE]", toki_econ["estimated_budget_band"])
+        self.assertNotIn("[STRONG INFERENCE]", toki_econ["estimated_budget_band"])
+
+        # Declared TL contract value must be extracted verbatim without inventing ranges
+        declared_econ = tender_signal_engine.calculate_opportunity_economics(
+            title="Mardin Şehir Hastanesi 6,27 Milyar TL Sözleşme Bedelli Yapım İşi",
+            organization="Ahes İnşaat",
+            category_type="taseron_muteahhit",
+            source_key="awarded_winner_osint",
+            ikn="SÖZLEŞME-YENİ",
+            status_hint="awarded_subcontract",
+            today=ref_day,
+        )
+        self.assertIn("6,27 Milyar TL", declared_econ["estimated_budget_band"])
+        self.assertNotIn("[INFERENCE]", declared_econ["estimated_budget_band"])
+
+        # 4734 Md. 22/d Doğrudan Temin must show real statutory regime & zero fake '1–4 Karşılama Bankosu'
+        dt_econ = tender_signal_engine.calculate_opportunity_economics(
+            title="Hizmet Binası Danışma Bankosu ve 12 Adet Büro Dolabı Alımı",
+            organization="Çankaya Belediyesi Destek Hizmetleri Müdürlüğü",
+            category_type="dogrudan_temin_direkt",
+            source_key="spider_81_il_dt",
+            ikn="26DT2584136",
+            tender_date_iso="2026-12-30",
+            city="Ankara",
+            today=ref_day,
+        )
+        self.assertIn("4734 Md. 22/d Doğrudan Temin", dt_econ["estimated_budget_band"])
+        self.assertIn("Ankara Büyükşehir Limiti İçi", dt_econ["estimated_budget_band"])
+        self.assertNotIn("1–4 Karşılama Bankosu", dt_econ["calculated_units_summary"])
+        self.assertNotIn("₺350B", dt_econ["estimated_budget_band"])
+        self.assertNotIn("[INFERENCE]", dt_econ["estimated_budget_band"])
 
     def test_sqlite_bootstrap_cross_enrichment_and_http_endpoints(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

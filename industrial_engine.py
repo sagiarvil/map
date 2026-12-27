@@ -1958,6 +1958,7 @@ def extract_corporate_html_intelligence(html: str, url: str = "https://example.c
         ve = validate_and_normalize_email(em)
         if ve and ve not in clean_emails:
             clean_emails.append(ve)
+    clean_emails = core_engine.prioritize_procurement_emails(clean_emails, domain)
 
     tld = domain.rsplit(".", 1)[-1].lower() if "." in domain else "tr"
     tld_iso = {
@@ -2130,20 +2131,46 @@ async def tiered_crawl_intelligence(
         else:
             html = resp.text[: core_engine.MAX_BYTES]
 
-        # Follow up to 1 contact/künye/impressum subpage on same domain for higher VKN/KEP/Executive recall
+        # Follow up to 3 procurement + contact/künye/impressum subpages concurrently so BOTH satinalma@ and info@/iletisim@ are extracted
         if html and not core_engine.CHALLENGE_RE.search(html):
             home_page = core_engine.Page(html)
-            for href, label in home_page.links[:60]:
-                if core_engine.CONTACT_P0.search(href + " " + label) or core_engine.CONTACT_P1.search(href + " " + label):
-                    try:
-                        sub_u = core_engine.normalize(urljoin(final_url, href))
-                        if core_engine.domain_key(sub_u) == domain and sub_u != final_url and pol.allowed(sub_u):
-                            r_sub = await session.get(sub_u, allow_redirects=True)
-                            if r_sub.status_code == 200 and not core_engine.CHALLENGE_RE.search(r_sub.text[:50_000]):
-                                extra_html = r_sub.text[: core_engine.MAX_BYTES // 2]
-                                break
-                    except Exception:
-                        continue
+            proc_re = re.compile(
+                r"satinalma|satınalma|satin-alma|satin_alma|tedarik|purchasing|procurement|sourcing|einkauf|achats|ihale|dogrudan-temin|teklif",
+                re.I,
+            )
+            ranked_subs: list[tuple[int, str]] = []
+            seen_subs: set[str] = {final_url.rstrip("/")}
+            for href, label in home_page.links[:90]:
+                hay = f"{href} {label}"
+                is_proc = bool(proc_re.search(hay))
+                is_c0 = bool(core_engine.CONTACT_P0.search(hay))
+                is_c1 = bool(core_engine.CONTACT_P1.search(hay))
+                if not (is_proc or is_c0 or is_c1):
+                    continue
+                try:
+                    sub_u = core_engine.normalize(urljoin(final_url, href))
+                except Exception:
+                    continue
+                if core_engine.domain_key(sub_u) != domain or sub_u.rstrip("/") in seen_subs or not pol.allowed(sub_u):
+                    continue
+                seen_subs.add(sub_u.rstrip("/"))
+                prio = 0 if is_proc else (1 if is_c0 else 2)
+                ranked_subs.append((prio, sub_u))
+            ranked_subs.sort(key=lambda item: item[0])
+            chosen_subs = [u for _, u in ranked_subs[:3]]
+            if chosen_subs:
+                sub_resps = await asyncio.gather(
+                    *(session.get(su, allow_redirects=True) for su in chosen_subs),
+                    return_exceptions=True,
+                )
+                extra_chunks: list[str] = []
+                for r_sub in sub_resps:
+                    if not isinstance(r_sub, Exception) and getattr(r_sub, "status_code", 0) == 200:
+                        stxt = r_sub.text[: core_engine.MAX_BYTES // 2]
+                        if not core_engine.CHALLENGE_RE.search(stxt[:50_000]):
+                            extra_chunks.append(stxt)
+                if extra_chunks:
+                    extra_html = "\n".join(extra_chunks)
 
     if html and core_engine.CHALLENGE_RE.search(html):
         return {

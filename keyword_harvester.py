@@ -747,6 +747,38 @@ def engine_mod_usable_email(s: str) -> bool:
         return not re.fullmatch(r"[0-9a-f]{16,}", local)
 
 
+_KW_PROCUREMENT_TOKENS: Tuple[str, ...] = (
+    "satinalma", "tedarik", "purchasing", "procurement", "sourcing", "supplychain",
+    "supply", "buyer", "vendor", "einkauf", "beschaffung", "achats", "acquisti",
+    "compras", "inkoop", "ihale", "dogrudantemin", "teklif", "rfq", "tender",
+)
+
+
+def _is_procurement_mailbox(email: str) -> bool:
+    try:
+        from engine import is_procurement_email as _eng_is_proc
+        return _eng_is_proc(email)
+    except Exception:
+        loc = re.sub(r"[^a-z0-9]", "", str(email or "").lower().partition("@")[0])
+        return any(tok in loc for tok in _KW_PROCUREMENT_TOKENS)
+
+
+def _prioritize_procurement_list(emails: Sequence[str], domain_hint: str = "") -> List[str]:
+    try:
+        from engine import prioritize_procurement_emails as _eng_prio
+        return _eng_prio(emails, domain_hint)
+    except Exception:
+        root = domain_hint.lower().lstrip("www.")
+        return sorted(
+            dict.fromkeys(emails),
+            key=lambda em: (
+                0 if _is_procurement_mailbox(em) else 1,
+                0 if (root and (em.endswith("@" + root) or ("." + root) in em)) else 1,
+                em,
+            ),
+        )
+
+
 def extract_emails_from_text(raw_text: str, domain_hint: str = "") -> List[str]:
     if not raw_text:
         return []
@@ -769,10 +801,7 @@ def extract_emails_from_text(raw_text: str, domain_hint: str = "") -> List[str]:
     for local, dom, tld in _OBFUSCATED_EMAIL_RE.findall(unescaped):
         _add(f"{local}@{dom}.{tld}")
 
-    if domain_hint:
-        root = domain_hint.lower().lstrip("www.")
-        found.sort(key=lambda em: (0 if em.endswith("@" + root) or ("." + root) in em else 1, em))
-    return found
+    return _prioritize_procurement_list(found, domain_hint)
 
 
 def normalize_phone(raw: Any, default_country: str = "TR") -> Optional[Dict[str, Any]]:
@@ -1219,7 +1248,14 @@ def expand_keyword_profile(keyword: str) -> Dict[str, Any]:
         title_cap = _tr_title(raw)
         decision_maker_titles.extend([f"{title_cap} Müdürü", f"{title_cap} Yöneticisi", "Satın Alma Müdürü", "Genel Müdür"])
 
-    for base_slug in ("iletisim", "contact", "contact-us", "ekibimiz", "team", "yonetim", "hakkimizda", "about", "impressum"):
+    # Universal Procurement Priority: on ANY general sector/company/marketplace search, always probe & crawl Satın Alma + fallback contact endpoints
+    if not matched_keys and not email_prefixes:
+        email_prefixes.extend(["satinalma", "tedarik", "purchasing", "procurement", "ihale", "teklif"])
+
+    for base_slug in (
+        "satinalma", "satin-alma", "tedarik", "tedarikci", "purchasing", "procurement", "sourcing", "ihale",
+        "iletisim", "contact", "contact-us", "ekibimiz", "team", "yonetim", "hakkimizda", "about", "impressum",
+    ):
         if base_slug not in url_slugs:
             url_slugs.append(base_slug)
 
@@ -2704,7 +2740,10 @@ async def mine_pdf_url_contacts(
 def _rank_subpages(base_url: str, links: Sequence[Tuple[str, str]], profile: Dict[str, Any]) -> List[str]:
     base_host = (urlsplit(base_url).hostname or "").lower().lstrip("www.")
     slugs = profile["url_slugs"]
-    scored: List[Tuple[int, str]] = []
+    proc_hints = ("satinalma", "satin-alma", "satin alma", "tedarik", "purchasing", "procurement", "sourcing", "ihale", "einkauf", "achats")
+    contact_hints = ("iletisim", "contact", "bize-ulas", "ulasim", "kurumsal", "impressum")
+    proc_scored: List[Tuple[int, str]] = []
+    other_scored: List[Tuple[int, str]] = []
     seen: Set[str] = {base_url.rstrip("/")}
 
     for href, label in links:
@@ -2719,17 +2758,29 @@ def _rank_subpages(base_url: str, links: Sequence[Tuple[str, str]], profile: Dic
         seen.add(clean_u.rstrip("/"))
         low_path = parsed.path.lower()
         low_label = fold_text(label)
+        hay = f"{low_path} {low_label}"
         score = sum(max(10, 85 - idx * 4) for idx, sl in enumerate(slugs) if sl in low_path or sl in low_label)
-        if score > 0:
-            scored.append((score, clean_u))
+        if any(ph in hay for ph in proc_hints):
+            proc_scored.append((score + 120, clean_u))
+        elif score > 0 or any(ch in hay for ch in contact_hints):
+            other_scored.append((max(score, 25), clean_u))
 
-    scored.sort(key=lambda x: -x[0])
-    out = [u for _, u in scored[:3]]
+    proc_scored.sort(key=lambda x: -x[0])
+    other_scored.sort(key=lambda x: -x[0])
+    # Guarantee BOTH procurement subpage(s) AND general reachable contact subpage(s) are crawled together!
+    out: List[str] = []
+    for _, u in proc_scored[:2]:
+        out.append(u)
+    for _, u in other_scored[:3]:
+        if u not in out:
+            out.append(u)
+        if len(out) >= 4:
+            break
     if not out:
         parsed_b = urlsplit(base_url)
         root_b = f"{parsed_b.scheme}://{parsed_b.netloc}"
         out = [root_b + "/iletisim", root_b + "/contact"]
-    return out[:3]
+    return out[:4]
 
 
 _GENERIC_PAGE_TITLE_TOKENS = (
@@ -2883,7 +2934,7 @@ async def crawl_site_for_contacts(
             logging.getLogger(__name__).debug("handled non-fatal exception", exc_info=True)
 
     if subpages:
-        max_subs = 2 if fast_mode else 3
+        max_subs = 3 if fast_mode else 4
         sub_to = 2.6 if fast_mode else 3.5
         sub_results = await asyncio.gather(*[_fetch_page_fast(su, timeout=sub_to) for su in subpages[:max_subs]], return_exceptions=True)
         for res in sub_results:
@@ -2990,7 +3041,12 @@ async def crawl_site_for_contacts(
 def classify_email_role(email: str, profile: Dict[str, Any], permuted_map: Optional[Dict[str, Dict[str, Any]]] = None) -> str:
     low = email.lower()
     local, _, dom = low.partition("@")
-    is_dept_pref = any(local == pref or pref in local for pref in (profile.get("email_prefixes") or [])[:12])
+    matched_profs = profile.get("matched_profiles") or []
+    non_generic_prefs = [
+        p for p in (profile.get("email_prefixes") or [])[:12]
+        if p not in ("info", "iletisim", "contact", "bilgi", "office", "merkez", "kurumsal", "hello", "support")
+    ]
+    is_dept_pref = any(local == pref or pref in local for pref in non_generic_prefs)
     if permuted_map and low in permuted_map:
         pm = permuted_map[low]
         if pm.get("pattern") != "observed" or pm.get("person") or is_dept_pref:
@@ -3003,15 +3059,32 @@ def classify_email_role(email: str, profile: Dict[str, Any], permuted_map: Optio
                 badge = "🛡️ Catch-All"
             else:
                 badge = "⚡ Permütasyon"
-            return f"👤 {badge}" if pm.get("person") else f"🎯 {badge}"
+            if pm.get("person"):
+                return f"👤 {badge}"
+            if matched_profs and "satın alma" not in matched_profs and _is_procurement_mailbox(low) and not any(
+                local == mp or mp in local for mp in (KEYWORD_KNOWLEDGE_GRAPH.get(matched_profs[0], {}).get("email_prefixes") or [])
+            ):
+                return f"🛒 Satın Alma ({badge})"
+            return f"🎯 {badge}"
     if dom.endswith(".kep.tr"):
         return "🏛️ Resmi KEP"
-    for pref in (profile.get("email_prefixes") or [])[:12]:
-        if local == pref or pref in local:
-            kw_label = (profile.get("matched_profiles") or [profile.get("keyword") or "Hedef"])[0].title()
-            return f"🎯 {kw_label}"
+    if matched_profs:
+        for pref in non_generic_prefs:
+            if local == pref or pref in local:
+                return f"🎯 {matched_profs[0].title()}"
+        if _is_procurement_mailbox(low):
+            return "🛒 Satın Alma"
+    else:
+        if _is_procurement_mailbox(low):
+            return "🎯 Satın Alma"
+        for pref in non_generic_prefs:
+            if local == pref or pref in local:
+                kw_label = (profile.get("keyword") or "Hedef").title()
+                return f"🎯 {kw_label}"
     if local in ("ceo", "founder", "genelmudur", "yonetim", "director", "md"):
         return "👔 Yönetim"
+    if local in ("idariisler", "idari.isler", "idari", "tesis", "facility", "teknik", "teknikofis"):
+        return "🏭 İdari / Teknik"
     if local in ("satis", "sales", "export", "ihracat", "b2b", "ticaret", "pazarlama", "marketing"):
         return "💼 Satış / İhracat"
     if local in ("ik", "hr", "kariyer", "insankaynaklari"):
@@ -3020,7 +3093,7 @@ def classify_email_role(email: str, profile: Dict[str, Any], permuted_map: Optio
         return "🧾 Muhasebe"
     if dom in _FREE_MAIL_DOMAINS:
         return "✉️ Free Mail"
-    if local in ("info", "iletisim", "contact", "bilgi", "office", "merkez", "hello", "support"):
+    if local in ("info", "iletisim", "contact", "bilgi", "office", "merkez", "hello", "support", "kurumsal"):
         return "🏢 Kurumsal"
     return "👤 Kişisel / Doğrudan"
 
@@ -3030,7 +3103,10 @@ def _score_and_enrich_lead(
 ) -> Dict[str, Any]:
     score = 0
     reasons: List[str] = []
-    emails: List[str] = list(dict.fromkeys(ce for e in (lead.get("emails") or []) if (ce := clean_email(e))))
+    emails: List[str] = _prioritize_procurement_list(
+        [ce for e in (lead.get("emails") or []) if (ce := clean_email(e))],
+        str(lead.get("domain") or lead.get("website") or ""),
+    )
     phones_raw: List[Any] = lead.get("phones") or []
     dms: List[Dict[str, Any]] = lead.get("decision_makers") or []
     perm_list: List[Dict[str, Any]] = lead.get("permuted_emails") or []

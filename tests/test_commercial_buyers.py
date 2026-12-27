@@ -205,6 +205,34 @@ class CommercialBuyerEngineTests(unittest.TestCase):
             self.assertEqual(t1, t2)
             self.assertGreaterEqual(len(t1), 32)
 
+        # Universal Procurement Email Priority: satinalma@ / purchasing@ / tedarik@ MUST rank #1,
+        # while preserving all other reachable corporate emails (info@, iletisim@, etc.) right alongside
+        import engine
+        ranked = engine.prioritize_procurement_emails(
+            [
+                "info@ornekholding.com.tr",
+                "iletisim@ornekholding.com.tr",
+                "muhasebe@ornekholding.com.tr",
+                "satinalma@ornekholding.com.tr",
+                "idariisler@ornekholding.com.tr",
+                "kurum@hs01.kep.tr",
+            ],
+            "https://www.ornekholding.com.tr",
+        )
+        self.assertEqual(ranked[0], "satinalma@ornekholding.com.tr")
+        self.assertEqual(ranked[1], "idariisler@ornekholding.com.tr")
+        self.assertIn("info@ornekholding.com.tr", ranked)
+        self.assertIn("iletisim@ornekholding.com.tr", ranked)
+        self.assertNotIn("kurum@hs01.kep.tr", ranked)
+
+        # Zero fake guessed unit ranges like '(3–12 ünite)' in commercial buyer estimated_scope
+        self.assertNotIn("3–12 ünite", mp_score["estimated_scope"])
+        self.assertNotIn("4–20 ünite", mp_score["estimated_scope"])
+
+        # Header menu ribbon removal check in hosting/index.html
+        html_txt = (pathlib.Path(__file__).resolve().parent.parent / "hosting" / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn('class="netsis-menu-ribbon', html_txt)
+
 
 if __name__ == "__main__":
     unittest.main()
