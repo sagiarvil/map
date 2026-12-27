@@ -2301,8 +2301,8 @@ def crawl_network_direct_procurement(
                                 ems.append(se)
                         if not phs and sx_phs:
                             phs.extend(sx_phs)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    LOGGER.debug("Direct hub SearXNG procurement mailbox lookup skipped for %s: %s", dom, exc)
             if dom:
                 same_ems = [e for e in ems if e.split("@", 1)[-1] == dom or e.split("@", 1)[-1].endswith("." + dom)]
                 other_ems = [e for e in ems if e not in same_ems]

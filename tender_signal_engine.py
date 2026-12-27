@@ -1934,8 +1934,8 @@ def _micro_crawl_corporate_contacts(portal_url: str, website: str, timeout_s: fl
                         ems.append(se)
                 if not phs and sx_phs:
                     phs.extend(sx_phs)
-        except Exception:
-            pass
+        except Exception as exc:
+            LOGGER.debug("Corporate SearXNG procurement mailbox lookup skipped for %s: %s", dom, exc)
 
     phs_tr = [p for p in phs if p.startswith("+90") and len(p) == 13]
     if dom:
